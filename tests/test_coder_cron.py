@@ -73,7 +73,9 @@ class RoadmapPassCron(unittest.TestCase):
                        "étapes 0 à 7", "PR Draft", "Jamais de merge",
                        # 28/11: bababou concluded "no commit" three times on a red TS2304 gate.
                        "**Porte rouge = le travail de la passe.**", "jamais `✅`, jamais\n`NO_REPLY`",
-                       "« Aucun item traitable » n'est pas une conclusion", "même déjà signalé"):
+                       "« Aucun item traitable » n'est pas une conclusion", "même déjà signalé",
+                       # PageProps comes from `next typegen`, which bababou's typecheck skipped.
+                       "`next typegen`"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
         self.assertNotRegex(message, r"(?i)(?:ghp_|github_pat_|sk-[a-z0-9]{12,}|token\s*=)")

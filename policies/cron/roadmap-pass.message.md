@@ -37,7 +37,10 @@ consiste à la réparer avant tout item : lis la première erreur de
 changement qui la corrige, relance la porte jusqu'à `gate_exit=0`, puis
 commit, push et PR Draft. Tant que la porte est rouge : jamais `✅`, jamais
 `NO_REPLY`, jamais « aucun item traitable » (28/11 : nabla-site-bababou a
-conclu trois fois « aucun commit » sur `TS2304: Cannot find name 'PageProps'`).
+conclu quatre fois « aucun commit » sur `TS2304: Cannot find name 'PageProps'`,
+un type que génère `next typegen` : son script `typecheck` doit le lancer avant
+`tsc`, comme celui de nabla-site-alban). Un type ou un fichier absent d'un
+clone neuf est souvent généré : cherche la commande qui le produit.
 Sans correction au bout de 15 min : `⚠️`, l'erreur exacte et ce que tu as
 tenté.
 
