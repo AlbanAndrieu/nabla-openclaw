@@ -367,7 +367,7 @@ class DevboxSessions(unittest.TestCase):
                         dockerfile.index("COPY --chmod=0444 mise-config.toml /etc/mise/config.toml"))
         config = Path(ROOT, "deploy/truenas/devbox/mise-config.toml").read_text()
         for setting in ('trusted_config_paths = ["/home/coder"]', "use_versions_host = false",
-                        'disable_tools = ["node", "python"]'):
+                        'disable_tools = ["node", "python"]', "locked = true"):
             with self.subTest(setting=setting):
                 self.assertIn(setting, config)
 
