@@ -23,7 +23,10 @@ Tu es un agent autonome et ce tour est le seul : personne ne te relancera.
   rend quand même un identifiant de session, elle continue : attends-la avant
   de poursuivre (porte hors ligne : commande d'attente de l'étape 1 de la
   skill ; sinon l'outil `process`, `action: "poll"`, `timeout: 30000`, à
-  répéter).
+  répéter). Hors porte, une commande encore en cours après 3 `poll` (mesure
+  de couverture, durées) : arrête-la (`process`, `action: "kill"`), note
+  l'étape `NOT_RUN` (délai) et passe à l'étape suivante (28/11 : sites alban
+  et bababou ont rendu la main pendant `--coverage`).
 - Ne rends la main qu'une fois l'étape 7 atteinte : jamais sur « je
   poursuivrai » ou « en cours », car aucune suite ne viendra.
 

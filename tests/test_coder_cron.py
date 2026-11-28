@@ -142,6 +142,8 @@ class RoadmapPassCron(unittest.TestCase):
         # 27/11, first hourly passes: two reports narrated a clone without any tool call,
         # and fastapi-sample ended its turn on "je poursuivrai" while its tests ran.
         for marker in ("ce tour est le seul", "`NOT_RUN`, jamais\n  `PASS`", "l'outil `process`", "`yieldMs: 120000`",
+                       # 28/11 16:27-16:37: two passes ended their turn while a coverage run went on.
+                       '`action: "kill"`', "après 3 `poll`",
                        "jamais sur « je\n  poursuivrai »"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
