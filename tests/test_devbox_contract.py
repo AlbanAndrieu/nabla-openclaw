@@ -350,8 +350,11 @@ class GhWrapper(unittest.TestCase):
 class DevboxSessions(unittest.TestCase):
     """27/11: repos' tests failed on the devbox for want of jq and of group exec bits."""
 
-    def test_image_ships_jq(self):
-        self.assertRegex(Path(ROOT, mod.DOCKERFILE).read_text(), r"install -y --no-install-recommends \\\n.* jq ")
+    def test_image_ships_jq_and_gawk(self):
+        # 28/11: mawk, Debian's default awk, formatted a bababou test's output differently.
+        for pkg in ("jq", "gawk"):
+            with self.subTest(pkg=pkg):
+                self.assertRegex(Path(ROOT, mod.DOCKERFILE).read_text(), rf"install -y --no-install-recommends \\\n.* {pkg} ")
 
     def test_image_ships_mise_pre_commit_and_prek(self):
         # 28/11: the repos' agent-quality-gate.sh found neither pre-commit nor prek, and the
