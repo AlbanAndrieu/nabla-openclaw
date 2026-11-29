@@ -10,8 +10,12 @@ automations and sandbox. `nabla-compose` owns TrueNAS network/storage and
 LiteLLM dependencies; `ansible-workstation` owns Ubuntu OS. The root policy
 does not loosen [the isolated coder agent contract](workspaces/coder/AGENTS.md).
 Never read or publish API tokens, Telegram/Gmail/Slack data, BW_SESSION,
-private state, credentials or sessions. No runtime mutation or restart
-without a task-specific approved deployment plan and rollback.
+private state, credentials or sessions. No runtime mutation without a
+task-specific approved deployment plan and rollback. Restarts are
+pre-approved (owner decision 29/11/2026, homelab): restart a homelab App that
+is down, unhealthy or stuck, and the Gateway only between coder passes with
+`just truenas-restart-gateway apply` (refused while a job runs or starts
+within 5 min); check health afterwards and report each restart.
 
 ## Execution by actual capability
 
