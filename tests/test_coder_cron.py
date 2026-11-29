@@ -250,6 +250,13 @@ class GatewaySchedules(unittest.TestCase):
         script = (ROOT / "scripts/heartbeat/apply-truenas.sh").read_text(encoding="utf-8")
         self.assertIn("config set plugins.entries.memory-core.config.dreaming", script)
 
+    def test_workspace_files_are_replaced_atomically(self):
+        # 29/11 18:36: a pass synced sandbox-skills mid-apply and found no SKILL.md.
+        script = (ROOT / "scripts/coder/apply-truenas.sh").read_text(encoding="utf-8")
+        self.assertIn('/dev/stdin $tmp && sudo -n mv -f $tmp $dest"', script)
+        self.assertIn('.apply-tmp"', script)
+        self.assertNotIn("/dev/stdin $workspace/", script)
+
 
 if __name__ == "__main__":
     unittest.main()

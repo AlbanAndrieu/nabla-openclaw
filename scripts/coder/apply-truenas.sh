@@ -29,9 +29,12 @@ gateway_sh "ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTi
   -p 2222 -T coder@openclaw-devbox python3 -V" || { echo "devbox_ssh_probe=failed"; exit 2; }
 
 workspace=/mnt/cpool/openclaw/state/workspace-coder
+# Write beside, then rename: a pass that syncs its sandbox-skills during the apply
+# never reads a missing or half-written file (29/11 18:36: bababou, skill not found).
 while IFS= read -r -d '' file; do
-  relative=${file#workspaces/coder/}
-  remote "sudo -n install -D -o 1000 -g 1000 -m 0400 /dev/stdin $workspace/$relative" < "$file"
+  dest="$workspace/${file#workspaces/coder/}"
+  tmp="$(dirname "$dest")/.$(basename "$dest").apply-tmp"
+  remote "sudo -n install -D -o 1000 -g 1000 -m 0400 /dev/stdin $tmp && sudo -n mv -f $tmp $dest" < "$file"
 done < <(find workspaces/coder -type f -print0)
 remote "sudo -n find $workspace -type d -exec chown 1000:1000 {} + -exec chmod 0700 {} +"
 echo "coder_workspace=installed"
