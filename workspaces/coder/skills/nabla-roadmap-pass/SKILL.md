@@ -432,11 +432,14 @@ rendus sur 81 dépassaient 2 000 caractères, l'URL de PR n'apparaissait que
 dans 17). Lance d'abord cette commande ; sa sortie fixe l'icône :
 
 ```bash
-cd <repo> && n=$(git log --oneline origin/master..HEAD | grep -vc 'docs(roadmap)'); grep -q '^gate_exit=0$' ../gate.log && g=PASS || g=FAIL; echo "commits_code=$n porte=$g"
+cd <repo> && n=$(git log --oneline origin/master..HEAD | grep -vc 'docs(roadmap)'); g=$(sed -n 's/^gate_exit=//p' ../gate.log 2>/dev/null | tail -n 1); case "$g" in 0) g=PASS ;; "") g=NOT_RUN ;; *) g=FAIL ;; esac; echo "commits_code=$n porte=$g"
 ```
 
 `✅` seulement pour `commits_code` d'au moins 1 et `porte=PASS`, sinon `⚠️`
-(29/11 : des passes sans commit écrivaient `✅`). Gabarit, dans cet ordre :
+(29/11 : des passes sans commit écrivaient `✅`). `porte=NOT_RUN` : la porte
+tourne encore, attends-la avec la commande de l'étape 1 avant d'écrire
+(29/11 15:17 : fastapi-sample a écrit « FAIL » une minute avant son
+`gate_exit=0`). Gabarit, dans cet ordre :
 
 ```text
 <✅ | ⚠️> <repo> : <ce que la passe a livré, en une phrase>

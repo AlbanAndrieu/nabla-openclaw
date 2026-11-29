@@ -90,7 +90,7 @@ class RoadmapPassCron(unittest.TestCase):
                        "« Aucun item traitable » sans cette liste est une passe ratée",
                        "au moins un commit de code", "--experimental-test-coverage",
                        # 29/11: passes without a commit still wrote a check mark; the icon now comes from a command.
-                       "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"',
+                       "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"', '"") g=NOT_RUN ;;', "`porte=NOT_RUN` : la porte\ntourne encore",
                        "et la dernière ligne de sa sortie",
                        "jamais `DEPLOYED` ni `ACCEPTED`", ".github/workflows/", "BLOQUÉ: push",
                        "questions restantes, numérotées", "git log --oneline origin/master..HEAD",
