@@ -83,6 +83,8 @@ class RoadmapPassCron(unittest.TestCase):
     def test_skill_keeps_the_owner_directive_and_offline_limits(self):
         skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
         for marker in ("consolide la et recommandations la boucle trois fois", "status/homelab-health.json", "coder_budget",
+                       # 28-29/11: bababou's typecheck skips `next typegen` (CI builds first): TS2304 PageProps.
+                       "`npm ci --no-fund && npx next typegen && npm run lint",
                        "fastapi-sample.fastapicloud.dev/livez", "http://172.17.0.24:9090/api/v1/alerts", "sans jamais pousser sur la branche de la",
                        "au plus **2 PR par passe**", "isCrossRepository", "ne le demande jamais",
                        "« Aucun item traitable » sans cette liste est une passe ratée",
