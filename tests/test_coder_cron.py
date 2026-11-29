@@ -104,6 +104,13 @@ class RoadmapPassCron(unittest.TestCase):
                        # 29/11, nabla-site-alban#347: proposals only, raw report as PR body, Sentry alert ignored.
                        "implémente maintenant la plus\npetite de tes 3 propositions", "## 🎯 Objectif", "## ✨ Changements",
                        "gh pr edit <numéro> --body-file ../pr-body.md", "git grep -n 'alert: <Nom>'",
+                       # 29/11: master CI red on three repos for a day, no pass read why; alerts left unanalysed.
+                       '"CI_ROUGE",k,v["databaseId"]', "gh run view <databaseId> --log-failed",
+                       "| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
+                       "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
+                       "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
+                       # nabla-yubikey has no pytest: stdlib trace measures its coverage.
+                       "--module unittest discover",
                        # 27/11, 81 reports: gates left in the background, sources looked up outside
                        # the clone, 58 reports over 2,000 characters and the PR URL in only 17.
                        'echo "gate_exit=$?" >> ../gate.log', "`yieldMs: 120000`",
@@ -207,11 +214,11 @@ class InfraReferee(unittest.TestCase):
         roadmap = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
         daily = (ROOT / f"policies/cron/{NAME}.message.md").read_text(encoding="utf-8")
         header = f"[{REFEREE_SKILL}]"
-        fmt = re.compile(r"\b(QUESTION_SONDES|INFRA_EN_ATTENTE\?|BILAN_INFRA)")
-        # Probe questions come from the daily job only; the roadmap passes keep to their roadmap.
+        fmt = re.compile(r"\b(QUESTION_SONDES|ALERTE_INFRA|INFRA_EN_ATTENTE\?|BILAN_INFRA)")
+        # Probe questions come from the daily job only; roadmap passes relay alerts (29/11 Sentry taskbroker).
         self.assertEqual({"QUESTION_SONDES"}, set(fmt.findall(daily)))
-        self.assertEqual({"INFRA_EN_ATTENTE?", "BILAN_INFRA"}, set(fmt.findall(roadmap)))
-        for name in ("QUESTION_SONDES", "INFRA_EN_ATTENTE?", "BILAN_INFRA"):
+        self.assertEqual({"ALERTE_INFRA", "INFRA_EN_ATTENTE?", "BILAN_INFRA"}, set(fmt.findall(roadmap)))
+        for name in ("QUESTION_SONDES", "ALERTE_INFRA", "INFRA_EN_ATTENTE?", "BILAN_INFRA"):
             with self.subTest(fmt=name):
                 self.assertIn(f"**`{name}`**", skill)
         self.assertIn("un seul `sessions_send`", daily)
