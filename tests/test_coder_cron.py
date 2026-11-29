@@ -101,6 +101,9 @@ class RoadmapPassCron(unittest.TestCase):
                        "**Réconcilier d'abord**", "git grep -n -i 'réconciliation mise à jour' -- tests/",
                        "Jamais de\nfichier de notes", "--body-file ../pr-body.md",
                        "**3 propositions d'amélioration**",
+                       # 29/11, nabla-site-alban#347: proposals only, raw report as PR body, Sentry alert ignored.
+                       "implémente maintenant la plus\npetite de tes 3 propositions", "## 🎯 Objectif", "## ✨ Changements",
+                       "gh pr edit <numéro> --body-file ../pr-body.md", "git grep -n 'alert: <Nom>'",
                        # 27/11, 81 reports: gates left in the background, sources looked up outside
                        # the clone, 58 reports over 2,000 characters and the PR URL in only 17.
                        'echo "gate_exit=$?" >> ../gate.log', "`yieldMs: 120000`",
