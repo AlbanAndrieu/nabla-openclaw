@@ -116,7 +116,8 @@ class RoadmapPassCron(unittest.TestCase):
         report = skill.split("## 7. Compte rendu", 1)[1]
         template = report.split("```text\n", 1)[1].split("```", 1)[0]
         self.assertLessEqual(len(template.splitlines()), 15)
-        self.assertTrue(template.startswith("✅ <repo> : "))
+        # 29/11: a hard-coded ✅ was copied by passes with no commit or a red gate.
+        self.assertTrue(template.startswith("<✅ | ⚠️> <repo> : "))
         # Owner's order (23/11): PRs and CI, then refactor/perf/stability, then roadmap, then consolidation.
         steps = [skill.index(f"\n## {title}") for title in (
             "2. Corriger les PR ouvertes", "3. Refactorer, accélérer, stabiliser", "4. Itérer sur la roadmap",

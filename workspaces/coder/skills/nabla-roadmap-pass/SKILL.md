@@ -365,7 +365,7 @@ rendus sur 81 dépassaient 2 000 caractères, l'URL de PR n'apparaissait que
 dans 17). Gabarit, dans cet ordre :
 
 ```text
-✅ <repo> : <ce que la passe a livré, en une phrase>
+<✅ | ⚠️> <repo> : <ce que la passe a livré, en une phrase>
 PR : <URL de la PR Draft | aucun commit, aucune PR | BLOQUÉ: push ~/outbox/...>
 Porte : <PASS|FAIL|NOT_RUN> (<commande courte>) : <dernière ligne de sa sortie>
 CI master : <verte | rouge : nom du job>
