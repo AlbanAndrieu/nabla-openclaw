@@ -42,6 +42,10 @@ truenas-apply-coder:
 truenas-apply-coder-cron job="fastapi-sample-daily-improvement":
     scripts/coder/apply-cron-truenas.sh {{job}}
 
+# TrueNAS Gateway restart between coder passes only: check (read-only, default) or apply.
+truenas-restart-gateway mode="check":
+    scripts/coder/restart-gateway-truenas.sh {{mode}}
+
 # Explicit: delete the coder agent (prunes its sessions), its provider and group; stop the devbox.
 truenas-rollback-coder:
     scripts/coder/rollback-truenas.sh
