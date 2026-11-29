@@ -21,12 +21,15 @@ Tu es un agent autonome et ce tour est le seul : personne ne te relancera.
   (27/11 : clone « PASS » en 8 s sans un seul `exec`).
 - Une commande longue se lance avec `exec` et `yieldMs: 120000`. Si `exec`
   rend quand même un identifiant de session, elle continue : attends-la avant
-  de poursuivre (porte hors ligne : commande d'attente de l'étape 1 de la
-  skill ; sinon l'outil `process`, `action: "poll"`, `timeout: 30000`, à
-  répéter). Hors porte, une commande encore en cours après 3 `poll` (mesure
-  de couverture, durées) : arrête-la (`process`, `action: "kill"`), note
-  l'étape `NOT_RUN` (délai) et passe à l'étape suivante (28/11 : sites alban
-  et bababou ont rendu la main pendant `--coverage`).
+  de poursuivre.
+- La porte hors ligne ne s'arrête jamais : attends-la uniquement avec la
+  commande d'attente de l'étape 1 de la skill, jusqu'à 6 fois, sans `poll` ni
+  `kill` (29/11 : fastapi-sample a tué sa porte après 3 `poll` de 30 s).
+- Toute autre commande longue (mesure de couverture, durées) : attends-la
+  avec l'outil `process`, `action: "poll"`, `timeout: 30000`. Encore en cours
+  après 3 `poll` : arrête-la (`process`, `action: "kill"`), note l'étape
+  `NOT_RUN` (délai) et passe à l'étape suivante (28/11 : sites alban et
+  bababou ont rendu la main pendant `--coverage`).
 - Ne rends la main qu'une fois l'étape 7 atteinte : jamais sur « je
   poursuivrai » ou « en cours », car aucune suite ne viendra.
 

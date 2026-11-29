@@ -146,6 +146,8 @@ class RoadmapPassCron(unittest.TestCase):
         for marker in ("ce tour est le seul", "`NOT_RUN`, jamais\n  `PASS`", "l'outil `process`", "`yieldMs: 120000`",
                        # 28/11 16:27-16:37: two passes ended their turn while a coverage run went on.
                        '`action: "kill"`', "après 3 `poll`",
+                       # 29/11 09:18: fastapi-sample applied that kill to its offline gate.
+                       "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
                        "jamais sur « je\n  poursuivrai »"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
