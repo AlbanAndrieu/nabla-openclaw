@@ -55,7 +55,7 @@ non plus de question sur le déroulé de cette skill : elle y répond.
 Prépare le clone avec la skill du dépôt (section 1), puis :
 
 ```bash
-cd <repo> && gh pr list --state open --json number,headRefName,url --jq '.[] | select(.headRefName | startswith("openclaw/roadmap-pass")) | "\(.number) \(.headRefName) \(.url)"'
+cd <repo> && gh pr list --state open --json number,headRefName,url --jq '.[] | select(.headRefName | startswith("openclaw/roadmap-pass")) | [.number, .headRefName, .url] | @tsv'
 ```
 
 - Une PR sort : `git fetch origin <branche> master && git switch <branche>`,
@@ -126,16 +126,17 @@ la passe s'en tient à sa roadmap.
 
 ```bash
 cd <repo> && gh run list --branch master --limit 30 --json workflowName,conclusion,databaseId,headSha | python3 -c 'import json,sys;r={};[r.setdefault(x["workflowName"],x) for x in json.load(sys.stdin)];[print("CI_ROUGE",k,v["databaseId"],v["headSha"][:7]) for k,v in r.items() if v["conclusion"] in ("failure","startup_failure","timed_out")]'
-cd <repo> || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
+cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
 ```
 
 Garde les parenthèses autour de la porte : sans elles, seule sa dernière
 commande écrit dans le log (28/11 : nabla-site-alban et fastapi-sample ont
 abandonné sur un `gate.log` absent pendant `npm ci` et `uv sync`). Un log
 réduit à `gate_start=` signifie que la porte tourne encore : continue
-d'attendre. `can't cd to <repo>` veut dire que l'`exec` n'est pas parti de la
-racine de l'espace de travail : relance-le sans `workdir`, la porte n'a pas
-tourné.
+d'attendre. Le début `cd <repo> 2>/dev/null || test -d .git || exit 1;` marche
+depuis la racine de l'espace de travail comme depuis le clone : `../gate.log`
+reste le même fichier (29/11 17:25 : nabla-site-alban, `can't cd` sans
+`workdir`, passe abandonnée).
 
 Chaque porte hors ligne de cette skill se lance ainsi, avec `exec` et
 `yieldMs: 120000`, son maximum. Elle dure souvent plus (`uv sync`, `npm ci`) :
@@ -145,7 +146,7 @@ que `gate_exit=` n'apparaît pas, 6 fois au plus (27/11 : fastapi-sample
 rendait la main sur « je poursuivrai » pendant `uv sync`) :
 
 ```bash
-cd <repo> && timeout 110 sh -c 'until grep -q "^gate_exit=" ../gate.log; do sleep 5; done'; tail -n 3 ../gate.log
+cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110 sh -c 'until grep -q "^gate_exit=" ../gate.log; do sleep 5; done'; tail -n 3 ../gate.log
 ```
 
 `gate_exit=0` vaut `PASS` ; un autre code vaut `FAIL`, avec la ligne d'erreur
@@ -288,7 +289,7 @@ restait réconciliée au 22/11 après 5 jours de PR fusionnées) :
 
 ```bash
 cd <repo> && grep -n -m3 -i 'réconcili' <première source du tableau>
-cd <repo> && gh pr list --state merged --search "merged:>=<AAAA-MM-JJ de cet en-tête>" --limit 50 --json number,title,mergedAt --jq '.[] | "#\(.number) \(.mergedAt[:10]) \(.title)"'
+cd <repo> && gh pr list --state merged --search "merged:>=<AAAA-MM-JJ de cet en-tête>" --limit 50 --json number,title,mergedAt --jq '.[] | [.number, .mergedAt[:10], .title] | @tsv'
 cd <repo> && git grep -n -i 'réconciliation mise à jour' -- tests/
 ```
 
@@ -432,7 +433,7 @@ rendus sur 81 dépassaient 2 000 caractères, l'URL de PR n'apparaissait que
 dans 17). Lance d'abord cette commande ; sa sortie fixe l'icône :
 
 ```bash
-cd <repo> && n=$(git log --oneline origin/master..HEAD | grep -vc 'docs(roadmap)'); g=$(sed -n 's/^gate_exit=//p' ../gate.log 2>/dev/null | tail -n 1); case "$g" in 0) g=PASS ;; "") g=NOT_RUN ;; *) g=FAIL ;; esac; echo "commits_code=$n porte=$g"
+cd <repo> 2>/dev/null || test -d .git || exit 1; n=$(git log --oneline origin/master..HEAD | grep -vc 'docs(roadmap)'); g=$(sed -n 's/^gate_exit=//p' ../gate.log 2>/dev/null | tail -n 1); case "$g" in 0) g=PASS ;; "") g=NOT_RUN ;; *) g=FAIL ;; esac; echo "commits_code=$n porte=$g"
 ```
 
 `✅` seulement pour `commits_code` d'au moins 1 et `porte=PASS`, sinon `⚠️`

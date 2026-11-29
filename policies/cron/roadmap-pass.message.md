@@ -21,10 +21,10 @@ Tu es un agent autonome et ce tour est le seul : personne ne te relancera.
   d'outil de ce tour. Une étape que tu n'as pas exécutée est `NOT_RUN`, jamais
   `PASS` ; un compte rendu écrit sans appel d'outil est une exécution ratée
   (27/11 : clone « PASS » en 8 s sans un seul `exec`).
-- Chaque `exec` part de la racine de l'espace de travail : ne passe jamais
-  `workdir`, les commandes de la skill entrent elles-mêmes dans le clone par
-  `cd <repo>` (29/11 15:00 : nabla-compose a lancé sa porte depuis le clone,
-  `cd` a échoué et la passe a conclu à une porte rouge).
+- Ne passe jamais `workdir` : les commandes de la skill entrent elles-mêmes
+  dans le clone. Un `can't cd to <repo>` veut dire que tu y es déjà : relance
+  la même commande sans son `cd <repo> &&` (29/11 : nabla-compose à 15:00 et
+  nabla-site-alban à 17:25 ont abandonné sur ce message).
 - Une commande longue se lance avec `exec` et `yieldMs: 120000`. Si `exec`
   rend quand même un identifiant de session, elle continue : attends-la avant
   de poursuivre.
