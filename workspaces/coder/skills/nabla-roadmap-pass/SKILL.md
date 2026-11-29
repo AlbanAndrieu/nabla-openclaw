@@ -126,14 +126,16 @@ la passe s'en tient à sa roadmap.
 
 ```bash
 cd <repo> && gh run list --branch master --limit 30 --json workflowName,conclusion,databaseId,headSha | python3 -c 'import json,sys;r={};[r.setdefault(x["workflowName"],x) for x in json.load(sys.stdin)];[print("CI_ROUGE",k,v["databaseId"],v["headSha"][:7]) for k,v in r.items() if v["conclusion"] in ("failure","startup_failure","timed_out")]'
-cd <repo> && echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
+cd <repo> || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
 ```
 
 Garde les parenthèses autour de la porte : sans elles, seule sa dernière
 commande écrit dans le log (28/11 : nabla-site-alban et fastapi-sample ont
 abandonné sur un `gate.log` absent pendant `npm ci` et `uv sync`). Un log
 réduit à `gate_start=` signifie que la porte tourne encore : continue
-d'attendre.
+d'attendre. `can't cd to <repo>` veut dire que l'`exec` n'est pas parti de la
+racine de l'espace de travail : relance-le sans `workdir`, la porte n'a pas
+tourné.
 
 Chaque porte hors ligne de cette skill se lance ainsi, avec `exec` et
 `yieldMs: 120000`, son maximum. Elle dure souvent plus (`uv sync`, `npm ci`) :

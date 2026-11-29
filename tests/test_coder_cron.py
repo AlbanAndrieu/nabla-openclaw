@@ -116,6 +116,8 @@ class RoadmapPassCron(unittest.TestCase):
                        'echo "gate_exit=$?" >> ../gate.log', "`yieldMs: 120000`",
                        # 28/11: parentheses dropped, the log only appeared with the last gate command.
                        'echo "gate_start=$(date +%T)" > ../gate.log && (', "Garde les parenthèses",
+                       # 29/11 15:00: exec from inside the clone, cd failed, gate.log held only gate_exit=2.
+                       'cd <repo> || exit 1; echo "gate_start=', "relance-le sans `workdir`",
                        "cd <repo> && ls -1 docs/*roadmap*.md", "au plus\n15 lignes et 1 500 caractères",
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',
@@ -163,7 +165,9 @@ class RoadmapPassCron(unittest.TestCase):
                        '`action: "kill"`', "après 3 `poll`",
                        # 29/11 09:18: fastapi-sample applied that kill to its offline gate.
                        "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
-                       "jamais sur « je\n  poursuivrai »"):
+                       "jamais sur « je\n  poursuivrai »",
+                       # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
+                       "relis-la une fois", "ne passe jamais\n  `workdir`"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
 
