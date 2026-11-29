@@ -23,7 +23,10 @@ Tu es un agent autonome et ce tour est le seul : personne ne te relancera.
   rend quand même un identifiant de session, elle continue : attends-la avant
   de poursuivre (porte hors ligne : commande d'attente de l'étape 1 de la
   skill ; sinon l'outil `process`, `action: "poll"`, `timeout: 30000`, à
-  répéter).
+  répéter). Hors porte, une commande encore en cours après 3 `poll` (mesure
+  de couverture, durées) : arrête-la (`process`, `action: "kill"`), note
+  l'étape `NOT_RUN` (délai) et passe à l'étape suivante (28/11 : sites alban
+  et bababou ont rendu la main pendant `--coverage`).
 - Ne rends la main qu'une fois l'étape 7 atteinte : jamais sur « je
   poursuivrai » ou « en cours », car aucune suite ne viendra.
 
@@ -34,7 +37,10 @@ consiste à la réparer avant tout item : lis la première erreur de
 changement qui la corrige, relance la porte jusqu'à `gate_exit=0`, puis
 commit, push et PR Draft. Tant que la porte est rouge : jamais `✅`, jamais
 `NO_REPLY`, jamais « aucun item traitable » (28/11 : nabla-site-bababou a
-conclu trois fois « aucun commit » sur `TS2304: Cannot find name 'PageProps'`).
+conclu quatre fois « aucun commit » sur `TS2304: Cannot find name 'PageProps'`,
+un type que génère `next typegen` : son script `typecheck` doit le lancer avant
+`tsc`, comme celui de nabla-site-alban). Un type ou un fichier absent d'un
+clone neuf est souvent généré : cherche la commande qui le produit.
 Sans correction au bout de 15 min : `⚠️`, l'erreur exacte et ce que tu as
 tenté.
 
