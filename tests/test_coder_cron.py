@@ -89,6 +89,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "au plus **2 PR par passe**", "isCrossRepository", "ne le demande jamais",
                        "« Aucun item traitable » sans cette liste est une passe ratée",
                        "au moins un commit de code", "--experimental-test-coverage",
+                       # 29/11: passes without a commit still wrote a check mark; the icon now comes from a command.
+                       "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"',
                        "et la dernière ligne de sa sortie",
                        "jamais `DEPLOYED` ni `ACCEPTED`", ".github/workflows/", "BLOQUÉ: push",
                        "questions restantes, numérotées", "git log --oneline origin/master..HEAD",

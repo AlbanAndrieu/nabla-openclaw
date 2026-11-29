@@ -362,7 +362,14 @@ Le propriétaire le lit sur son téléphone, cinq dépôts par heure : au plus
 15 lignes et 1 500 caractères, sans titre ni tableau, sans rien envoyer
 toi-même. Le détail reste dans `pr-body.md` et la PR (27/11 : 58 comptes
 rendus sur 81 dépassaient 2 000 caractères, l'URL de PR n'apparaissait que
-dans 17). Gabarit, dans cet ordre :
+dans 17). Lance d'abord cette commande ; sa sortie fixe l'icône :
+
+```bash
+cd <repo> && n=$(git log --oneline origin/master..HEAD | grep -vc 'docs(roadmap)'); grep -q '^gate_exit=0$' ../gate.log && g=PASS || g=FAIL; echo "commits_code=$n porte=$g"
+```
+
+`✅` seulement pour `commits_code` d'au moins 1 et `porte=PASS`, sinon `⚠️`
+(29/11 : des passes sans commit écrivaient `✅`). Gabarit, dans cet ordre :
 
 ```text
 <✅ | ⚠️> <repo> : <ce que la passe a livré, en une phrase>
@@ -381,9 +388,8 @@ Questions :
 1. <arbitrage d'un item DÉCISION>
 ```
 
-- Icône : `✅` pour au moins un commit de code et une porte `PASS`, `⚠️`
-  sinon ; `AUTOMATION_FAILED` à sa place quand la passe n'a pas pu se
-  dérouler.
+- Icône : celle que fixe la commande ci-dessus ; `AUTOMATION_FAILED` à sa
+  place quand la passe n'a pas pu se dérouler.
 - `Commits` recopie `git log --oneline origin/master..HEAD` ; chaque
   `PASS`/`FAIL` cite une commande de cette passe et la dernière ligne de sa
   sortie, le reste est `NOT_RUN`.
