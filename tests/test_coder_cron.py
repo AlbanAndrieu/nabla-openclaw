@@ -116,6 +116,8 @@ class RoadmapPassCron(unittest.TestCase):
                        'echo "gate_exit=$?" >> ../gate.log', "`yieldMs: 120000`",
                        # 28/11: parentheses dropped, the log only appeared with the last gate command.
                        'echo "gate_start=$(date +%T)" > ../gate.log && (', "Garde les parenthèses",
+                       # 29/11 18:00: gpt-4.1 broke jq "\\(...)" interpolation in its tool call; @tsv needs no backslash.
+                       "[.number, .headRefName, .url] | @tsv",
                        # 29/11 15:00: exec from inside the clone, cd failed, gate.log held only gate_exit=2.
                        'cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=', "cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110",
                        "cd <repo> && ls -1 docs/*roadmap*.md", "au plus\n15 lignes et 1 500 caractères",

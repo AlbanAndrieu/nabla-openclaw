@@ -55,7 +55,7 @@ non plus de question sur le déroulé de cette skill : elle y répond.
 Prépare le clone avec la skill du dépôt (section 1), puis :
 
 ```bash
-cd <repo> && gh pr list --state open --json number,headRefName,url --jq '.[] | select(.headRefName | startswith("openclaw/roadmap-pass")) | "\(.number) \(.headRefName) \(.url)"'
+cd <repo> && gh pr list --state open --json number,headRefName,url --jq '.[] | select(.headRefName | startswith("openclaw/roadmap-pass")) | [.number, .headRefName, .url] | @tsv'
 ```
 
 - Une PR sort : `git fetch origin <branche> master && git switch <branche>`,
@@ -289,7 +289,7 @@ restait réconciliée au 22/11 après 5 jours de PR fusionnées) :
 
 ```bash
 cd <repo> && grep -n -m3 -i 'réconcili' <première source du tableau>
-cd <repo> && gh pr list --state merged --search "merged:>=<AAAA-MM-JJ de cet en-tête>" --limit 50 --json number,title,mergedAt --jq '.[] | "#\(.number) \(.mergedAt[:10]) \(.title)"'
+cd <repo> && gh pr list --state merged --search "merged:>=<AAAA-MM-JJ de cet en-tête>" --limit 50 --json number,title,mergedAt --jq '.[] | [.number, .mergedAt[:10], .title] | @tsv'
 cd <repo> && git grep -n -i 'réconciliation mise à jour' -- tests/
 ```
 
