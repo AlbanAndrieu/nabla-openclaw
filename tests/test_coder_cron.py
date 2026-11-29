@@ -83,10 +83,14 @@ class RoadmapPassCron(unittest.TestCase):
     def test_skill_keeps_the_owner_directive_and_offline_limits(self):
         skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
         for marker in ("consolide la et recommandations la boucle trois fois", "status/homelab-health.json", "coder_budget",
+                       # 28-29/11: bababou's typecheck skips `next typegen` (CI builds first): TS2304 PageProps.
+                       "`npm ci --no-fund && npx next typegen && npm run lint",
                        "fastapi-sample.fastapicloud.dev/livez", "http://172.17.0.24:9090/api/v1/alerts", "sans jamais pousser sur la branche de la",
                        "au plus **2 PR par passe**", "isCrossRepository", "ne le demande jamais",
                        "« Aucun item traitable » sans cette liste est une passe ratée",
                        "au moins un commit de code", "--experimental-test-coverage",
+                       # 29/11: passes without a commit still wrote a check mark; the icon now comes from a command.
+                       "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"', '"") g=NOT_RUN ;;', "`porte=NOT_RUN` : la porte\ntourne encore",
                        "et la dernière ligne de sa sortie",
                        "jamais `DEPLOYED` ni `ACCEPTED`", ".github/workflows/", "BLOQUÉ: push",
                        "questions restantes, numérotées", "git log --oneline origin/master..HEAD",
@@ -97,11 +101,23 @@ class RoadmapPassCron(unittest.TestCase):
                        "**Réconcilier d'abord**", "git grep -n -i 'réconciliation mise à jour' -- tests/",
                        "Jamais de\nfichier de notes", "--body-file ../pr-body.md",
                        "**3 propositions d'amélioration**",
+                       # 29/11, nabla-site-alban#347: proposals only, raw report as PR body, Sentry alert ignored.
+                       "implémente maintenant la plus\npetite de tes 3 propositions", "## 🎯 Objectif", "## ✨ Changements",
+                       "gh pr edit <numéro> --body-file ../pr-body.md", "git grep -n 'alert: <Nom>'",
+                       # 29/11: master CI red on three repos for a day, no pass read why; alerts left unanalysed.
+                       '"CI_ROUGE",k,v["databaseId"]', "gh run view <databaseId> --log-failed",
+                       "| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
+                       "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
+                       "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
+                       # nabla-yubikey has no pytest: stdlib trace measures its coverage.
+                       "--module unittest discover",
                        # 27/11, 81 reports: gates left in the background, sources looked up outside
                        # the clone, 58 reports over 2,000 characters and the PR URL in only 17.
                        'echo "gate_exit=$?" >> ../gate.log', "`yieldMs: 120000`",
                        # 28/11: parentheses dropped, the log only appeared with the last gate command.
                        'echo "gate_start=$(date +%T)" > ../gate.log && (', "Garde les parenthèses",
+                       # 29/11 15:00: exec from inside the clone, cd failed, gate.log held only gate_exit=2.
+                       'cd <repo> || exit 1; echo "gate_start=', "relance-le sans `workdir`",
                        "cd <repo> && ls -1 docs/*roadmap*.md", "au plus\n15 lignes et 1 500 caractères",
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',
@@ -114,7 +130,8 @@ class RoadmapPassCron(unittest.TestCase):
         report = skill.split("## 7. Compte rendu", 1)[1]
         template = report.split("```text\n", 1)[1].split("```", 1)[0]
         self.assertLessEqual(len(template.splitlines()), 15)
-        self.assertTrue(template.startswith("✅ <repo> : "))
+        # 29/11: a hard-coded ✅ was copied by passes with no commit or a red gate.
+        self.assertTrue(template.startswith("<✅ | ⚠️> <repo> : "))
         # Owner's order (23/11): PRs and CI, then refactor/perf/stability, then roadmap, then consolidation.
         steps = [skill.index(f"\n## {title}") for title in (
             "2. Corriger les PR ouvertes", "3. Refactorer, accélérer, stabiliser", "4. Itérer sur la roadmap",
@@ -146,7 +163,11 @@ class RoadmapPassCron(unittest.TestCase):
         for marker in ("ce tour est le seul", "`NOT_RUN`, jamais\n  `PASS`", "l'outil `process`", "`yieldMs: 120000`",
                        # 28/11 16:27-16:37: two passes ended their turn while a coverage run went on.
                        '`action: "kill"`', "après 3 `poll`",
-                       "jamais sur « je\n  poursuivrai »"):
+                       # 29/11 09:18: fastapi-sample applied that kill to its offline gate.
+                       "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
+                       "jamais sur « je\n  poursuivrai »",
+                       # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
+                       "relis-la une fois", "ne passe jamais\n  `workdir`"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
 
@@ -197,11 +218,11 @@ class InfraReferee(unittest.TestCase):
         roadmap = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
         daily = (ROOT / f"policies/cron/{NAME}.message.md").read_text(encoding="utf-8")
         header = f"[{REFEREE_SKILL}]"
-        fmt = re.compile(r"\b(QUESTION_SONDES|INFRA_EN_ATTENTE\?|BILAN_INFRA)")
-        # Probe questions come from the daily job only; the roadmap passes keep to their roadmap.
+        fmt = re.compile(r"\b(QUESTION_SONDES|ALERTE_INFRA|INFRA_EN_ATTENTE\?|BILAN_INFRA)")
+        # Probe questions come from the daily job only; roadmap passes relay alerts (29/11 Sentry taskbroker).
         self.assertEqual({"QUESTION_SONDES"}, set(fmt.findall(daily)))
-        self.assertEqual({"INFRA_EN_ATTENTE?", "BILAN_INFRA"}, set(fmt.findall(roadmap)))
-        for name in ("QUESTION_SONDES", "INFRA_EN_ATTENTE?", "BILAN_INFRA"):
+        self.assertEqual({"ALERTE_INFRA", "INFRA_EN_ATTENTE?", "BILAN_INFRA"}, set(fmt.findall(roadmap)))
+        for name in ("QUESTION_SONDES", "ALERTE_INFRA", "INFRA_EN_ATTENTE?", "BILAN_INFRA"):
             with self.subTest(fmt=name):
                 self.assertIn(f"**`{name}`**", skill)
         self.assertIn("un seul `sessions_send`", daily)

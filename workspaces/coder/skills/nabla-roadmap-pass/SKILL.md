@@ -13,7 +13,7 @@ préparation, ses sources de roadmap (par priorité) et sa porte hors ligne :
 | `nabla-compose` | `nabla-compose-dev` | `docs/roadmap-portfolio.md`, `docs/roadmap.md` | `export AGENT_EXECUTION_MODE=offline && uv sync --frozen && just offline` |
 | `fastapi-sample` | `fastapi-sample-dev` | `docs/engineering-roadmap.md`, `docs/homelab-security-roadmap.md` | `uv sync --frozen && just test-local-first` |
 | `nabla-site-alban` | `nabla-site-dev` | `docs/quality-roadmap.md`, `docs/homelab-roadmap.md`, `docs/stripe-hardening-roadmap.md` | `npm ci --no-fund && npm run lint && npm run typecheck && npm run test:unit` |
-| `nabla-site-bababou` | `nabla-site-dev` | `docs/roadmap.md`, `docs/engineering-roadmap.md` | `npm ci --no-fund && npm run lint && npm run typecheck && npm run test:unit` |
+| `nabla-site-bababou` | `nabla-site-dev` | `docs/roadmap.md`, `docs/engineering-roadmap.md` | `npm ci --no-fund && npx next typegen && npm run lint && npm run typecheck && npm run test:unit` |
 | `nabla-yubikey` | `nabla-yubikey-dev` | `docs/roadmap.md`, `docs/roadmap-workstation-yubikey.md`, `docs/roadmap-vault-pki.md`, `docs/workstation-yubikey-gpg-vault-roadmap.md` | `export AGENT_EXECUTION_MODE=offline && just test` |
 
 Une source absente n'est pas une erreur : passe à la suivante. Le dernier
@@ -116,7 +116,8 @@ un `sessions_send` à la session persistante `agent:coder:nabla-compose-infra`
 (skill `nabla-infra-referee`, `timeoutSeconds: 300`) de
 `[skills/nabla-infra-referee/SKILL.md] INFRA_EN_ATTENTE?` ; chaque ligne
 `INFRA` est une anomalie de service confirmée par le job
-`fastapi-sample-daily-improvement`, traitée comme ci-dessous. Aucun autre
+`fastapi-sample-daily-improvement` ou une alerte transmise par une autre passe
+avec son analyse (`analyse=`), traitée comme ci-dessous. Aucun autre
 envoi : le référent ne répond qu'à ces formats. Pour `fastapi-sample`, la
 justesse des sondes est le travail de ce job quotidien, pas de la passe :
 la passe s'en tient à sa roadmap.
@@ -124,15 +125,17 @@ la passe s'en tient à sa roadmap.
 **Code** :
 
 ```bash
-cd <repo> && gh run list --branch master --limit 5 --json name,conclusion,headSha
-cd <repo> && echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
+cd <repo> && gh run list --branch master --limit 30 --json workflowName,conclusion,databaseId,headSha | python3 -c 'import json,sys;r={};[r.setdefault(x["workflowName"],x) for x in json.load(sys.stdin)];[print("CI_ROUGE",k,v["databaseId"],v["headSha"][:7]) for k,v in r.items() if v["conclusion"] in ("failure","startup_failure","timed_out")]'
+cd <repo> || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
 ```
 
 Garde les parenthèses autour de la porte : sans elles, seule sa dernière
 commande écrit dans le log (28/11 : nabla-site-alban et fastapi-sample ont
 abandonné sur un `gate.log` absent pendant `npm ci` et `uv sync`). Un log
 réduit à `gate_start=` signifie que la porte tourne encore : continue
-d'attendre.
+d'attendre. `can't cd to <repo>` veut dire que l'`exec` n'est pas parti de la
+racine de l'espace de travail : relance-le sans `workdir`, la porte n'a pas
+tourné.
 
 Chaque porte hors ligne de cette skill se lance ainsi, avec `exec` et
 `yieldMs: 120000`, son maximum. Elle dure souvent plus (`uv sync`, `npm ci`) :
@@ -151,8 +154,37 @@ de `../gate.log` ; toujours rien après 6 attentes : `NOT_RUN` (délai).
 Avant ton premier changement, `just offline` affiche `files=0` sur
 nabla-compose : c'est `NOT_RUN`, pas `PASS`.
 
-Une anomalie de service que le code de `<repo>` explique devient un item
-`CODE` prioritaire ; les autres sont `RUNTIME`, parquées sans question.
+Une anomalie de service que le code de `<repo>` explique devient l'item
+`CODE` prioritaire de la passe. Chaque alerte `firing` (`Alerte <Nom>` du
+fichier de santé ou de `/api/v1/alerts`) reçoit une analyse avant toute
+conclusion (29/11 : `SentryTaskbrokerConsumerMissing` critique toute la
+journée, aucune passe ne l'a traitée) :
+
+```bash
+curl -s http://172.17.0.24:9090/api/v1/rules | python3 -c 'import json,sys;[print(r["name"],r.get("duration"),r["query"]) for g in json.load(sys.stdin)["data"]["groups"] for r in g["rules"] if r["name"]=="<Nom>"]'
+s=$(date -d '-24 hours' +%s); curl -s "http://172.17.0.24:9090/api/v1/query_range?query=ALERTS%7Balertname%3D%22<Nom>%22%7D&start=$s&end=$(date +%s)&step=300" | python3 -c 'import json,sys,time;v=[float(p[0]) for r in json.load(sys.stdin)["data"]["result"] for p in r["values"]];print("depuis",time.strftime("%F %R",time.localtime(min(v))) if v and min(v)>'$s'+300 else "plus de 24 h")'
+cd <repo> && git grep -n 'alert: <Nom>'
+```
+
+Interroge aussi la métrique de la règle (`query`) pour sa valeur actuelle.
+L'analyse tient en quatre points : **depuis** (premier point de `ALERTS`),
+**cause probable** (expression, valeur, configuration du service),
+**correctif** (fichier qui le porte), **reprise** (commande runtime,
+`RUNTIME`).
+
+- Règle trouvée dans ton clone : prépare le correctif en PR Draft
+  (healthcheck, configuration, limite mémoire, seuil, runbook de reprise)
+  avec son test de contrat ; la reprise sur TrueNAS reste `RUNTIME`, avec sa
+  commande.
+- Introuvable, sur un autre dépôt que nabla-compose : la règle et le service
+  relèvent de nabla-compose. Transmets ton analyse au référent infra, pour
+  une alerte `critical` par passe au plus : un `sessions_send` à
+  `agent:coder:nabla-compose-infra` (`timeoutSeconds: 300`) de
+  `[skills/nabla-infra-referee/SKILL.md] ALERTE_INFRA alerte=<Nom> depuis=<AAAA-MM-JJ HH:MM> cause=<une phrase> correctif=<fichier ou piste> demandeur=<repo>-roadmap-pass`.
+  Une réponse `NOTÉ` ou `DÉJÀ` veut dire que la passe nabla-compose suivante
+  la recevra par `INFRA_EN_ATTENTE?` ; toute autre réponse (`UNKNOWN`,
+  `REFUS`, délai) se note telle quelle, sans nouvel envoi. Note l'alerte
+  `RUNTIME` au compte rendu et reprends ta roadmap, sans question.
 
 **Objectif de chaque passe : au moins un commit de code** aux étapes 2 à 4
 (script, test, correctif ; une modification de roadmap ou de runbook seule ne
@@ -191,11 +223,30 @@ PR `openclaw/fix-pr-<numéro>-*` déjà ouverte : continue dessus. Un échec
 de CI qui demande un secret, un workflow ou un service : note-le, ne le
 contourne pas (jamais de test désactivé ni de `skip`).
 
-Puis la CI de `master` (étape 1) : rouge, ou porte hors ligne en échec,
-répare ce qui casse par un commit sur ta branche de passe avant toute autre
-chose. C'est l'item de la passe : tant que la porte est rouge, ni `✅`, ni
-`NO_REPLY`, ni « aucun item traitable » (28/11 : nabla-site-bababou, trois
-passes conclues sans commit sur une porte en échec `TS2304`).
+Puis la CI de `master` : pour chaque ligne `CI_ROUGE` de l'étape 1, lis
+la cause avant de conclure :
+
+```bash
+cd <repo> && gh run view <databaseId> --log-failed | grep -E '##\[error\]|[Ee]rror:|command not found|not accessible|SC[0-9]{4}' | grep -v 'echo "' | cut -f3 | head -n 20
+```
+
+| Cause dans le journal | Action |
+|---|---|
+| test, lint, typage ou script du dépôt, y compris propre à un OS (macOS : bash 3.2, sans `mapfile`) | corrige-la par un commit sur ta branche de passe, avec un test qui l'empêche de revenir |
+| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION` dans 🚧 Blocages, avec `fichier:ligne` et le diff proposé (10 lignes au plus) |
+| permission ou secret (`Resource not accessible by integration`, HTTP 401/403, secret absent) | `DÉCISION` : nomme la permission ou le secret manquant et l'action du propriétaire ; jamais de relance |
+| service externe ou déploiement (`Dependabot Updates`, `Production Smoke`, scan d'exposition) | `RUNTIME`, avec la ligne d'erreur |
+
+(29/11 : trois CI de `master` rouges depuis la veille, qu'aucune passe n'a
+lues : `mapfile` sous bash 3.2 sur fastapi-sample, SC2129 dans
+`security-deep.yml` sur nabla-site-bababou, `Resource not accessible by
+integration` dans `Semantic Release` sur nabla-site-alban.)
+
+Une porte hors ligne en échec se répare de même, par un commit sur ta
+branche de passe, avant toute autre chose. C'est l'item de la passe : tant
+que la porte, ou une CI de la première ligne du tableau, est rouge, ni `✅`,
+ni `NO_REPLY`, ni « aucun item traitable » (28/11 : nabla-site-bababou,
+trois passes conclues sans commit sur une porte en échec `TS2304`).
 
 ## 3. Refactorer, accélérer, stabiliser (≤ 6 min)
 
@@ -212,7 +263,9 @@ Sources de cibles, dans cet ordre : un test ou une gate en échec ; le module le
 moins couvert (`uv run pytest -q --cov --cov-report=term-missing:skip-covered` ;
 pour `fastapi-sample`, `--cov=nabla --cov-config=pyproject.toml`, son
 `.coveragerc` ne rapporte que `hooks/` ; sites : `node --test
---experimental-test-coverage`) ; `git grep -nE 'TODO|FIXME' -- '*.py' '*.ts' '*.sh'` ;
+--experimental-test-coverage` ; `nabla-yubikey`, sans pytest : `cd <repo> && python3 -m
+trace --count --summary --missing -C ../cover --module unittest discover -s
+tests -p 'test_*.py' -q 2>&1 | grep -F "($PWD/" | grep -v /tests/ | sort -k2 -n | head`) ; `git grep -nE 'TODO|FIXME' -- '*.py' '*.ts' '*.sh'` ;
 un avertissement de lint ou de dépréciation. Un axe sans commit cite la
 commande lancée et pourquoi elle n'a rien donné.
 
@@ -279,6 +332,12 @@ en cours de passe. « Jusqu'à avoir fait l'ensemble » se fait sur plusieurs
 passes (une par heure, 24 min max) : au plus 3 items `CODE` par exécution, ≤ 10 fichiers et ≤ 400 lignes
 chacun ; après 15 minutes de passe, termine l'item en cours et passe à l'étape 5.
 
+**Toujours aucun commit de code à ce stade : implémente maintenant la plus
+petite de tes 3 propositions** (≤ 3 fichiers, avec son test), porte hors
+ligne verte, puis commit. Une proposition que tu sais situer en
+`fichier:ligne` est assez précise pour être codée (29/11 :
+nabla-site-alban#347, trois propositions et aucune ligne de code).
+
 Interdits : `.github/workflows/`, les contrôles de sécurité, les fichiers de
 verrouillage, toute valeur de secret, la suppression de données persistantes.
 
@@ -307,33 +366,39 @@ Parque blocages et questions dans
 Une PR n'existe que pour un commit de code ou de réconciliation. Jamais de
 fichier de notes (`docs/*notes*.md`, `NOTES.md`…) : la roadmap, son runbook
 et le code sont les seuls fichiers d'une passe (27/11 : fastapi-sample#460
-n'ajoutait qu'un titre dans `docs/roadmap_pass_notes.md`). Écris d'abord le
-compte rendu détaillé dans `pr-body.md`, à la racine de ton espace de
-travail : c'est le corps de la PR, en français, dans cet ordre :
+n'ajoutait qu'un titre dans `docs/roadmap_pass_notes.md`).
 
-1. **Services** : âge de `status/homelab-health.json` et compteurs
-   (`crit`/`warn`/`unknown`, ou `STALE`), les 3 anomalies les plus graves ;
-   FastAPI Cloud : `/livez`, version, compteurs de `/api/ui/services` ;
-   budget du coder : `<dépense> / <plafond> USD`, remise à zéro, ou « non
-   mesuré » ; `nabla-compose` : entrées `INFRA` reçues du référent, `AUCUNE`
-   ou `NOT_RUN` (sans réponse).
-2. **Code** : CI `master` (nom et conclusion des jobs), porte hors ligne
-   (`PASS`, `FAIL` ou `NOT_RUN`).
-3. **PR ouvertes** : `#numéro titre → état → action` pour chacune, URL des PR
-   `openclaw/fix-pr-*` ouvertes.
-4. **Refactor, performance, stabilité** : une ligne par axe, avec sa mesure
-   avant et après et le SHA, ou la commande lancée et pourquoi rien. Puis
-   **3 propositions d'amélioration**, même sans commit : `fichier:ligne`, la
-   sortie d'outil de cette passe qui la justifie (couverture, durée, `TODO`,
-   lint) et l'effort estimé. « Rien à proposer » est une passe ratée.
-5. **Roadmap** : les items listés à l'étape 4 avec leur classe ; items
-   traités : uniquement les commits de cette passe, tels que les liste
-   `git log --oneline origin/master..HEAD`. Chaque `PASS`/`FAIL` cite une
-   commande exécutée dans cette passe **et la dernière ligne de sa sortie** ;
-   toute autre vérification est `NOT_RUN`.
-6. **Consolidation** : une ligne par boucle, ou « sans objet ».
-7. **Blocages** `RUNTIME`, avec la commande à lancer sur la Workstation
-   (`NOT_RUN`), et `DÉCISION`, avec leur question.
+Écris d'abord `pr-body.md`, à la racine de ton espace de travail : c'est la
+description de la PR, pour son relecteur, en français, 25 lignes au plus. Ni
+compteurs de services, ni budget, ni CI de `master`, sauf si la PR les
+corrige (29/11 : nabla-site-alban#347 recopiait le compte rendu brut).
+Gabarit, sections sans objet omises :
+
+```markdown
+## 🎯 Objectif
+<problème ou item de roadmap traité (identifiant), en une ou deux phrases>
+
+## ✨ Changements
+- `<sha court>` <ce que change le commit, pour un humain>
+
+## 🧪 Preuves
+- Porte : `<commande>` → `<dernière ligne de sa sortie>`
+- <test ajouté, ou mesure avant → après>
+
+## 💡 Suite
+1. `<fichier:ligne>` : <amélioration> (<preuve de cette passe>, <effort>)
+
+## 🚧 Blocages
+- RUNTIME : `<commande Workstation>` (`NOT_RUN`) · DÉCISION : <question>
+```
+
+`✨ Changements` couvre toute la PR (`git log --oneline origin/master..HEAD`),
+pas seulement cette passe. `💡 Suite` porte les
+**3 propositions d'amélioration** : `fichier:ligne`, la sortie d'outil de
+cette passe qui la justifie (couverture, durée, `TODO`, lint) et l'effort. Chaque `PASS`/`FAIL`
+cite une commande de cette passe et la dernière ligne de sa sortie. Les
+services, les PR ouvertes et les classes des items restent dans le compte
+rendu de l'étape 7.
 
 **Jamais de push sur `master`**, ni direct ni `HEAD:master` : `master` ne
 change que par une PR fusionnée par le propriétaire (27/11 : `GH013` a refusé
@@ -343,10 +408,12 @@ push ne part que d'une branche `openclaw/*` ; sinon, crée
 
 ```bash
 cd <repo> && b=$(git branch --show-current) && case "$b" in openclaw/*) git push -u origin "$b" ;; *) echo "push refusé : branche '$b'" ;; esac
-cd <repo> && gh pr create --draft --base master --title "docs(roadmap): openclaw roadmap pass <AAAA-MM-JJ>" --body-file ../pr-body.md
+cd <repo> && gh pr create --draft --base master --title "<type>(<portée>): <changement principal>" --body-file ../pr-body.md
 ```
 
-La PR existe déjà : `gh pr comment <numéro> --body-file ../pr-body.md`.
+Le titre nomme le changement principal (`feat(seo): ...`, `fix(sentry): ...`),
+jamais « openclaw roadmap pass ». La PR existe déjà : réécris sa description,
+`gh pr edit <numéro> --body-file ../pr-body.md`.
 
 `nabla-compose` : si la passe a traité une entrée `INFRA` du référent, envoie
 `[skills/nabla-infra-referee/SKILL.md] BILAN_INFRA` avec les services touchés
@@ -362,10 +429,20 @@ Le propriétaire le lit sur son téléphone, cinq dépôts par heure : au plus
 15 lignes et 1 500 caractères, sans titre ni tableau, sans rien envoyer
 toi-même. Le détail reste dans `pr-body.md` et la PR (27/11 : 58 comptes
 rendus sur 81 dépassaient 2 000 caractères, l'URL de PR n'apparaissait que
-dans 17). Gabarit, dans cet ordre :
+dans 17). Lance d'abord cette commande ; sa sortie fixe l'icône :
+
+```bash
+cd <repo> && n=$(git log --oneline origin/master..HEAD | grep -vc 'docs(roadmap)'); g=$(sed -n 's/^gate_exit=//p' ../gate.log 2>/dev/null | tail -n 1); case "$g" in 0) g=PASS ;; "") g=NOT_RUN ;; *) g=FAIL ;; esac; echo "commits_code=$n porte=$g"
+```
+
+`✅` seulement pour `commits_code` d'au moins 1 et `porte=PASS`, sinon `⚠️`
+(29/11 : des passes sans commit écrivaient `✅`). `porte=NOT_RUN` : la porte
+tourne encore, attends-la avec la commande de l'étape 1 avant d'écrire
+(29/11 15:17 : fastapi-sample a écrit « FAIL » une minute avant son
+`gate_exit=0`). Gabarit, dans cet ordre :
 
 ```text
-✅ <repo> : <ce que la passe a livré, en une phrase>
+<✅ | ⚠️> <repo> : <ce que la passe a livré, en une phrase>
 PR : <URL de la PR Draft | aucun commit, aucune PR | BLOQUÉ: push ~/outbox/...>
 Porte : <PASS|FAIL|NOT_RUN> (<commande courte>) : <dernière ligne de sa sortie>
 CI master : <verte | rouge : nom du job>
@@ -381,9 +458,8 @@ Questions :
 1. <arbitrage d'un item DÉCISION>
 ```
 
-- Icône : `✅` pour au moins un commit de code et une porte `PASS`, `⚠️`
-  sinon ; `AUTOMATION_FAILED` à sa place quand la passe n'a pas pu se
-  dérouler.
+- Icône : celle que fixe la commande ci-dessus ; `AUTOMATION_FAILED` à sa
+  place quand la passe n'a pas pu se dérouler.
 - `Commits` recopie `git log --oneline origin/master..HEAD` ; chaque
   `PASS`/`FAIL` cite une commande de cette passe et la dernière ligne de sa
   sortie, le reste est `NOT_RUN`.
