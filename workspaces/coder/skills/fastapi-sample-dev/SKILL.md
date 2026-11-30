@@ -12,7 +12,7 @@ lire le `justfile` ou le `AGENTS.md` du dépôt.
 ## 1. Préparer le clone (une fois par session)
 
 ```bash
-test -d fastapi-sample/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/fastapi-sample.git fastapi-sample
+test -d fastapi-sample/.git || /home/coder/bin/clone-repo fastapi-sample
 cd fastapi-sample && git fetch origin master && git status --short --branch
 ```
 

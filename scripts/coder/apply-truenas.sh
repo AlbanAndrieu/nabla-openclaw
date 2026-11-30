@@ -28,6 +28,12 @@ gateway_sh "ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTi
   -i $credentials/id_ed25519 -o UserKnownHostsFile=$credentials/known_hosts -o StrictHostKeyChecking=yes \
   -p 2222 -T coder@openclaw-devbox python3 -V" || { echo "devbox_ssh_probe=failed"; exit 2; }
 
+# Passes clone from persistent mirrors in the devbox home (uid 1001) instead of GitHub.
+bin=/mnt/cpool/openclaw-devbox/home/bin
+remote "sudo -n install -D -o 1001 -g 1001 -m 0555 /dev/stdin $bin/.clone-repo.apply-tmp \
+  && sudo -n mv -f $bin/.clone-repo.apply-tmp $bin/clone-repo" < scripts/coder/devbox-clone-repo.sh
+echo "devbox_clone_repo=installed"
+
 workspace=/mnt/cpool/openclaw/state/workspace-coder
 # Write beside, then rename: a pass that syncs its sandbox-skills during the apply
 # never reads a missing or half-written file (29/11 18:36: bababou, skill not found).

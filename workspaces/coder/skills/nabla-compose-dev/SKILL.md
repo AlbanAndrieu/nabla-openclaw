@@ -14,7 +14,7 @@ l'appliquer.
 ## 1. Préparer le clone (une fois par session)
 
 ```bash
-test -d nabla-compose/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/nabla-compose.git nabla-compose
+test -d nabla-compose/.git || /home/coder/bin/clone-repo nabla-compose
 cd nabla-compose && git fetch origin master && git status --short --branch
 ```
 

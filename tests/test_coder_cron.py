@@ -176,7 +176,7 @@ class RoadmapPassCron(unittest.TestCase):
         # 26/11: gpt-4.1 listed docs/ in the empty sandbox and reported the repository as missing.
         message = (ROOT / "policies/cron/roadmap-pass.message.md").read_text(encoding="utf-8")
         self.assertIn("Deuxième action, obligatoire : appelle ton outil `exec`", message)
-        self.assertIn("`test -d <repo>/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/<repo>.git <repo>`", message)
+        self.assertIn("`test -d <repo>/.git || /home/coder/bin/clone-repo <repo>`", message)
         # 27/11, first hourly passes: two reports narrated a clone without any tool call,
         # and fastapi-sample ended its turn on "je poursuivrai" while its tests ran.
         for marker in ("ce tour est le seul", "`NOT_RUN`, jamais\n  `PASS`", "l'outil `process`", "`yieldMs: 120000`",

@@ -13,7 +13,7 @@ hors ligne sont dans son périmètre.
 ## 1. Préparer le clone (une fois par session)
 
 ```bash
-test -d nabla-yubikey/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/nabla-yubikey.git nabla-yubikey
+test -d nabla-yubikey/.git || /home/coder/bin/clone-repo nabla-yubikey
 cd nabla-yubikey && git fetch origin master && git status --short --branch
 ```
 

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Clones an agent repository into ./<repo> for a coder pass, from a persistent bare mirror
+# in /home/coder/mirrors. The mirror sits on the sandboxes' filesystem, so git hardlinks its
+# objects instead of downloading and rewriting the history on every pass. Installed in the
+# devbox as /home/coder/bin/clone-repo by scripts/coder/apply-truenas.sh.
+#   Usage: clone-repo <repo>
+set -eu
+repo=${1:?usage: clone-repo <repo>}
+case $repo in
+  nabla-compose | fastapi-sample | nabla-site-alban | nabla-site-bababou | nabla-yubikey) ;;
+  *) echo "clone-repo: $repo is not an agent repository" >&2; exit 2 ;;
+esac
+test -d "$repo/.git" && exit 0
+url=https://github.com/AlbanAndrieu/$repo.git
+mirrors=${CLONE_REPO_MIRRORS:-/home/coder/mirrors}
+mirror=$mirrors/$repo.git
+
+if ! test -d "$mirror"; then
+  mkdir -p "$mirrors"
+  # Built beside, then renamed: a pass killed mid-clone never leaves a half mirror.
+  tmp=$(mktemp -d "$mirror.XXXXXX")
+  if git clone -q --bare "$url" "$tmp" && git -C "$tmp" config remote.origin.fetch '+refs/heads/*:refs/heads/*'; then
+    mv -T "$tmp" "$mirror" 2>/dev/null || rm -rf "$tmp"
+  else
+    rm -rf "$tmp"
+  fi
+fi
+# Another pass may hold the mirror's ref locks: a stale mirror is fine, the clone fetches the rest.
+git -C "$mirror" fetch -q --prune origin 2>/dev/null || true
+if git clone -q "$mirror" "$repo" 2>/dev/null; then
+  git -C "$repo" remote set-url origin "$url"
+  git -C "$repo" fetch -q origin
+  git -C "$repo" merge -q --ff-only "@{upstream}"
+else
+  rm -rf "$repo"
+  git clone -q --filter=blob:none "$url" "$repo"
+fi
