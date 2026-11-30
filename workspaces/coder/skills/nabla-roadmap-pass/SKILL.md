@@ -266,14 +266,18 @@ Au plus un commit par axe, chacun **mesuré** avant et après dans cette passe
 | Stabilité | test instable (3 exécutions), erreur non gérée, délai ou nouvelle tentative absents, `TODO`/`FIXME` de robustesse | test qui reproduit le défaut, en échec avant et vert après |
 
 Sources de cibles, dans cet ordre : un test ou une gate en échec ; le module le
-moins couvert (`uv run pytest -q --cov --cov-report=term-missing:skip-covered` ;
+moins couvert (`timeout 110 uv run pytest -q --cov --cov-report=term-missing:skip-covered` ;
 pour `fastapi-sample`, `--cov=nabla --cov-config=pyproject.toml`, son
-`.coveragerc` ne rapporte que `hooks/` ; sites : `node --test
---experimental-test-coverage` ; `nabla-yubikey`, sans pytest : `cd <repo> && python3 -m
+`.coveragerc` ne rapporte que `hooks/` ; sites : `timeout 110 node --test
+--experimental-test-coverage` ; `nabla-yubikey`, sans pytest : `cd <repo> && timeout 110 python3 -m
 trace --count --summary --missing -C ../cover --module unittest discover -s
 tests -p 'test_*.py' -q 2>&1 | grep -F "($PWD/" | grep -v /tests/ | sort -k2 -n | head`) ; `git grep -nE 'TODO|FIXME' -- '*.py' '*.ts' '*.sh'` ;
 un avertissement de lint ou de dépréciation. Un axe sans commit cite la
-commande lancée et pourquoi elle n'a rien donné.
+commande lancée et pourquoi elle n'a rien donné. Les mesures de couverture
+restent bornées par `timeout 110` pour rendre la main dans ton `yieldMs` :
+une sortie 124 vaut `NOT_RUN` (délai), passe à la source suivante (30/11 :
+nabla-site-alban à 22:26 et fastapi-sample à 23:13 ont fini leur tour
+pendant une couverture lancée sans borne).
 
 ## 4. Itérer sur la roadmap
 
