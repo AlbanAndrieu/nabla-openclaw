@@ -173,6 +173,11 @@ L'analyse tient en quatre points : **depuis** (premier point de `ALERTS`),
 **correctif** (fichier qui le porte), **reprise** (commande runtime,
 `RUNTIME`).
 
+- Règle juste, cause runtime (App `STOPPED`, conteneur absent ou unhealthy,
+  `midclt call app.query` ou `ALERTS` le montrent) : **aucun commit**, l'alerte
+  est `RUNTIME` avec sa commande de reprise. Un test de contrat ajouté doit
+  échouer sur `master` sans ton correctif (30/11 : nabla-compose#484 a ajouté
+  `assertIn('for: 2m')`, déjà vrai, pendant que Sentry était arrêté).
 - Règle trouvée dans ton clone : prépare le correctif en PR Draft
   (healthcheck, configuration, limite mémoire, seuil, runbook de reprise)
   avec son test de contrat ; la reprise sur TrueNAS reste `RUNTIME`, avec sa

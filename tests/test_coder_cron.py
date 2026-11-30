@@ -109,6 +109,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
                        "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
                        "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
+                       # 30/11, nabla-compose#484: a passing-already test "fixed" an alert raised by a stopped App.
+                       "cause runtime (App `STOPPED`", "**aucun commit**, l'alerte", "doit\n  échouer sur `master` sans ton correctif",
                        # nabla-yubikey has no pytest: stdlib trace measures its coverage.
                        "--module unittest discover",
                        # 27/11, 81 reports: gates left in the background, sources looked up outside
@@ -150,6 +152,8 @@ class RoadmapPassCron(unittest.TestCase):
         sandbox = seed["agents"]["entries"]["coder"]["sandbox"]
         self.assertEqual(sandbox["docker"]["env"], {
             "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink"})
+        # 30/11: a cron run never reuses its sandbox; a 7-day idle prune kept 298 of them, 219 GB on HDD.
+        self.assertLessEqual(sandbox["prune"]["idleHours"], 24)
         sshd = (ROOT / "deploy/truenas/devbox/sshd_config").read_text(encoding="utf-8")
         self.assertIn(" UV_LINK_MODE=hardlink ", sshd)
         # Hardlinks need the sandboxes and the caches on one filesystem: the single /home/coder bind.
