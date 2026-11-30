@@ -126,15 +126,8 @@ la passe s'en tient à sa roadmap.
 
 ```bash
 cd <repo> && gh run list --branch master --limit 30 --json workflowName,conclusion,databaseId,headSha | python3 -c 'import json,sys;r={};[r.setdefault(x["workflowName"],x) for x in json.load(sys.stdin)];[print("CI_ROUGE",k,v["databaseId"],v["headSha"][:7]) for k,v in r.items() if v["conclusion"] in ("failure","startup_failure","timed_out")]'
-cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (export XDG_CACHE_HOME=/home/coder/.cache npm_config_cache=/home/coder/.npm UV_LINK_MODE=hardlink && <porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
+cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
 ```
-
-Recopie le `export` tel quel : ton `HOME` est l'espace de travail neuf de la
-passe ; sans lui, `uv sync` et `npm ci` retéléchargent tout dans un cache vide
-et `uv` en recopie le venv par clonage de blocs ZFS (29/11 23:16 : fastapi-sample
-a écrit 2,3 Go en 20 s, puis ZFS a bloqué les écritures de TrueNAS 14 min et
-ses healthchecks ont expiré). Les caches de `/home/coder` sont partagés et `uv`
-y pose des liens physiques.
 
 Garde les parenthèses autour de la porte : sans elles, seule sa dernière
 commande écrit dans le log (28/11 : nabla-site-alban et fastapi-sample ont
