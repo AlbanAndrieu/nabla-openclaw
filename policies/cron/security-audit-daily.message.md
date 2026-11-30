@@ -11,10 +11,10 @@ Conserve le jour et le dépôt réellement retournés, sans inventer de SHA.
 Une seule commande à la fois. Si une commande est longue, attends son résultat
 avec process. Aucun rapport sans preuves d'exécution.
 
-1. En utilisant uniquement les dépôts publics autorisés, clone
-   https://github.com/AlbanAndrieu/nabla-compose.git et le dépôt sélectionné
-   (si identique, un seul clone) dans l'espace de la session, avec
-   `/home/coder/bin/clone-repo <dépôt>`. Aucun script du dépôt, build, test, install,
+1. En utilisant uniquement les dépôts publics autorisés, clone `nabla-compose`
+   et le dépôt sélectionné (si identique, un seul clone) dans l'espace de la
+   session, avec `/home/coder/bin/clone-repo <dépôt>` et le nom court du dépôt
+   (`/home/coder/bin/clone-repo nabla-compose`). Aucun script du dépôt, build, test, install,
    fuzzer, serveur, réseau de test ou contrôle de production ne doit tourner.
    Vérifie le checkout propre. Le skill vendored est
    `nabla-compose/.agents/skills/security-audit`.
