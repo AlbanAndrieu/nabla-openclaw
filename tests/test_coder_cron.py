@@ -109,6 +109,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
                        "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
                        "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
+                       # 30/11, nabla-compose#484: a passing-already test "fixed" an alert raised by a stopped App.
+                       "cause runtime (App `STOPPED`", "**aucun commit**, l'alerte", "doit\n  échouer sur `master` sans ton correctif",
                        # nabla-yubikey has no pytest: stdlib trace measures its coverage.
                        "--module unittest discover",
                        # 27/11, 81 reports: gates left in the background, sources looked up outside
