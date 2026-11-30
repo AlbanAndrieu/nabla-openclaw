@@ -89,6 +89,9 @@ class RoadmapPassCron(unittest.TestCase):
                        "au plus **2 PR par passe**", "isCrossRepository", "ne le demande jamais",
                        "« Aucun item traitable » sans cette liste est une passe ratée",
                        "au moins un commit de code", "--experimental-test-coverage",
+                       # 30/11 22:26 and 23:13: passes ended their turn while an unbounded coverage run went on.
+                       "`timeout 110 uv run pytest -q --cov", "`timeout 110 node --test", "timeout 110 python3 -m\ntrace",
+                       "une sortie 124 vaut `NOT_RUN` (délai)",
                        # 29/11: passes without a commit still wrote a check mark; the icon now comes from a command.
                        "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"', '"") g=NOT_RUN ;;', "`porte=NOT_RUN` : la porte\ntourne encore",
                        "et la dernière ligne de sa sortie",
