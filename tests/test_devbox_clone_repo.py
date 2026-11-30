@@ -62,11 +62,15 @@ class CloneRepo(unittest.TestCase):
     def test_only_agent_repositories(self):
         self.assertEqual(self.clone("../etc").returncode, 2)
 
+    def test_github_url_clones_the_short_name(self):
+        self.assertEqual(self.clone(URL).returncode, 0)
+        self.assertEqual(self.git("log", "-1", "--format=%s", cwd=self.work / REPO), "first")
+
     def test_apply_installs_it_and_passes_use_it(self):
         apply = (ROOT / "scripts/coder/apply-truenas.sh").read_text(encoding="utf-8")
         self.assertIn("< scripts/coder/devbox-clone-repo.sh", apply)
         self.assertIn("$bin/clone-repo", apply)
-        for path in ("policies/cron/roadmap-pass.message.md", *(f"workspaces/coder/skills/{s}-dev/SKILL.md" for s in
+        for path in ("policies/cron/roadmap-pass.message.md", "policies/cron/security-audit-daily.message.md", *(f"workspaces/coder/skills/{s}-dev/SKILL.md" for s in
                      ("fastapi-sample", "nabla-compose", "nabla-site", "nabla-yubikey"))):
             with self.subTest(path=path):
                 text = (ROOT / path).read_text(encoding="utf-8")

@@ -6,6 +6,9 @@
 #   Usage: clone-repo <repo>
 set -eu
 repo=${1:?usage: clone-repo <repo>}
+# Agents also pass the GitHub URL (01/12: security-audit-daily, from its message text).
+repo=${repo%.git}
+repo=${repo##*/}
 case $repo in
   nabla-compose | fastapi-sample | nabla-site-alban | nabla-site-bababou | nabla-yubikey) ;;
   *) echo "clone-repo: $repo is not an agent repository" >&2; exit 2 ;;
