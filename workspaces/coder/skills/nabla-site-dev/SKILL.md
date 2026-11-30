@@ -13,7 +13,7 @@ Deux sites Next.js publics, déployés par Vercel. La devbox a Node 24 et npm 12
 ## 1. Préparer le clone (une fois par session)
 
 ```bash
-test -d <site>/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/<site>.git <site>
+test -d <site>/.git || /home/coder/bin/clone-repo <site>
 cd <site> && git fetch origin master && git status --short --branch
 ```
 

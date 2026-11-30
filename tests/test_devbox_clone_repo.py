@@ -1,0 +1,78 @@
+"""Passes clone from a persistent mirror with hardlinked objects, and fall back to GitHub."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/coder/devbox-clone-repo.sh"
+REPO = "nabla-yubikey"
+URL = f"https://github.com/AlbanAndrieu/{REPO}.git"
+
+
+class CloneRepo(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
+        github = self.tmp / "github"
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+                        CLONE_REPO_MIRRORS=str(self.tmp / "mirrors"), GIT_CONFIG_COUNT="1",
+                        # The GitHub URL resolves to a local repository: no network.
+                        GIT_CONFIG_KEY_0=f"url.file://{github}/.insteadOf", GIT_CONFIG_VALUE_0="https://github.com/AlbanAndrieu/")
+        self.origin = github / f"{REPO}.git"
+        self.git("init", "-q", "-b", "master", str(self.origin.with_suffix("")))
+        self.commit("first")
+        self.git("clone", "-q", "--bare", str(self.origin.with_suffix("")), str(self.origin))
+        self.work = self.tmp / "sandbox"
+        self.work.mkdir()
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                              cwd=cwd, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, message):
+        src = self.origin.with_suffix("")
+        (src / "f").write_text(message)
+        self.git("add", "f", cwd=src)
+        self.git("commit", "-q", "-m", message, cwd=src)
+
+    def clone(self, repo=REPO):
+        return subprocess.run(["sh", str(SCRIPT), repo], cwd=self.work, env=self.env, capture_output=True, text=True)
+
+    def test_clone_hardlinks_the_mirror_and_follows_github(self):
+        self.assertEqual(self.clone().returncode, 0)
+        clone = self.work / REPO
+        self.assertEqual(self.git("config", "remote.origin.url", cwd=clone), URL)
+        packs = list((clone / ".git/objects/pack").glob("*.pack"))
+        self.assertTrue(packs and all(p.stat().st_nlink >= 2 for p in packs))
+        # Next pass: a new commit on GitHub reaches the mirror and the fresh clone.
+        self.commit("second")
+        self.git("push", "-q", str(self.origin), "master", cwd=self.origin.with_suffix(""))
+        subprocess.run(["rm", "-rf", str(clone)], check=True)
+        self.assertEqual(self.clone().returncode, 0)
+        self.assertEqual(self.git("log", "-1", "--format=%s", cwd=clone), "second")
+        self.assertEqual(self.git("log", "-1", "--format=%s", "master", cwd=self.tmp / "mirrors" / f"{REPO}.git"), "second")
+
+    def test_broken_mirror_falls_back_to_github(self):
+        (self.tmp / "mirrors" / f"{REPO}.git").mkdir(parents=True)
+        self.assertEqual(self.clone().returncode, 0, self.clone().stderr)
+        self.assertEqual(self.git("log", "-1", "--format=%s", cwd=self.work / REPO), "first")
+
+    def test_only_agent_repositories(self):
+        self.assertEqual(self.clone("../etc").returncode, 2)
+
+    def test_apply_installs_it_and_passes_use_it(self):
+        apply = (ROOT / "scripts/coder/apply-truenas.sh").read_text(encoding="utf-8")
+        self.assertIn("< scripts/coder/devbox-clone-repo.sh", apply)
+        self.assertIn("$bin/clone-repo", apply)
+        for path in ("policies/cron/roadmap-pass.message.md", *(f"workspaces/coder/skills/{s}-dev/SKILL.md" for s in
+                     ("fastapi-sample", "nabla-compose", "nabla-site", "nabla-yubikey"))):
+            with self.subTest(path=path):
+                text = (ROOT / path).read_text(encoding="utf-8")
+                self.assertIn("/home/coder/bin/clone-repo ", text)
+                self.assertNotIn("git clone", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

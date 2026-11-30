@@ -97,6 +97,9 @@
             "identityFile": "/home/node/.openclaw/credentials/devbox/id_ed25519",
             "knownHostsFile": "/home/node/.openclaw/credentials/devbox/known_hosts"
           },
+          "docker": {
+            "env": { "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink" }
+          },
           "prune": { "idleHours": 168, "maxAgeDays": 14 }
         },
         "tools": {

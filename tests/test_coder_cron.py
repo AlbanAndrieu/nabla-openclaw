@@ -144,14 +144,16 @@ class RoadmapPassCron(unittest.TestCase):
         # 29/11 23:16: HOME is the fresh sandbox, so the fastapi-sample gate unpacked every wheel into
         # a new uv cache and copied .venv from it by ZFS block cloning (2.3 GB in 20 s); applying the
         # clone table then held every TrueNAS write for 14 min and healthchecks timed out.
-        skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("&& (export XDG_CACHE_HOME=/home/coder/.cache npm_config_cache=/home/coder/.npm "
-                      "UV_LINK_MODE=hardlink && <porte hors ligne du tableau>) >> ../gate.log", skill)
+        # 30/11: the prep `uv sync` of fastapi-sample-dev ran outside the gate line, so the cache
+        # variables go in the sandbox env, which the SSH backend exports before every command.
+        seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
+        sandbox = seed["agents"]["entries"]["coder"]["sandbox"]
+        self.assertEqual(sandbox["docker"]["env"], {
+            "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink"})
         sshd = (ROOT / "deploy/truenas/devbox/sshd_config").read_text(encoding="utf-8")
         self.assertIn(" UV_LINK_MODE=hardlink ", sshd)
         # Hardlinks need the sandboxes and the caches on one filesystem: the single /home/coder bind.
-        seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
-        self.assertTrue(seed["agents"]["entries"]["coder"]["sandbox"]["ssh"]["workspaceRoot"].startswith("/home/coder/"))
+        self.assertTrue(sandbox["ssh"]["workspaceRoot"].startswith("/home/coder/"))
         compose = (ROOT / "deploy/truenas/devbox/compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose.count("target: /home/coder"), 1)
 
@@ -174,7 +176,7 @@ class RoadmapPassCron(unittest.TestCase):
         # 26/11: gpt-4.1 listed docs/ in the empty sandbox and reported the repository as missing.
         message = (ROOT / "policies/cron/roadmap-pass.message.md").read_text(encoding="utf-8")
         self.assertIn("Deuxième action, obligatoire : appelle ton outil `exec`", message)
-        self.assertIn("`test -d <repo>/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/<repo>.git <repo>`", message)
+        self.assertIn("`test -d <repo>/.git || /home/coder/bin/clone-repo <repo>`", message)
         # 27/11, first hourly passes: two reports narrated a clone without any tool call,
         # and fastapi-sample ended its turn on "je poursuivrai" while its tests ran.
         for marker in ("ce tour est le seul", "`NOT_RUN`, jamais\n  `PASS`", "l'outil `process`", "`yieldMs: 120000`",

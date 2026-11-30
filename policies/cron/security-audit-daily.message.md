@@ -14,7 +14,7 @@ avec process. Aucun rapport sans preuves d'exécution.
 1. En utilisant uniquement les dépôts publics autorisés, clone
    https://github.com/AlbanAndrieu/nabla-compose.git et le dépôt sélectionné
    (si identique, un seul clone) dans l'espace de la session, avec
-   `git clone --filter=blob:none`. Aucun script du dépôt, build, test, install,
+   `/home/coder/bin/clone-repo <dépôt>`. Aucun script du dépôt, build, test, install,
    fuzzer, serveur, réseau de test ou contrôle de production ne doit tourner.
    Vérifie le checkout propre. Le skill vendored est
    `nabla-compose/.agents/skills/security-audit`.

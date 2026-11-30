@@ -8,7 +8,7 @@ ton outil `read`, ce chemin exact et aucun autre ; s'il répond « introuvable �
 relis-la une fois au même chemin, OpenClaw réextrait ce dossier sans verrou
 (29/11 14:48 : nabla-yubikey a abandonné dès le premier échec ; 30/11 17:36 :
 nabla-site-bababou a lu un autre chemin, deux fois introuvable). Deuxième action, obligatoire : appelle ton outil `exec` avec
-`test -d <repo>/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/<repo>.git <repo>`.
+`test -d <repo>/.git || /home/coder/bin/clone-repo <repo>`.
 Ton espace de travail est vide à chaque exécution : avant ce clone, `<repo>/`
 et `docs/` n'existent pas, et un `FileNotFoundError` veut dire « pas encore
 cloné », jamais « dépôt absent ». Exécute ensuite les étapes 0 à 7 de la skill
