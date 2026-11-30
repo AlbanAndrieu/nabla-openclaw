@@ -140,6 +140,21 @@ class RoadmapPassCron(unittest.TestCase):
             "5. Consolider la roadmap", "6. Publier", "7. Compte rendu")]
         self.assertEqual(steps, sorted(steps))
 
+    def test_gates_reuse_the_persistent_caches(self):
+        # 29/11 23:16: HOME is the fresh sandbox, so the fastapi-sample gate unpacked every wheel into
+        # a new uv cache and copied .venv from it by ZFS block cloning (2.3 GB in 20 s); applying the
+        # clone table then held every TrueNAS write for 14 min and healthchecks timed out.
+        skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("&& (export XDG_CACHE_HOME=/home/coder/.cache npm_config_cache=/home/coder/.npm "
+                      "UV_LINK_MODE=hardlink && <porte hors ligne du tableau>) >> ../gate.log", skill)
+        sshd = (ROOT / "deploy/truenas/devbox/sshd_config").read_text(encoding="utf-8")
+        self.assertIn(" UV_LINK_MODE=hardlink ", sshd)
+        # Hardlinks need the sandboxes and the caches on one filesystem: the single /home/coder bind.
+        seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
+        self.assertTrue(seed["agents"]["entries"]["coder"]["sandbox"]["ssh"]["workspaceRoot"].startswith("/home/coder/"))
+        compose = (ROOT / "deploy/truenas/devbox/compose.yml").read_text(encoding="utf-8")
+        self.assertEqual(compose.count("target: /home/coder"), 1)
+
     def test_each_repo_has_its_hourly_pass_and_a_skill_row(self):
         agents = (ROOT / "workspaces/coder/AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("`<repo>-roadmap-pass`", agents)
@@ -169,9 +184,11 @@ class RoadmapPassCron(unittest.TestCase):
                        "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
                        "jamais sur « je\n  poursuivrai »",
                        # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
-                       "relis-la une fois", "Ne passe jamais `workdir`", "tu y es déjà"):
+                       "relis-la une fois au même chemin", "Ne passe jamais `workdir`", "tu y es déjà"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
+        # 30/11 17:36: gpt-4.1 copied the internal dir name from this message into its read path.
+        self.assertNotIn("sandbox-skills", message)
 
     def test_runs_avoid_the_night_io_stall_two_at_a_time(self):
         jobs = schedules()
