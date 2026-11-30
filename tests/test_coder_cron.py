@@ -184,9 +184,11 @@ class RoadmapPassCron(unittest.TestCase):
                        "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
                        "jamais sur « je\n  poursuivrai »",
                        # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
-                       "relis-la une fois", "Ne passe jamais `workdir`", "tu y es déjà"):
+                       "relis-la une fois au même chemin", "Ne passe jamais `workdir`", "tu y es déjà"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
+        # 30/11 17:36: gpt-4.1 copied the internal dir name from this message into its read path.
+        self.assertNotIn("sandbox-skills", message)
 
     def test_runs_avoid_the_night_io_stall_two_at_a_time(self):
         jobs = schedules()

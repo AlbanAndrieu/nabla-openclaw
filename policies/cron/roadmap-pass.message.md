@@ -4,9 +4,10 @@ Tâche planifiée horaire du propriétaire (24 min au plus) : une passe sur la
 roadmap de `AlbanAndrieu/<repo>`.
 
 Première action, obligatoire : lis `skills/nabla-roadmap-pass/SKILL.md` avec
-ton outil `read` ; s'il répond « introuvable » (chemin `sandbox-skills`),
-relis-la une fois, OpenClaw réextrait ce dossier sans verrou (29/11 14:48 :
-nabla-yubikey a abandonné dès le premier échec). Deuxième action, obligatoire : appelle ton outil `exec` avec
+ton outil `read`, ce chemin exact et aucun autre ; s'il répond « introuvable »,
+relis-la une fois au même chemin, OpenClaw réextrait ce dossier sans verrou
+(29/11 14:48 : nabla-yubikey a abandonné dès le premier échec ; 30/11 17:36 :
+nabla-site-bababou a lu un autre chemin, deux fois introuvable). Deuxième action, obligatoire : appelle ton outil `exec` avec
 `test -d <repo>/.git || git clone --filter=blob:none https://github.com/AlbanAndrieu/<repo>.git <repo>`.
 Ton espace de travail est vide à chaque exécution : avant ce clone, `<repo>/`
 et `docs/` n'existent pas, et un `FileNotFoundError` veut dire « pas encore
