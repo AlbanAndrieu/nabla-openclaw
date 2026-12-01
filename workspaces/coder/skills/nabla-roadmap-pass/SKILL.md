@@ -16,6 +16,12 @@ préparation, ses sources de roadmap (par priorité) et sa porte hors ligne :
 | `nabla-site-bababou` | `nabla-site-dev` | `docs/roadmap.md`, `docs/engineering-roadmap.md` | `npm ci --no-fund && npx next typegen && npm run lint && npm run typecheck && npm run test:unit` |
 | `nabla-yubikey` | `nabla-yubikey-dev` | `docs/roadmap.md`, `docs/roadmap-workstation-yubikey.md`, `docs/roadmap-vault-pki.md`, `docs/workstation-yubikey-gpg-vault-roadmap.md` | `export AGENT_EXECUTION_MODE=offline && just test` |
 
+L'outil `read` part de la racine de l'espace de travail, pas du clone : lis
+`<repo>/docs/roadmap.md`, et `gate.log`, jamais `../gate.log` (01/12 :
+nabla-site-bababou a lu `docs/roadmap.md`, fastapi-sample `../gate.log`, et
+les deux passes ont fini sur « Read failed »). Un `read` en échec n'arrête
+jamais la passe : corrige le chemin et continue.
+
 Une source absente n'est pas une erreur : passe à la suivante. Le dernier
 `docs/runbooks/*roadmap*.md` du dépôt, s'il existe, est l'état de la passe
 précédente.

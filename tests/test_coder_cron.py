@@ -129,6 +129,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',
                        "la réponse est exactement `NO_REPLY`",
+                       # 01/12: read resolves from the workspace root; two passes ended on "Read failed".
+                       "`<repo>/docs/roadmap.md`, et `gate.log`, jamais `../gate.log`",
                        "C'est l'item de la passe", "Une porte rouge n'est jamais silencieuse",
                        # 28/11 08:00: three passes stopped at step 1 on a stale heartbeat file.
                        "`PASS`, et **jamais bloquant**"):
