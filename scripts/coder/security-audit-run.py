@@ -215,7 +215,8 @@ def main():
     parser.add_argument("--skill", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
-    root = Path.home() / "security-audit-skill"
+    # Not Path.home(): sandbox exec sets HOME to its workspace, pruned after 24 h (02/12).
+    root = Path("/home/coder/security-audit-skill")
     try:
         if args.action == "plan":
             result = {"repo": selected(args.day), "date": args.day.isoformat()}

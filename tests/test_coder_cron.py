@@ -92,6 +92,8 @@ class RoadmapPassCron(unittest.TestCase):
                        # 30/11 22:26 and 23:13: passes ended their turn while an unbounded coverage run went on.
                        "`timeout 110 uv run pytest -q --cov", "`timeout 110 node --test", "timeout 110 python3 -m\ntrace",
                        "une sortie 124 vaut `NOT_RUN` (délai)",
+                       # 01/12 23:36: coverage without yieldMs went to the background after a minute.
+                       "restent bornées par `timeout 110` et se lancent avec `exec` et\n`yieldMs: 120000`",
                        # 29/11: passes without a commit still wrote a check mark; the icon now comes from a command.
                        "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"', '"") g=NOT_RUN ;;', "`porte=NOT_RUN` : la porte\ntourne encore",
                        "et la dernière ligne de sa sortie",

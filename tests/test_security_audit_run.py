@@ -160,6 +160,10 @@ class AuditRun(unittest.TestCase):
         self.assertIn('security-audit-daily) schedule="0 0 * * *" timeout=1500', script)
         self.assertIn("for job in security-audit-daily", script)
         self.assertIn("docker exec -i -u 1001:1001 openclaw-devbox", script)
+        # 02/12: HOME is the sandbox workspace, so Path.home() lost every run after 24 h.
+        runner = (ROOT / "scripts/coder/security-audit-run.py").read_text()
+        self.assertIn('root = Path("/home/coder/security-audit-skill")', runner)
+        self.assertNotIn("Path.home()", runner.replace("Not Path.home()", ""))
         message = (ROOT / "policies/cron/security-audit-daily.message.md").read_text()
         for marker in ("Aucune autorisation de commit, push", "sessions_spawn", "prepare --day",
                        "finish --day", "findings.json doit être", "aucun verdict indépendant"):

@@ -280,10 +280,12 @@ trace --count --summary --missing -C ../cover --module unittest discover -s
 tests -p 'test_*.py' -q 2>&1 | grep -F "($PWD/" | grep -v /tests/ | sort -k2 -n | head`) ; `git grep -nE 'TODO|FIXME' -- '*.py' '*.ts' '*.sh'` ;
 un avertissement de lint ou de dépréciation. Un axe sans commit cite la
 commande lancée et pourquoi elle n'a rien donné. Les mesures de couverture
-restent bornées par `timeout 110` pour rendre la main dans ton `yieldMs` :
+restent bornées par `timeout 110` et se lancent avec `exec` et
+`yieldMs: 120000`, pour rendre la main avant ce délai :
 une sortie 124 vaut `NOT_RUN` (délai), passe à la source suivante (30/11 :
-nabla-site-alban à 22:26 et fastapi-sample à 23:13 ont fini leur tour
-pendant une couverture lancée sans borne).
+nabla-site-alban à 22:26 et fastapi-sample à 23:13 ont fini leur tour pendant une couverture
+lancée sans borne ; 01/12 23:36 : nabla-site-bababou, sans `yieldMs`, a
+fini sur « je poursuivrai » au bout d'une minute).
 
 ## 4. Itérer sur la roadmap
 
