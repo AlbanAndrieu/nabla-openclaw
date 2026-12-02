@@ -95,6 +95,13 @@ class AuditRun(unittest.TestCase):
         self.assertEqual(nxt["prior_run_paths"], [])
         self.assertEqual(nxt["prior_invalid_count"], 1)
 
+    def test_finish_names_missing_files(self):
+        run = Path(self.prepare()["run"])
+        with self.assertRaises(audit.MissingFiles) as raised:
+            audit.finish(self.root, self.day, self.skill)
+        self.assertEqual(raised.exception.args[0], list(audit.FILES))
+        self.assertFalse((run / "summary.json").exists())
+
     def test_no_unverified_findings_or_target_execution(self):
         run = Path(self.prepare()["run"])
         self.fill(run, findings=[{"verdict": "confirmed"}])

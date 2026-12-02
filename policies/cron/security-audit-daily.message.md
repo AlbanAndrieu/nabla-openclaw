@@ -52,7 +52,10 @@ avec process. Aucun rapport sans preuves d'exécution.
 6. Appelle `python3 /home/coder/.nabla-security-audit-run.py finish --day JOUR --skill CHEMIN_DU_SKILL`.
    Les deux validateurs officiels épinglés tournent sur des copies bornées.
    Le runner écrit summary.json uniquement en cas de succès, conserve le
-   statut incomplete et ne transmet aucune preuve brute.
+   statut incomplete et ne transmet aucune preuve brute. S'il répond
+   `AUDIT_FILES_MISSING`, fais les étapes 3 à 5 pour écrire les fichiers de
+   `missing`, puis rappelle finish (02/12 : finish appelé 26 s après prepare,
+   sans audit).
 
 Compte rendu français, 5 lignes maximum, seulement les compteurs et SHA de
 summary.json (ou NOT_RUN avec cause générique). Ni contenu de finding, ni
