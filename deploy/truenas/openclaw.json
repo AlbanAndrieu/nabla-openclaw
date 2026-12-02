@@ -104,6 +104,9 @@
         },
         "tools": {
           "profile": "coding",
+          "exec": {
+            "backgroundMs": 120000
+          },
           "deny": [
             "group:automation", "group:nodes", "group:ui", "group:media", "group:web", "group:memory", "group:plugins",
             "sessions_spawn", "sessions_history", "sessions_search", "subagents", "conversations_send", "conversations_turn",

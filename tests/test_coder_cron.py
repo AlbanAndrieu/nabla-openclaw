@@ -92,6 +92,8 @@ class RoadmapPassCron(unittest.TestCase):
                        # 30/11 22:26 and 23:13: passes ended their turn while an unbounded coverage run went on.
                        "`timeout 110 uv run pytest -q --cov", "`timeout 110 node --test", "timeout 110 python3 -m\ntrace",
                        "une sortie 124 vaut `NOT_RUN` (délai)",
+                       # 01/12 23:36: coverage without yieldMs went to the background after a minute.
+                       "restent bornées par `timeout 110` et se lancent avec `exec` et\n`yieldMs: 120000`",
                        # 29/11: passes without a commit still wrote a check mark; the icon now comes from a command.
                        "grep -vc 'docs(roadmap)'", 'echo "commits_code=$n porte=$g"', '"") g=NOT_RUN ;;', "`porte=NOT_RUN` : la porte\ntourne encore",
                        "et la dernière ligne de sa sortie",
@@ -129,6 +131,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',
                        "la réponse est exactement `NO_REPLY`",
+                       # 01/12: read resolves from the workspace root; two passes ended on "Read failed".
+                       "`<repo>/docs/roadmap.md`, et `gate.log`, jamais `../gate.log`",
                        "C'est l'item de la passe", "Une porte rouge n'est jamais silencieuse",
                        # 28/11 08:00: three passes stopped at step 1 on a stale heartbeat file.
                        "`PASS`, et **jamais bloquant**"):
@@ -157,7 +161,9 @@ class RoadmapPassCron(unittest.TestCase):
             "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink"})
         # 30/11: a cron run never reuses its sandbox; a 7-day idle prune kept 298 of them, 219 GB on HDD.
         self.assertLessEqual(sandbox["prune"]["idleHours"], 24)
-        sshd = (ROOT / "deploy/truenas/devbox/sshd_config").read_text(encoding="utf-8")
+        # 01-02/12: exec backgrounds after 10 s by default; passes then ended on "en cours" mid-gate.
+        self.assertEqual(seed["agents"]["entries"]["coder"]["tools"]["exec"], {"backgroundMs": 120000})
+        sshd =(ROOT / "deploy/truenas/devbox/sshd_config").read_text(encoding="utf-8")
         self.assertIn(" UV_LINK_MODE=hardlink ", sshd)
         # Hardlinks need the sandboxes and the caches on one filesystem: the single /home/coder bind.
         self.assertTrue(sandbox["ssh"]["workspaceRoot"].startswith("/home/coder/"))

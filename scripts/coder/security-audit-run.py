@@ -34,6 +34,10 @@ HASHES = {
 FILES = ("architecture.md", "coverage-ledger.json", "findings.json", "REPORT.md",
          "FINDINGS-DETAIL.md", "NEEDS-VALIDATION.md")
 MAX = 2 * 1024 * 1024
+
+
+class MissingFiles(ValueError):
+    """Audit files absent at finish; their names (from FILES) are safe to relay."""
 REASON = "independent verification and OS-enforced target execution unavailable in coder"
 
 
@@ -160,6 +164,10 @@ def finish(root, day, skill):
             or git(checkout, "rev-parse", "HEAD") != meta["source_ref"]
             or git(checkout, "status", "--porcelain")):
         raise ValueError("source changed during review")
+    # 02/12: the agent called finish 26 s after prepare; tell it which files to write.
+    missing = [name for name in FILES if not (run / name).is_file()]
+    if missing:
+        raise MissingFiles(missing)
     files = {name: read_file(run / name) for name in FILES}
     findings = json.loads(files["findings.json"])
     ledger = json.loads(files["coverage-ledger.json"])
@@ -215,7 +223,8 @@ def main():
     parser.add_argument("--skill", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
-    root = Path.home() / "security-audit-skill"
+    # Not Path.home(): sandbox exec sets HOME to its workspace, pruned after 24 h (02/12).
+    root = Path("/home/coder/security-audit-skill")
     try:
         if args.action == "plan":
             result = {"repo": selected(args.day), "date": args.day.isoformat()}
@@ -226,6 +235,9 @@ def main():
         else:
             parser.error("target and/or skill missing")
         print(json.dumps(result))
+    except MissingFiles as missing:
+        print(json.dumps({"run_status": "incomplete", "error": "AUDIT_FILES_MISSING", "missing": missing.args[0]}))
+        return 2
     except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
         # Do not relay arbitrary private paths, subprocess output or raw exception data.
         print('{"run_status":"incomplete","error":"AUDIT_STATE_OR_VALIDATION_FAILED"}')
