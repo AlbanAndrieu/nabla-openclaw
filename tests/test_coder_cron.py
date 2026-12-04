@@ -49,6 +49,8 @@ class CoderCron(unittest.TestCase):
                        # 28/11 00:45: four AUTOMATION_FAILED and raw tar output in one report.
                        "12 lignes au plus", "jamais la sortie brute de `tar`", "`AUTOMATION_FAILED` n'apparaît qu'une fois",
                        "http://172.17.0.24:9090/api/v1/query?query=up",
+                       # 04/12: one read during a redeploy returned an empty board (221 unknown).
+                       "grep -q '^pending ' || break; sleep 20", "`NOT_RUN (tableau pending)`",
                        # gpt-4.1 is the only model: the prompt forces a tool call (23/11 invented PASS).
                        "Première action, obligatoire : appelle ton outil `exec`"):
             with self.subTest(marker=marker):
