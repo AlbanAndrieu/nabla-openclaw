@@ -27,6 +27,18 @@ def schedules():
 
 
 class CoderCron(unittest.TestCase):
+    def test_job_model_overrides_are_allowed_and_served(self):
+        script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
+        seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
+        overrides = dict(re.findall(r'\n  ([a-z-]+)\) schedule="[^"]+" timeout=\d+ model=(\S+)', script))
+        # 04/12/2026: the daily job runs on the coding model, the other passes keep gpt-4.1.
+        self.assertEqual(overrides, {NAME: "litellm-coder/gpt-5.3-codex"})
+        for ref in overrides.values():
+            provider, _, model = ref.partition("/")
+            self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
+            self.assertIn(model, [m["id"] for m in seed["models"]["providers"][provider]["models"]])
+        self.assertIn("${model:+--model $model}", script)
+
     def test_message_keeps_the_guardrails(self):
         message = (ROOT / f"policies/cron/{NAME}.message.md").read_text(encoding="utf-8")
         # Daily job = accuracy of fastapi-sample probes against the real TrueNAS state.
