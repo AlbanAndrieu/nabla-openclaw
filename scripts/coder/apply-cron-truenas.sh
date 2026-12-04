@@ -10,6 +10,7 @@ cd "$(dirname "$self")/../.."
 
 name=${1:-fastapi-sample-daily-improvement}
 session=isolated
+model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1)
 # No setup from 01:00 to 08:00: TrueNAS IO stalls 40-60 % in the nabla-compose
 # night window (01:00-07:30, Mon-Sat) and the 60 s cron setup watchdog of OpenClaw
 # then times out. Roadmap passes run every hour from 08:00 to 23:00, 12 min apart,
@@ -20,7 +21,8 @@ case $name in
   security-audit-daily) schedule="0 0 * * *" timeout=1500 ;;
   nabla-compose-infra-referee) schedule="30 0 * * *" timeout=900 session=session:nabla-compose-infra ;;
   # After the referee and the 23:48 pass, before the night window; never with the fastapi-sample pass.
-  fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 ;;
+  # First job on the coding model: gpt-5.3-codex on the Nabla OpenAI keys (owner, 04/12/2026).
+  fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 model=litellm-coder/gpt-5.3-codex ;;
   nabla-compose-roadmap-pass) schedule="0 8-23 * * *" timeout=1440 ;;
   fastapi-sample-roadmap-pass) schedule="12 8-23 * * *" timeout=1440 ;;
   nabla-site-alban-roadmap-pass) schedule="24 8-23 * * *" timeout=1440 ;;
@@ -69,11 +71,11 @@ fi
 # The message goes through stdin: it holds quotes and backticks.
 ssh -o BatchMode=yes truenas "sudo -n docker exec -i openclaw-gateway sh -c 'node openclaw.mjs cron add \
   --declaration-key $name --name $name --agent coder --session $session \
-  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout \
+  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} \
   --announce --channel telegram --to $group $thread \
   --message \"\$(cat)\"'" < <(if [[ $name == *-roadmap-pass ]]; then
     sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md
   else
     cat "policies/cron/$name.message.md"
   fi)
-echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session)"
+echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model})"
