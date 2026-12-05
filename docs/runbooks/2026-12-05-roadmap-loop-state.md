@@ -1,9 +1,9 @@
 # État de la boucle de roadmap — 05/12/2026
 
 Mode sprint (`nabla-roadmap-loop`), demandé par le propriétaire le 05/12 vers
-23:20. Branche de ce dépôt : `chore/roadmap-20261205`, depuis `origin/master`
-`be233ce` (#58). La seule PR ouverte, #59, porte le client Google Workstation :
-ce lot n'y est pas mélangé.
+23:20. Premier lot : `chore/roadmap-20261205` depuis `be233ce` (#58), PR #60,
+fusionnée le 05/12 à 23:48 au SHA `ec406f4`. Suite (correctif de recette de
+l'audit) : `fix/coder-audit-content-reason-20261206` depuis `1b83dec`.
 
 ## Périmètre de cette session
 
@@ -19,19 +19,34 @@ ce lot n'y est pas mélangé.
 | Item | Statut | Preuve ou blocage |
 |---|---|---|
 | Tests du master `be233ce` | `TESTED` | `just test` : 244 tests Python OK (8 skipped), node OK |
-| PT-01, #56 à #58 sur la devbox | non déployés, bloqués | `apply-cron-truenas.sh` répond `DEVBOX_REPROVISIONNEMENT_INTERDIT` (`legacy_provisioning=false`, SF-04). La devbox garde le pass-triage de #55 (`d0b8038c…`, 15:21) |
+| PT-01, #56 à #58 sur la devbox | `DEPLOYED` `ec406f4` (23:54) | d'abord refusé (`DEVBOX_REPROVISIONNEMENT_INTERDIT`, `legacy_provisioning=false`, SF-04), puis déployé sur autorisation du propriétaire (voir plus bas). Avant : pass-triage de #55 (`d0b8038c…`, 15:21). Recette : passes de 08:00 |
 | Passes roadmap sur Claude (#55, nabla-compose#515) | `ACCEPTED` sur le coût | `LiteLLM_SpendLogs`, clé `openclaw-coder` : créneau 17:00 à 0,84 USD (58 appels, 90 % en cache), 20:00 à 0,86 USD (65, 91 %), 23:00 partiel à 0,55 USD (87 %). Environ 0,15 USD par passe, 31 USD sur 7 jours pour un plafond de 50 USD |
 | Passe fastapi-sample de 23:12 | échec runtime, pas de code | `ECONNREFUSED` vers LiteLLM de 23:15 à 23:16 : conteneur `litellm` redémarré à 23:14 par une autre session (#520/#533) |
-| P0 audit sécurité | `CODED`/`TESTED` `080a61d`, déploiement bloqué | runs du 03/12 et du 05/12 réservés par `prepare`, jamais remplis : l'outil `write` est limité à l'espace de session. `finish --from audit` déplace les fichiers écrits dans l'espace ; 10 tests OK. Même garde que PT-01 |
-| Amélioration quotidienne fastapi-sample | 3 échecs consécutifs | 05/12 00:45 : gpt-4.1 cherche un outil `skills_read` inexistant. Le message de #56 (lecture par `read`) corrige ce point mais n'est pas déployé (même garde) |
-| Heartbeat `main` de 22:32 | erreur isolée | `worker task timed out` à 60 s (gpt-4.1-mini), `consecutiveErrors` 1 |
+| P0 audit sécurité | `DEPLOYED` `080a61d` (23:53) | runs du 03/12 et du 05/12 réservés par `prepare`, jamais remplis : l'outil `write` est limité à l'espace de session. `finish --from audit` déplace les fichiers écrits dans l'espace ; 10 tests OK. Recette du 06/12 00:00 (nabla-compose, gpt-4.1, 159 s) : les six fichiers arrivent dans le run, une première, puis la validation refuse une unité `planned` ; l'agent ne voit que `AUDIT_STATE_OR_VALIDATION_FAILED` et ses fichiers sont déjà hors de son espace. `e99c838` (raison fixe `AUDIT_CONTENT_INVALID`, recopie à chaque finish, `audit/` vidé après scellement, 246 tests OK) **DEPLOYED** à 00:05 (runner `6579c9997a992411`). Recette : run du 07/12 00:00 |
+| Amélioration quotidienne fastapi-sample | 3 échecs consécutifs | 05/12 00:45 : gpt-4.1 cherche un outil `skills_read` inexistant. Le message de #56 (lecture par `read`) est `DEPLOYED` à 23:55. Run du 06/12 00:45 **ACCEPTED** : `ok` en 194 s, PR fastapi-sample#509 publiée |
+| Heartbeat `main` de 22:32 | erreur isolée | `worker task timed out` à 60 s (gpt-4.1-mini), `consecutiveErrors` 1 ; celui de 23:32 est `skipped` (heures calmes après 23:00), contrôle au premier de 07:00 |
 | H12 nabla-compose (#520) | `DEPLOYED`, refus de périmètre `ACCEPTED` pour la clé coder | `/key/info` : 90 USD / 7 j, groupe `code` ; `legal` et `uncensored` en 403, `coder-small` en 200. Transmis à la session IAM pour #530 |
 
-## Questions parquées
+## Déploiement de maintenance (05/12, 23:53-23:56)
 
-- **Maintenance de l'ancienne devbox.** `legacy_provisioning=false` bloque aussi
-  les correctifs des jobs historiques qui tournent encore chaque nuit : l'audit
-  sécurité ne se scelle pas, l'amélioration quotidienne échoue, et #56 à #58
-  attendent. Faut-il autoriser un déploiement de maintenance (PR qui bascule le
-  drapeau le temps d'un `apply`, puis le remet), ou désactiver ces jobs jusqu'à
-  l'activation de la factory ?
+Le propriétaire autorise le déploiement de maintenance de la devbox le 05/12
+vers 23:50, en réponse à la question parquée de cette passe. La garde reste
+dans Git (`legacy_provisioning=false` sur `master` et sur cette branche) :
+
+1. clone `--shared` du SHA exact `ec406f4` dans le scratchpad, sous `umask 022` ;
+2. drapeau levé dans ce clone seulement, jamais commité ;
+3. aucun job en cours (`running=[]`, la passe nabla-yubikey de 23:48 était finie) ;
+4. `apply-cron-truenas.sh security-audit-daily` à 23:53, `apply-truenas.sh`
+   à 23:54, `apply-cron-truenas.sh all` à 23:55, sans redémarrage du Gateway ;
+5. clone supprimé à 23:57. Même procédure le 06/12 à 00:05 pour le seul job d'audit, depuis `e99c838`.
+
+| Contrôle | Résultat |
+|---|---|
+| `pass-triage` de la devbox | `6d7557f236047580`, identique au dépôt (#58) |
+| skill `nabla-roadmap-pass`, `AGENTS.md` du coder | `54b684aa45b96d1e`, `04fb6d6d50be3fee`, identiques |
+| runner d'audit | `7ab1c040212de54f`, identique (`finish --from`) |
+| config Gateway | dry run validé (7 mises à jour, « No change »), `config validate` et `secrets reload` OK, sandbox `all/ssh/session`, `elevated=false` |
+| jobs | 8 jobs coder, aucun doublon, chaque message identique à sa source, modèles inchangés |
+
+Rollback : redéployer `be233ce` de la même façon (le pass-triage de #55 n'est
+plus la référence) ou, pour l'audit seul, revenir au runner de `be233ce`.

@@ -38,6 +38,10 @@ MAX = 2 * 1024 * 1024
 
 class MissingFiles(ValueError):
     """Audit files absent at finish; their names (from FILES) are safe to relay."""
+
+
+class InvalidContent(ValueError):
+    """Audit files refused at finish; the reason is a constant of this file, safe to relay."""
 REASON = "independent verification and OS-enforced target execution unavailable in coder"
 
 
@@ -150,21 +154,31 @@ def prepare(root, day, target, skill):
 
 
 def take_files(run, source):
-    """Move the audit files the agent wrote in its session into the private run.
+    """Copy the audit files the agent wrote in its session into the unsealed private run.
 
     05/12: OpenClaw's write tool is workspace-only, so gpt-4.1 could not write the run
-    directory and gave up twice ("sandbox inaccessible"). It now writes in its workspace.
+    directory and gave up twice ("sandbox inaccessible"). It now writes in its workspace,
+    and each finish replaces the run's copy, so a refused file can be fixed and resent.
     """
     for name in FILES:
         src = source / name
-        if (run / name).exists() or not os.path.lexists(src):
+        if not os.path.lexists(src):
             continue
         data = read_file(src, private=False)
-        with os.fdopen(os.open(run / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        tmp = run / f".{name}.take"
+        if os.path.lexists(tmp):  # left by an interrupted finish
+            tmp.unlink()
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                0o600), "wb") as f:
             f.write(data)
-        # Hypotheses must not outlive the session workspace (pruned only after 24 h).
-        src.unlink()
+        os.replace(tmp, run / name)
+
+
+def drop_files(source):
+    # Hypotheses must not outlive the sealed run in the session workspace (pruned after 24 h).
+    for name in FILES:
+        if os.path.lexists(source / name):
+            (source / name).unlink()
 
 
 def finish(root, day, skill, source=None):
@@ -189,18 +203,22 @@ def finish(root, day, skill, source=None):
     if missing:
         raise MissingFiles(missing)
     files = {name: read_file(run / name) for name in FILES}
-    findings = json.loads(files["findings.json"])
-    ledger = json.loads(files["coverage-ledger.json"])
+    try:
+        findings = json.loads(files["findings.json"])
+        ledger = json.loads(files["coverage-ledger.json"])
+    except ValueError:
+        raise InvalidContent("findings.json and coverage-ledger.json must be valid JSON") from None
     if findings != [] or not isinstance(ledger, list) or not 1 <= len(ledger) <= 6:
-        raise ValueError("independent verifier absent: findings must be empty and coverage recorded")
+        raise InvalidContent("findings.json must be [] and coverage-ledger.json a list of 1 to 6 units")
     for unit in ledger:
+        # 06/12 00:00: gpt-4.1 left one unit "planned"; it now reads why finish refused.
         if not isinstance(unit, dict) or unit.get("status") == "planned":
-            raise ValueError("unresolved planned coverage must be explicitly deferred")
+            raise InvalidContent("a unit is still planned: mark it deferred (or candidate with unresolved)")
         if unit.get("status") == "candidate" and not unit.get("unresolved"):
-            raise ValueError("candidate must retain its verification blocker")
+            raise InvalidContent("a candidate unit needs its unresolved verification blocker")
         for check in unit.get("local_checks", []):
             if check.get("method") != "source" or check.get("artifact") is not None:
-                raise ValueError("target execution is forbidden")
+                raise InvalidContent("local_checks must be method=source with artifact=null")
     trusted = checked_skill(skill)
     node = shutil.which("node")
     if node is None:
@@ -214,10 +232,13 @@ def finish(root, day, skill, source=None):
         for validator, name in (("validate-findings.cjs", "findings.json"),
                                 ("validate-coverage-ledger.cjs", "coverage-ledger.json")):
             (tmp / name).write_bytes(files[name])
-            subprocess.run([node, str(tmp / validator), str(tmp / name)], check=True,
-                           env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp)},
-                           cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=30)
+            try:
+                subprocess.run([node, str(tmp / validator), str(tmp / name)], check=True,
+                               env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp)},
+                               cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=30)
+            except subprocess.CalledProcessError:
+                raise InvalidContent(f"{name} rejected by the pinned Cloudflare validator") from None
     summary = {"schema": "nabla-security-audit-summary/v1", "date": day.isoformat(),
                "repo": repo, "source_ref": meta["source_ref"], "skill_ref": PIN,
                "run_status": "incomplete", "independent_verification": "NOT_RUN",
@@ -232,6 +253,8 @@ def finish(root, day, skill, source=None):
         for f, data in {**files, "run-metadata.json": read_file(run / "run-metadata.json")}.items()
     })
     write_json(run / "summary.json", summary)
+    if source is not None:
+        drop_files(source)
     return summary
 
 
@@ -258,6 +281,9 @@ def main():
         print(json.dumps(result))
     except MissingFiles as missing:
         print(json.dumps({"run_status": "incomplete", "error": "AUDIT_FILES_MISSING", "missing": missing.args[0]}))
+        return 2
+    except InvalidContent as invalid:
+        print(json.dumps({"run_status": "incomplete", "error": "AUDIT_CONTENT_INVALID", "reason": invalid.args[0]}))
         return 2
     except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
         # Do not relay arbitrary private paths, subprocess output or raw exception data.

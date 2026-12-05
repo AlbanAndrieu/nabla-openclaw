@@ -31,8 +31,11 @@
 - [ ] Job dédié et archive ZFS privée : **DEPLOYED** (cron 00:00 déclaré), mais aucun run scellé :
   les 03/12 et 05/12, gpt-4.1 réserve le run puis abandonne (« sandbox inaccessible »), car
   l'outil `write` ne sort pas de l'espace de session. `finish --from audit` (écriture dans
-  l'espace, déplacement par le runner) **CODED/TESTED** le 05/12 ; déploiement bloqué par
-  `legacy_provisioning=false` (SF-04), recette NOT_RUN. [Procédure et décision Git](security-audit-daily.md).
+  l'espace, recopie par le runner) **DEPLOYED** le 05/12 à 23:53 par le déploiement de
+  maintenance autorisé (voir PT-01). Le 06/12 à 00:00, les six fichiers arrivent pour la
+  première fois, puis une unité `planned` est refusée sans raison visible : raison renvoyée
+  (`AUDIT_CONTENT_INVALID`) et fichiers gardés jusqu'au scellement, **DEPLOYED** à 00:05,
+  recette au run du 07/12 00:00. [Procédure et décision Git](security-audit-daily.md).
 - [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat
@@ -165,11 +168,14 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   vérifier au SHA de la PR. Parité exhaustive des reçus et recette réelle
   L1/L2/L3, Compose/Bababou, autres profils, installation Workstation et
   comparaison trois modèles : **NOT_RUN**.
-  **Relevé du 05/12 au soir :** #56 à #58 sont fusionnées mais **non déployées** :
-  `legacy_provisioning=false` (SF-04) fait refuser `apply-truenas.sh` et
-  `apply-cron-truenas.sh`. La devbox exécute donc encore le pass-triage de #55
-  (installé à 15:21) avec sa skill et son message. Ce périmètre #55 sur Claude
-  est **ACCEPTED** : créneaux de 17:00 et 20:00 à 0,84 et 0,86 USD (5 passes
+  **Relevé du 05/12 au soir :** #56 à #58 étaient fusionnées mais non déployées,
+  car `legacy_provisioning=false` (SF-04) fait refuser `apply-truenas.sh` et
+  `apply-cron-truenas.sh`. Sur autorisation du propriétaire (05/12, 23:50), un
+  déploiement de maintenance les installe à 23:54 depuis `ec406f4`, avec le
+  drapeau levé dans un clone jetable seulement (la garde reste dans Git) :
+  empreintes et 8 messages identiques au dépôt, **DEPLOYED**, recette aux
+  passes de 08:00 ([état de boucle](runbooks/2026-12-05-roadmap-loop-state.md)).
+  Avant ce déploiement, le périmètre #55 sur Claude est **ACCEPTED** : créneaux de 17:00 et 20:00 à 0,84 et 0,86 USD (5 passes
   chacun, 90 et 91 % du prompt en cache), soit environ 0,15 USD par passe et
   31 USD sur 7 jours, sous le plafond de 50 USD. La passe fastapi-sample de
   23:12 a perdu LiteLLM pendant son redémarrage de 23:14 (`ECONNREFUSED`).
