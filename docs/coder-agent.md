@@ -304,7 +304,15 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   (`NOT_RUN` trop tôt, `NO_REPLY` sur CI rouge, test rouge de `master` rangé
   en proposition). LiteLLM (nabla-compose) enchaîne `gpt-5.3-codex` (clé
   NABLA_FREE), puis `gpt-5.3-codex-plus` (NABLA_PLUS), puis
-  `claude-sonnet-5-5`, puis `gpt-4.1`, sur 429 ou erreur.
+  `claude-sonnet-5-5`, puis `gpt-4.1`, sur 429 ou erreur. Depuis le 05/12 à
+  15:10 (décision du propriétaire), les passes roadmap tournent directement
+  sur `litellm-coder/claude-sonnet-5-5` (`thinking medium`) : le quota
+  NABLA_FREE était épuisé et `gpt-5.3-codex-plus` a atteint son plafond de
+  20 USD/7 j à 14:49, en pleine passe nabla-yubikey. Le daily garde
+  `gpt-5.3-codex` et retombe sur Claude par la chaîne LiteLLM. Sans
+  `cache_control`, Claude refacture tout le contexte à chaque tour (passe
+  yubikey : 16 appels, 1,5 M jetons, 0 en cache, 3,07 USD) : l'injection de
+  points de cache se fait dans la configuration LiteLLM de nabla-compose.
 
   **Environnement Python** (`CODER_ENV_MODE`, environnement du sandbox du
   coder) :

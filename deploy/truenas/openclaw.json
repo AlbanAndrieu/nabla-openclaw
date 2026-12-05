@@ -38,7 +38,8 @@
         "apiKey": { "source": "file", "provider": "litellm-coder-key", "id": "value" },
         "models": [
           { "id": "gpt-4.1", "name": "GPT-41 (Azure)", "input": ["text", "image"], "contextWindow": 128000, "maxTokens": 16384, "compat": { "supportsUsageInStreaming": true } },
-          { "id": "gpt-5.3-codex", "name": "GPT-5.3 Codex (OpenAI, Nabla keys)", "reasoning": true, "input": ["text", "image"], "contextWindow": 272000, "maxTokens": 32768, "compat": { "supportsUsageInStreaming": true } }
+          { "id": "gpt-5.3-codex", "name": "GPT-5.3 Codex (OpenAI, Nabla keys)", "reasoning": true, "input": ["text", "image"], "contextWindow": 272000, "maxTokens": 32768, "compat": { "supportsUsageInStreaming": true } },
+          { "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5 (Anthropic, via LiteLLM)", "reasoning": true, "input": ["text", "image"], "contextWindow": 200000, "maxTokens": 32000, "compat": { "supportsUsageInStreaming": true } }
         ]
       }
     }
@@ -56,7 +57,7 @@
       "workspace": "/home/node/.openclaw/workspace",
       "maxConcurrent": 2,
       "modelPolicy": {
-        "allow": ["litellm-main/gpt-4.1", "litellm-main/gpt-4.1-mini", "litellm-cron/gpt-4.1-mini", "litellm-coder/gpt-4.1", "litellm-coder/gpt-5.3-codex"]
+        "allow": ["litellm-main/gpt-4.1", "litellm-main/gpt-4.1-mini", "litellm-cron/gpt-4.1-mini", "litellm-coder/gpt-4.1", "litellm-coder/gpt-5.3-codex", "litellm-coder/claude-sonnet-5-5"]
       },
       "heartbeat": {
         "agentId": "main",
