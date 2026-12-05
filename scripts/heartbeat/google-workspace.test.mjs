@@ -8,7 +8,7 @@ const read = () => fakeSecret;
 
 test("fixed account and read-only bounded operations, isolated env", async () => {
   for (const [service, expected] of [["gmail", ["gmail", "search", "newer_than:1d in:inbox"]],
-    ["calendar", ["calendar", "events", "primary", "--days", "7", "--timezone", "Europe/Paris"]]]) {
+    ["calendar", ["calendar", "events", "primary", "--days", "7"]]]) {
     const run = async (bin, args, opts) => {
       assert.equal(bin, "/home/node/.openclaw/tools/gog");
       assert.deepEqual(args, [...expected, "--max", "1", "--account", "openclaw", "--json", "--readonly",
@@ -16,6 +16,7 @@ test("fixed account and read-only bounded operations, isolated env", async () =>
       assert.deepEqual(Object.keys(opts.env).sort(), ["GOG_HOME", "GOG_KEYRING_BACKEND", "GOG_KEYRING_PASSWORD", "HOME", "PATH", "TZ"]);
       assert.equal(opts.env.GOG_KEYRING_PASSWORD, fakeSecret);
       assert.equal(opts.env.GOG_HOME, "/home/node/.openclaw/gogcli");
+      assert.equal(opts.env.TZ, "Europe/Paris"); // gog --days follows TZ: v0.33.0 has no --timezone
       assert.equal(opts.timeout, 60_000);
       return { stdout: JSON.stringify({ [service === "gmail" ? "threads" : "events"]: [], nextPageToken: "" }) };
     };

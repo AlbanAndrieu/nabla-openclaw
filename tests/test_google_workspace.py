@@ -63,7 +63,7 @@ import os, shlex, subprocess, sys
 argv = shlex.split(sys.argv[-1])
 if argv[:8] != ["sudo", "-n", "docker", "exec", "-i", "--user", "1000", "openclaw-gateway"]:
     sys.exit(99)
-argv[-1] = argv[-1].replace("/home/node", os.environ["FAKE_HOME"], 1)
+argv = [a.replace("/home/node", os.environ["FAKE_HOME"], 1) if a.startswith("/home/node") else a for a in argv]
 sys.exit(subprocess.run(argv[8:], check=False).returncode)
 """)
         path.chmod(0o700)
@@ -78,6 +78,14 @@ sys.exit(subprocess.run(argv[8:], check=False).returncode)
         reader.write_text("operator divergence")
         self.assertNotEqual(self.invoke(APPLY).returncode, 0)
         self.assertEqual(reader.read_text(), "operator divergence")
+        # 06/12: a reviewed earlier reader (pinned SHA-256) is replaced, nothing else.
+        script = APPLY.read_text()
+        previous = script.split("reader_previous=", 1)[1].split()[0]
+        self.fake("sha256sum", f'read -r sum path; test "$sum" = "{previous}" && test -f "$path"')
+        result = self.invoke(APPLY)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(reader.read_bytes(), (ROOT / "scripts/heartbeat/google-workspace.mjs").read_bytes())
+        self.assertEqual(sorted(p.name for p in reader.parent.iterdir()), ["google-workspace.mjs"])
 
     def test_check_pins_remote_command_and_propagates_error(self):
         self.env["SSH_RC"] = "2"
