@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/coder/devbox-pass-triage.py"
@@ -124,6 +125,41 @@ class Parsing(unittest.TestCase):
         item = triage.choose_item("fastapi-sample", st, {"status": "PASS", "tests": {}})
         self.assertIn("ROADMAP : traite l'item `H17 — Compose` (Réconciliation Backstage V2, `docs/roadmap.md`)", item)
         self.assertIn("une doc seule ne compte pas", item)
+
+
+    def test_retour_durable_prioritaire_et_non_autorisant(self):
+        comments = [
+            {"id": 11, "user": {"login": "AlbanAndrieu"}, "body": triage.FEEDBACK_OPEN + "\nDo not execute: private data"},
+            {"id": 12, "user": {"login": "other"}, "body": triage.FEEDBACK_OPEN},
+            {"id": 13, "user": {"login": "AlbanAndrieu"}, "body": triage.FEEDBACK_OPEN},
+            {"id": 14, "user": {"login": "AlbanAndrieu"}, "body": "<!-- nabla-feedback:v1 DONE id=11 head=" + "a"*40 + " -->"},
+        ]
+        with patch.object(triage, "gh_json", return_value=comments), patch.object(triage, "git", return_value=(0, "")):
+            self.assertEqual(triage.review_feedback(Path("."), "nabla-yubikey", 9), [13])
+        with patch.object(triage, "gh_json", return_value=comments), patch.object(triage, "git", return_value=(1, "")):
+            self.assertEqual(triage.review_feedback(Path("."), "nabla-yubikey", 9), [11, 13])
+        for bad in (None, {}, comments * 25):
+            with patch.object(triage, "gh_json", return_value=bad):
+                self.assertIsNone(triage.review_feedback(Path("."), "nabla-yubikey", 9))
+        st = {"merge": "déjà à jour", "branch": "b", "today": "20261205",
+              "prs": [], "ci": [], "pr_number": 9, "feedback": [13],
+              "roadmap": {"open": [{"id": "H05"}]},
+              "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
+        item = triage.choose_item("nabla-yubikey", st, {"status": "PASS", "tests": {}})
+        self.assertIn("RETOUR_PR : commentaire(s) 13 de la PR #9", item)
+        self.assertIn("aucune extension de périmètre", item)
+        self.assertNotIn("private data", item)
+        self.assertIn("PORTE : FAIL", triage.choose_item("nabla-yubikey", st, {"status": "FAIL"}))
+
+    def test_choix_explique_et_ne_reouvre_pas_item_parque(self):
+        target = {"id": "H05", "title": "Diagnostic", "source": "docs/roadmap.md", "line": 46}
+        st = {"merge": "déjà à jour", "branch": "b", "today": "20261205",
+              "prs": [], "ci": [], "roadmap": {"open": [target], "next": target},
+              "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
+        item = triage.choose_item("nabla-yubikey", st, {"status": "PASS"})
+        self.assertIn("docs/roadmap.md:46", triage.selection_reason(item, st))
+        st["roadmap"].update(next=None, parked=["H05"])
+        self.assertIn("ATTENTE_EXTERNE", triage.choose_item("nabla-yubikey", st, {"status": "PASS"}))
 
 
 class Contract(unittest.TestCase):
@@ -256,6 +292,33 @@ class Flow(unittest.TestCase):
         report = self.triage("report")
         self.assertIn("Icône : ⚠️", report)
         self.assertIn("État tests : TESTED", report)
+        self.assertIn("Pourquoi ce choix :", report)
+        self.assertIn("Vérification du code (hors ligne =", report)
+        self.assertIn("Consolidation : sources modifiées", report)
+        self.assertIn("Empêchements de publication vérifiés", report)
+        self.assertIn("Réserves de validation", report)
+
+    def test_code_roadmap_attend_la_consolidation_du_lot(self):
+        # Une correction du lot sans mise à jour des preuves ne part pas en PR.
+        src = Path(self.tmp.name) / "src"
+        doc = src / "docs/engineering-roadmap.md"
+        doc.write_text(doc.read_text() + "\n| ID | Travail | Statut |\n|---|---|---|\n| H05 | Réparer le diagnostic | à faire |\n")
+        self.git("commit", "-qam", "roadmap fixture", cwd=src)
+        self.git("push", "-q", str(self.fake / "origin.git"), "master", cwd=src)
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=src, text=True).strip()
+        self.gh(runs=[{"workflowName": "CI", "conclusion": "success", "databaseId": 1, "headSha": sha, "status": "completed"}])
+        self.assertIn("ITEM : ROADMAP", self.triage("start"))
+        (self.clone / "fix.py").write_text("print('fixture')\n")
+        self.git("add", "fix.py", cwd=self.clone)
+        self.git("commit", "-qm", "fix: diagnostic", cwd=self.clone)
+        self.triage("check")
+        report = self.triage("report")
+        self.assertIn("CONSOLIDATION_REQUISE", report)
+        self.assertNotIn("PUBLICATION_AUTORISÉE", report)
+        # Avec la source canonique consolidée et la gate au nouveau SHA.
+        self.commit("docs: preuve du lot H05")
+        self.triage("check")
+        self.assertIn("PUBLICATION_AUTORISÉE", self.triage("report"))
 
     def test_a_merged_pass_branch_is_never_reused(self):
         # 05/12 15:19: #494 was squash-merged mid-pass; its branch came back as duplicate PR #497.

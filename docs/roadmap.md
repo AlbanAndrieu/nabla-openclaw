@@ -85,6 +85,24 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
 | 4 | Attester le proxy LiteLLM **local TrueNAS** : modèle, alias, quotas, DB PostgreSQL, deux clés main/cron séparées | Tests transport, /v1/models authentifié et budgets ; pas d'inférence avant autorisation | **Modèles attestés (31/10)** : `gpt-4.1` et `gpt-4.1-mini` servis par TrueNAS, relayés vers le LiteLLM Workstation avec la clé amont scopée ([nabla-compose #306](https://github.com/AlbanAndrieu/nabla-compose/pull/306) déployée) ; `models_allowlist=verified` ; portées des clés alignées par `--mode update-scope` (main : `workstation-qwen`, `qwen`, `gpt-4.1`, `gpt-4.1-mini` ; cron : `workstation-qwen`, `gpt-4.1-mini`), budget 2. Complétion réelle `gpt-4.1-mini` avec la clé cron via TrueNAS → Workstation : 200 (13 tokens), spend cron 6e-06 enregistré, générations visibles dans Langfuse TrueNAS (une par proxy). Le relais rend TrueNAS dépendant de la Workstation. Le faux `unhealthy` du healthcheck LiteLLM après chaque redéploiement (`start_period` 40 s pour un démarrage d'environ 100 s) est corrigé à 150 s par nabla-compose #348. Session `agent:cron:main` recréée le 31/10 (un tour minimal, `cron_main_reference=present`) |
 | 5 | Définir le contrat Gateway TrueNAS : image/digest, user non-root, dataset ZFS, ACL, egress, secrets hors Git | Review de `deploy/truenas/target-contract.json`, restauration isolée, absence d'accès public | **Défini (01/11), déployé le 3/11** (contrat `active`, voir l'état au 1er novembre plus bas) : image officielle `ghcr.io/openclaw/openclaw:2026.10.7` épinglée par digest (provenance SLSA GHCR), UID/GID 1000 (`node`), `cap_drop: ALL`, `no-new-privileges` ; dataset `cpool/openclaw` (état dans `state/`) ; **état neuf**, sans restauration Workstation (canaux réappairés à la bascule) ; port publié sur `127.0.0.1` uniquement (Control UI par `ssh -L`) ; LiteLLM par le réseau `ix-litellm_default` ; secrets du Gateway parallèle dans `/mnt/cpool/secrets/runtime/openclaw/gateway.env` (3 variables, sans token de canal ; le fichier complet existant à côté, avec les tokens Discord, Telegram et Slack, sert à la bascule) ; l'ancien état `.openclaw` du dataset (app TrueNAS de septembre, UID 568) est conservé intact ; `OPENCLAW_SKIP_CRON=1` et `heartbeat.every=0m` jusqu'à la bascule. Egress non restreint (documenté). Fichiers : `deploy/truenas/compose.yml`, `deploy/truenas/openclaw.json` (validé par `openclaw config validate`) |
 
+## P0 — fiabilité des retours Telegram et des PR (05/12)
+
+- [ ] **SF-01 — CODED** : [correctif sur #57](https://github.com/AlbanAndrieu/nabla-openclaw/pull/57)
+  pour expliciter le choix du lot, distinguer échec et recette non exécutée,
+  faire les suites autorisées dans la PR, et transmettre un retour en attente
+  avec un identifiant durable. Commentaires et documentation en français.
+  Réception devbox, lecture effective des commentaires GitHub et réception
+  Telegram **NOT_RUN** ; voir [recette Software Factory](software-factory.md).
+- [ ] **SF-02 — NOT_RUN** : prototype de tâche persistante, reprise, baux par PR
+  et publication à SHA exact ; une seule source d'autorisation ; séparer
+  arbitre, worker, vérificateur et publication. Préserver les cinq dépôts
+  autorisés et le moteur commun PT-01 ; pas de déploiement implicite.
+- [ ] **SF-03 — NOT_RUN** : jeu de scénarios de régression et benchmark des
+  trois modèles (LiteLLM, Langfuse, Promptfoo). Décider après mesures
+  entre orchestration minimale et Temporal ; évaluer OpenHands et Dagger
+  uniquement pour leurs rôles spécifiques. Documenter l'arbitrage dans
+  [l'étude](software-factory.md), aucun nouveau service sans décision.
+
 ## P1 — moteur pass-triage et extensions par dépôt
 
 - [ ] **PT-01 — interface commune** (décision 05/12) : le moteur
