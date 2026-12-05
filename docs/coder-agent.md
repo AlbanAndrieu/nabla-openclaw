@@ -342,6 +342,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   et à jour ; sinon la synchronisation incombe au propriétaire (ni merge
   automatique, ni force-push). La skill n'enseigne plus les tables de gates,
   le calcul d'icône ou les critères de silence.
+  Pour les agents locaux, [mode Workstation et HOME](pass-triage-local.md) : même
+  moteur, sans élargir les permissions de la devbox.
   Voir [audit et recette](agent-pass-triage-audit.md) pour l'inventaire,
   les contradictions, les tests hermétiques et la validation trois modèles.
   Message commun : `policies/cron/roadmap-pass.message.md` (`<repo>`

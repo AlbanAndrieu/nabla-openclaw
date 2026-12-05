@@ -85,6 +85,50 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
 | 4 | Attester le proxy LiteLLM **local TrueNAS** : modèle, alias, quotas, DB PostgreSQL, deux clés main/cron séparées | Tests transport, /v1/models authentifié et budgets ; pas d'inférence avant autorisation | **Modèles attestés (31/10)** : `gpt-4.1` et `gpt-4.1-mini` servis par TrueNAS, relayés vers le LiteLLM Workstation avec la clé amont scopée ([nabla-compose #306](https://github.com/AlbanAndrieu/nabla-compose/pull/306) déployée) ; `models_allowlist=verified` ; portées des clés alignées par `--mode update-scope` (main : `workstation-qwen`, `qwen`, `gpt-4.1`, `gpt-4.1-mini` ; cron : `workstation-qwen`, `gpt-4.1-mini`), budget 2. Complétion réelle `gpt-4.1-mini` avec la clé cron via TrueNAS → Workstation : 200 (13 tokens), spend cron 6e-06 enregistré, générations visibles dans Langfuse TrueNAS (une par proxy). Le relais rend TrueNAS dépendant de la Workstation. Le faux `unhealthy` du healthcheck LiteLLM après chaque redéploiement (`start_period` 40 s pour un démarrage d'environ 100 s) est corrigé à 150 s par nabla-compose #348. Session `agent:cron:main` recréée le 31/10 (un tour minimal, `cron_main_reference=present`) |
 | 5 | Définir le contrat Gateway TrueNAS : image/digest, user non-root, dataset ZFS, ACL, egress, secrets hors Git | Review de `deploy/truenas/target-contract.json`, restauration isolée, absence d'accès public | **Défini (01/11), déployé le 3/11** (contrat `active`, voir l'état au 1er novembre plus bas) : image officielle `ghcr.io/openclaw/openclaw:2026.10.7` épinglée par digest (provenance SLSA GHCR), UID/GID 1000 (`node`), `cap_drop: ALL`, `no-new-privileges` ; dataset `cpool/openclaw` (état dans `state/`) ; **état neuf**, sans restauration Workstation (canaux réappairés à la bascule) ; port publié sur `127.0.0.1` uniquement (Control UI par `ssh -L`) ; LiteLLM par le réseau `ix-litellm_default` ; secrets du Gateway parallèle dans `/mnt/cpool/secrets/runtime/openclaw/gateway.env` (3 variables, sans token de canal ; le fichier complet existant à côté, avec les tokens Discord, Telegram et Slack, sert à la bascule) ; l'ancien état `.openclaw` du dataset (app TrueNAS de septembre, UID 568) est conservé intact ; `OPENCLAW_SKIP_CRON=1` et `heartbeat.every=0m` jusqu'à la bascule. Egress non restreint (documenté). Fichiers : `deploy/truenas/compose.yml`, `deploy/truenas/openclaw.json` (validé par `openclaw config validate`) |
 
+## P0 — fiabilité des retours Telegram et des PR (05/12)
+
+- [ ] **SF-01 — CODED** : [correctif sur #57](https://github.com/AlbanAndrieu/nabla-openclaw/pull/57)
+  pour expliciter le choix du lot, distinguer échec et recette non exécutée,
+  faire les suites autorisées dans la PR, et transmettre un retour en attente
+  avec un identifiant durable. Commentaires et documentation en français.
+  Réception devbox, lecture effective des commentaires GitHub et réception
+  Telegram **NOT_RUN** ; voir [recette Software Factory](software-factory.md).
+- [ ] **SF-02 — CODED (étude / contrat), pilote NOT_RUN** : roadmap
+  validée par le propriétaire le 05/12, framework gratuit, open source,
+  auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : Fabro
+  MIT en premier pilote, OpenHands communautaire MIT en contre-épreuve,
+  Symphony Apache-2.0 / Temporal MIT seulement si nécessaire. Factory/Droid
+  commercial exclu de la cible. **Ne pas réimplémenter un second moteur** ;
+  conserver pass-triage/PT-01, preuve de parité et séparation worker /
+  vérificateur / publication. Point critique Fabro : socket Docker seulement
+  dans une VM de pilote isolée, aucun accès Docker hôte TrueNAS/Workstation.
+- [ ] **SF-03 — CODED/TESTED (validateur offline), benchmark NOT_RUN** :
+  [13 scénarios versionnés](../policies/factory/evaluation.v1.json), validation
+  de reçus via `just factory-evaluation` / `just factory-evaluation-receipt`.
+  Commencer avec un modèle simulé puis Ollama local-only via LiteLLM,
+  budget API nul et refus de fallback cloud ; comparer trois modèles cloud
+  seulement sur autorisation et budget. Langfuse/Promptfoo pour traces,
+  coûts et régressions. Aucun PASS runtime sans preuve indépendante ; choix
+  final après matrice et mesures CPU/RAM/disque. Responsable : mainteneur
+  nabla-openclaw, pilote opérateur homelab.
+- [ ] **SF-04 — NOT_RUN** : réception et migration progressive après sélection :
+  shadow mode un dépôt, un seul écrivain, arrêter le cron correspondant avant
+  activation, test de reprise/rollback. Déploiement et catalogue V2 dans
+  nabla-compose, VM/ressources Workstation dans ansible-workstation ; aucun
+  nouveau service ni extension de privilèges avant décision distincte.
+
+## P1 — moteur pass-triage et extensions par dépôt
+
+- [ ] **PT-01 — interface commune** (décision 05/12) : le moteur
+  [principal](../scripts/coder/devbox-pass-triage.py) reste l'unique propriétaire
+  du triage, du cache et du rapport. Implémenter le [contrat d'extensions](pass-triage-plugins.md)
+  avec registre explicite, provenance, schéma JSON et refus des sorties non
+  vérifiées. Préparation protocole 2 dans [#57](https://github.com/AlbanAndrieu/nabla-openclaw/pull/57) ;
+  ABI plugin, parité des huit profils, réception Workstation et trois modèles :
+  **NOT_RUN**. Critère : tests d'interface et de non-régression, parité des
+  moteurs existants, bascule sans affaiblissement des gates ni extension des
+  permissions Devbox. Aucune priorité métier modifiée.
+
 ## P1 — intégration et bascule progressive
 
 | Ordre | Action | Gate de fermeture |

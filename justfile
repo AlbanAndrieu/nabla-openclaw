@@ -7,6 +7,13 @@ test:
     node --test scripts/heartbeat/*.test.mjs scripts/finops/*.test.mjs
     node --test tests/vercelUsageBudget.test.mjs
 
+# Comparer les preuves de Software Factory sans lancer ni déployer de worker.
+factory-evaluation:
+    python3 scripts/coder/evaluate-factory.py
+
+factory-evaluation-receipt $receipt:
+    python3 scripts/coder/evaluate-factory.py --receipt "$receipt"
+
 # TrueNAS heartbeat and morning briefing <- this checkout: collectors, scratch, config and cron job, no restart.
 truenas-apply-heartbeat:
     scripts/heartbeat/apply-truenas.sh

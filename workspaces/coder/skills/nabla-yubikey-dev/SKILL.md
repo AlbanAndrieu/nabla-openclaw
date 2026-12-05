@@ -15,6 +15,21 @@ publication ci-dessous sont réservées au mode interactif. Utilise uniquement
 les commandes du moteur `pass-triage` pour ces étapes ; garde les reproductions
 ciblées et bornées pour le diagnostic.
 
+## Vocabulaire et preuve attendue
+
+- `pass` chiffre les mots de passe avec OpenPGP ; une sous-clé de chiffrement
+  est rattachée à une clé principale et sert à chiffrer/déchiffrer.
+- Pour le lot 0, expliquer le lien avec Vaultwarden et les deux YubiKey.
+  Dire « diagnostic en lecture seule » plutôt que « sonde sous-clé ».
+- Une référence GnuPG locale à une carte ne prouve ni sa présence physique,
+  ni la restauration, ni que les deux cartes fonctionnent. `#` est un talon
+  simple selon GnuPG (champ 15), pas un numéro de carte.
+- `offline` signifie ici tests hermétiques avec données simulées, et non panne.
+  Un contrôle matériel non exécuté est NOT_RUN, avec réception attendue
+  et responsable propriétaire. Ne pas publier des identifiants de clés.
+- Plusieurs destinataires ou un magasin pass personnalisé ne sont pas
+  couverts par un diagnostic de la seule configuration racine.
+
 ## 1. Préparer le clone (une fois par session)
 
 ```bash
