@@ -46,6 +46,29 @@ REPOS = {
                              ["docs/roadmap.md", "docs/roadmap-workstation-yubikey.md", "docs/roadmap-vault-pki.md",
                               "docs/workstation-yubikey-gpg-vault-roadmap.md"], "nabla-yubikey-dev"),
 }
+# Local profiles are deliberately separate from the devbox allowlist. No new
+# GitHub token scope, cron, private LAN access or host mutation is granted.
+# Use already installed tools; the repository owns its actual gate.
+LOCAL_REPOS = {
+    **REPOS,
+    "nabla-site-alban": REPOS["nabla-site-alban"]._replace(
+        gate="npm run lint && npm run typecheck && npm run test:unit"),
+    "nabla-site-bababou": REPOS["nabla-site-bababou"]._replace(
+        gate="just p0", publish_gate="npm run quality:agent:publish && npm run quality:agent:publish -- --status"),
+    "fastapi-sample": REPOS["fastapi-sample"]._replace(
+        gate="just test-local-first", publish_gate="bash scripts/agent-publish.sh"),
+    "nabla-compose": REPOS["nabla-compose"]._replace(
+        gate="export AGENT_EXECUTION_MODE=offline && just offline", publish_gate="mise run agent-pre-push"),
+    "nabla-openclaw": Profile("just test", ["docs/roadmap.md"], None, "just test"),
+    "ansible-workstation": Profile("mise run test-offline", ["docs/roadmap-workstation.md"], None, "mise run quality"),
+    "dotfiles": Profile("python3 scripts/check-agent-instructions.py && bash .claude/hooks/test-guards.sh",
+                        ["docs/roadmap-workstation.md"], None),
+}
+LOCAL_BASE = {"dotfiles": "main"}
+PROTOCOL_VERSION = "2"
+# In local mode the repository's existing specialized CLI is not removed or
+# silently replaced. The common profile orchestrates the canonical gates; the
+# native tool remains available for repository-specific selection/receipts.
 WAIT = min(110.0, max(0.1, float(os.environ.get("PASS_TRIAGE_WAIT", "110"))))
 GATE_TIMEOUT = 900
 TEST_TIMEOUT = 110
@@ -66,7 +89,7 @@ MONTHS = "janvier février mars avril mai juin juillet août septembre octobre n
 def run(args, cwd, timeout=120, log=None):
     """Runs args in its own process group, killed whole on timeout (code 124)."""
     try:
-        p = subprocess.Popen(args, cwd=cwd, stdout=log or subprocess.PIPE, stderr=subprocess.STDOUT,
+        p = subprocess.Popen(args, cwd=cwd, stdout=log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                              text=True, start_new_session=True)
     except OSError as e:
         return 127, str(e)
@@ -273,11 +296,11 @@ def prepare_branch(clone, today):
             "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": prs}
 
 
-def master_ci(clone):
-    base = ref(clone, "origin/master")
+def master_ci(clone, base_branch="master"):
+    base = ref(clone, f"origin/{base_branch}")
     if not base:
         return None
-    runs = gh_json(clone, "run", "list", "--branch", "master", "--commit", base, "--limit", "100",
+    runs = gh_json(clone, "run", "list", "--branch", base_branch, "--commit", base, "--limit", "100",
                    "--json", "workflowName,conclusion,databaseId,headSha,status")
     if not isinstance(runs, list) or not runs or len(runs) >= 100:
         return None
@@ -378,7 +401,7 @@ def services(root):
     return {"health": health, "budget": budget, "alerts": alerts}
 
 
-def test_status(clone, node):
+def test_status(clone, node, local=False):
     if not node:
         return "NON_VÉRIFIÉ"
     rel = node.split("::", 1)[0]
@@ -388,7 +411,7 @@ def test_status(clone, node):
     if rel.startswith("unit-tests/") and rel.endswith((".test.mjs", ".test.ts")):
         args = ["node", "--import", "tsx", "--test", "--test-reporter=tap", rel] if rel.endswith(".ts") else ["node", "--test", "--test-reporter=tap", rel]
     elif (clone / "uv.lock").is_file() and rel.endswith(".py"):
-        args = ["uv", "run", "--frozen", "pytest", "-q", node]
+        args = ["uv", "run", "--frozen", *(["--no-sync"] if local else []), "pytest", "-q", node]
     else:
         return "NON_VÉRIFIÉ"
     code, out = run(args, clone, TEST_TIMEOUT)
@@ -405,8 +428,10 @@ def test_status(clone, node):
     return "VERT"
 
 
-def gate(repo, root, clone, tdir, sha, phase):
-    cmd = REPOS[repo].gate
+def gate(repo, root, clone, tdir, sha, phase, local=False):
+    profile = (LOCAL_REPOS if local else REPOS)[repo]
+    base_branch = LOCAL_BASE.get(repo, "master") if local else "master"
+    cmd = profile.gate
     log = tdir / f"check-{sha}.log"
 
     def once():
@@ -420,7 +445,7 @@ def gate(repo, root, clone, tdir, sha, phase):
     phase("porte hors ligne")
     code, notes = once(), []
     venv = clone / ".venv"
-    if code and venv.is_symlink() and "Failed to spawn" in log.read_text(encoding="utf-8", errors="replace"):
+    if not local and code and venv.is_symlink() and "Failed to spawn" in log.read_text(encoding="utf-8", errors="replace"):
         venv.unlink()  # the persistent env is broken, not the code: uv builds a local one
         notes.append("ENV_CASSÉ : lien .venv retiré, porte relancée une fois")
         code = once()
@@ -429,51 +454,54 @@ def gate(repo, root, clone, tdir, sha, phase):
     out = log.read_text(encoding="utf-8", errors="replace")
     lines = [line for line in out.splitlines() if line.strip() and not line.startswith(("gate_start=", "gate_exit="))]
     status = "PASS" if code == 0 else "NOT_RUN" if code in (124, 127) else "FAIL"
+    if local and repo == "dotfiles" and "SKIP scan-output-for-secrets.sh" in out:
+        status = "NOT_RUN"
+        notes.append("BetterLeaks absent : test de sécurité non exécuté")
     if code == 0 and re.search(r"\bfiles=0\b", out):
         status = "NOT_RUN"  # nabla-compose `just offline` before any change: nothing checked
-    result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}, "sha": sha, "base": ref(clone, "origin/master")}
-    text = [f"Porte : {status} (`{cmd}`, HEAD {sha[:7]}) : {result['line']}", *notes]
+    result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}, "sha": sha, "base": ref(clone, f"origin/{base_branch}")}
+    text = [f"Porte : {status} (`{cmd}`, HEAD {sha[:7]})" + ('' if local else f": {result['line']}") , *notes]
     if status == "FAIL":
         first = next((line for line in lines if re.search(r"(?i)\berror\b|\bfailed\b|not ok|✖", line)), "")
-        text.append(f"ERREUR : {first[:220] or 'voir le journal'} (journal : {log.relative_to(root)})")
+        text.append(f"ERREUR : {'voir le journal privé' if local else first[:220] or 'voir le journal'} (journal : {log if local else log.relative_to(root)})")
     st = load(tdir / "state.json") or {}
     if git(clone, "branch", "--show-current")[1].strip() == st.get("branch"):
         for t in [t for c in st.get("ci") or [] for t in c["tests"]]:
             phase(f"test rouge de master {t['node'] or t['line']}")
             key = t["node"] or t["line"]
-            result["tests"][key] = test_status(clone, t["node"])
+            result["tests"][key] = test_status(clone, t["node"], local)
             text.append(f"TEST_ROUGE `{key}` : {result['tests'][key]} sur la branche")
     result["publication"] = "NOT_RUN"
     changed = sha != st.get("start_head")
-    if REPOS[repo].publish_gate and changed and status == "PASS" and all(v == "VERT" for v in result["tests"].values()):
+    if profile.publish_gate and changed and status == "PASS" and all(v == "VERT" for v in result["tests"].values()):
         if clean(clone) and ref(clone, "HEAD") == sha:
             phase("publication L3")
             with log.open("a", encoding="utf-8") as f:
-                pcode, _ = run(["sh", "-c", REPOS[repo].publish_gate], clone, GATE_TIMEOUT, log=f)
+                pcode, _ = run(["sh", "-c", profile.publish_gate], clone, GATE_TIMEOUT, log=f)
             result["publication"] = "PASS" if pcode == 0 else "NOT_RUN" if pcode in (124, 127) else "FAIL"
-    if not clean(clone) or ref(clone, "HEAD") != sha or ref(clone, "origin/master") != result["base"]:
+    if not clean(clone) or ref(clone, "HEAD") != sha or ref(clone, f"origin/{base_branch}") != result["base"]:
         result.update(status="NOT_RUN", publication="NOT_RUN")
         text = ["ARBRE_NON_COMMITÉ ou SHA/base modifié pendant la gate : preuve invalidée"]
-    text += [f"gate_exit={code}", f"Publication L3 : {result['publication']}", f"Journal : {log.relative_to(root)}"]
+    text += [f"gate_exit={code}", f"Publication L3 : {result['publication']}", f"Journal : {log if local else log.relative_to(root)}"]
     result["text"] = "\n".join(text)
     return result
 
 
-def check_head(repo, root, clone, tdir):
+def check_head(repo, root, clone, tdir, local=False):
     st = load(tdir / "state.json") or {}
     sha = ref(clone, "HEAD")
-    base = ref(clone, "origin/master")
+    base = ref(clone, f"origin/{LOCAL_BASE.get(repo, 'master') if local else 'master'}")
     branch = git(clone, "branch", "--show-current")[1].strip()
     if sha and busy(tdir / f"check-{sha}.json"):
-        return job(tdir / f"check-{sha}.json", lambda phase: gate(repo, root, clone, tdir, sha, phase))
+        return job(tdir / f"check-{sha}.json", lambda phase: gate(repo, root, clone, tdir, sha, phase, local))
     if not clean(clone):
         return {"status": "NOT_RUN", "text": "ARBRE_NON_COMMITÉ : commit d'abord les changements intentionnels"}
-    if not sha or not base or st.get("repo") != repo or branch != st.get("branch") or not safe_branch(branch):
+    if not sha or not base or st.get("repo") != repo or branch != st.get("branch") or not branch_allowed(branch, local):
         return {"status": "NOT_RUN", "text": "BRANCHE/HEAD NON VÉRIFIÉ : reprendre start dans l'espace de travail"}
     if base != st.get("base"):
         return {"status": "NOT_RUN", "text": "PR_GUARD_BASE_STALE : nouvelle passe requise"}
     cache = tdir / f"check-{sha}.json"
-    return job(cache, lambda phase: gate(repo, root, clone, tdir, sha, phase))
+    return job(cache, lambda phase: gate(repo, root, clone, tdir, sha, phase, local))
 
 
 def pr_fix(repo, p, today, branch):
@@ -593,8 +621,11 @@ def triage(repo, root, clone, tdir, phase):
     ])}
 
 
-def report(repo):
-    root, clone, tdir = where(repo)
+def report(repo, context=None):
+    local = context is not None
+    root, clone, tdir = context or where(repo)
+    profile = (LOCAL_REPOS if local else REPOS)[repo]
+    base_branch = LOCAL_BASE.get(repo, "master") if local else "master"
     start_path = tdir / "start.json"
     if busy(start_path):
         return "EN_COURS : relance exactement la même commande"
@@ -603,14 +634,14 @@ def report(repo):
     if st.get("repo") != repo or not st.get("item") or "ITEM :" not in started:
         return "AUTOMATION_FAILED : triage incomplet ; NOT_RUN ; NO_REPLY : interdit"
     branch, sha = st["branch"], ref(clone, "HEAD")
-    base = ref(clone, "origin/master")
+    base = ref(clone, f"origin/{base_branch}")
     cache = tdir / f"check-{sha}.json"
     if busy(cache):
         return "EN_COURS : relance exactement la même commande"
     proof = (load(cache) or {}).get("result") or {}
     reasons = []
     current_branch = git(clone, "branch", "--show-current")[1].strip()
-    if not clean(clone) or current_branch != branch or not safe_branch(branch):
+    if not clean(clone) or current_branch != branch or not branch_allowed(branch, local):
         reasons.append("arbre non propre ou branche non autorisée")
     if not sha or proof.get("sha") != sha or proof.get("base") != base or base != st.get("base"):
         reasons.append("preuve HEAD/base absente ou obsolète")
@@ -627,14 +658,14 @@ def report(repo):
     if diff_code:
         reasons.append("diff non vérifié")
     code = any(not path.startswith("docs/") and not path.endswith((".md", ".rst")) for path in changed)
-    if changed and REPOS[repo].publish_gate and proof.get("publication") != "PASS":
+    if changed and profile.publish_gate and proof.get("publication") != "PASS":
         reasons.append("publication L3 non vérifiée")
     # Compare against live origin, not a possibly stale remote-tracking ref.
-    rc, refs = run(["git", "ls-remote", "--heads", "origin", "refs/heads/master", f"refs/heads/{branch}"], clone, 15)
+    rc, refs = run(["git", "ls-remote", "--heads", "origin", f"refs/heads/{base_branch}", f"refs/heads/{branch}"], clone, 15)
     remote = dict((line.split()[1], line.split()[0]) for line in refs.splitlines() if len(line.split()) == 2) if rc == 0 else {}
     remote_head = remote.get(f"refs/heads/{branch}")
-    if rc or remote.get("refs/heads/master") != base:
-        reasons.append("origin/master non vérifié ou modifié")
+    if rc or remote.get(f"refs/heads/{base_branch}") != base:
+        reasons.append(f"origin/{base_branch} non vérifié ou modifié")
     if remote_head not in (st.get("remote_head"), sha):
         reasons.append("PR_GUARD_HEAD_CHANGED")
     prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
@@ -646,7 +677,7 @@ def report(repo):
     if st.get("pr_number") is not None and (len(current) != 1 or current[0].get("number") != st["pr_number"]):
         reasons.append("PR d'origine fermée ou remplacée")
     if current and (len(current) != 1 or not current[0].get("isDraft") or current[0].get("headRefOid") != remote_head
-                    or current[0].get("baseRefName") != "master"):
+                    or current[0].get("baseRefName") != base_branch):
         reasons.append("PR HEAD/base/Draft non vérifié")
     if not current and prs:
         reasons.append("PR concurrente : ne pas ouvrir de doublon")
@@ -663,9 +694,9 @@ def report(repo):
             reasons.append("PR_GUARD : publication refusée")
     # A red master is not a reason to block a locally proven repair in a Draft.
     # It remains a reason to block the green icon and silence.
-    publish_ok = bool(local_ahead and not reasons)
+    publish_ok = bool(local_ahead and not reasons and not local)
     master = st.get("ci")
-    live_green = current_ci_green(clone, base)
+    live_green = current_ci_green(clone, base, base_branch)
     if master is None or master or not live_green:
         reasons.append("CI master rouge ou non vérifiée")
     if current:
@@ -682,27 +713,29 @@ def report(repo):
         reasons.append("réconciliation à vérifier")
     if proof.get("notes"):
         reasons.append("nouveau fait de gate à rapporter")
-    if st["services"]["alerts"] is None or st["services"]["alerts"] or "STALE" in st["services"]["health"]:
+    if not local and (st["services"]["alerts"] is None or st["services"]["alerts"] or "STALE" in st["services"]["health"]):
         reasons.append("services non vérifiés ou alertes actives")
-    silence = not reasons and not changed and not prs and st["item"].startswith("NONE :")
+    silence = not local and not reasons and not changed and not prs and st["item"].startswith("NONE :")
     icon = "✅" if code and not reasons else "⚠️"
-    log_code, commits = git(clone, "log", "--no-merges", "--format=%h %s", f"{st['start_head']}..HEAD")
+    log_code, commits = git(clone, "log", "--no-merges", "--format=%h" if local else "--format=%h %s", f"{st['start_head']}..HEAD")
     if log_code:
         commits = "NOT_RUN"
         icon, silence = "⚠️", False
     tested = (proof.get("status") == "PASS" and proof.get("sha") == sha and proof.get("base") == base
-              and clean(clone) and current_branch == branch and safe_branch(branch) and base == st.get("base")
+              and clean(clone) and current_branch == branch and branch_allowed(branch, local) and base == st.get("base")
               and all(v == "VERT" for v in proof.get("tests", {}).values()))
     out = [f"Icône : {icon}", f"NO_REPLY : {'permis' if silence else 'interdit'}",
            f"HEAD : {sha or 'NOT_RUN'} | base : {base or 'NOT_RUN'}",
            f"ITEM : {st['item']}", f"État code : {'CODED' if code else 'NOT_RUN'}",
            f"État tests : {'TESTED' if tested else 'NOT_RUN'}",
            f"Porte : {proof.get('status', 'NOT_RUN')} | Publication L3 : {proof.get('publication', 'NOT_RUN')}",
-           f"CI master : {ci_line(master, proof.get('tests')) if master or live_green else 'UNVERIFIED (lecture finale non verte)'}",
+           f"CI {base_branch} : {ci_line(master, proof.get('tests')) if master or live_green else 'UNVERIFIED (lecture finale non verte)'}",
            "PR : " + (current[0].get("url", "NOT_RUN") if current else "NOT_RUN (aucune Draft confirmée)"),
            "Commits : " + (" ; ".join(commits.splitlines()) or "aucun"),
            "DEPLOYED : NOT_RUN | ACCEPTED : NOT_RUN", "Blocages : " + (" ; ".join(reasons) or "aucun")]
-    if publish_ok:
+    if local:
+        out.append("PUBLICATION : " + ("preuves locales à revoir" if local_ahead and not reasons else "non autorisée par le moteur") + " ; politique/hooks et autorisation distincte ; aucun push automatique")
+    elif publish_ok:
         out.append(f"PUBLICATION_AUTORISÉE : cd {repo} && git push -u origin {shlex.quote(branch)} ; "
                    "réutiliser la PR Draft existante ou créer une seule Draft si aucune ; relancer report")
     elif local_ahead:
@@ -728,10 +761,10 @@ def forbidden_paths(clone, start):
     return False
 
 
-def current_ci_green(clone, base):
+def current_ci_green(clone, base, base_branch="master"):
     if not base:
         return False
-    code, out = run(["gh", "run", "list", "--branch", "master", "--commit", base, "--limit", "100",
+    code, out = run(["gh", "run", "list", "--branch", base_branch, "--commit", base, "--limit", "100",
                      "--json", "workflowName,conclusion,headSha,status"], clone, 20)
     try:
         rows = json.loads(out) if code == 0 else []
@@ -771,9 +804,157 @@ def roadmap_closed(path):
     return bool(rows) and all(re.search(r"\bACCEPTED\b", row) for row in rows) and not re.search(r"^\s*- \[ \]", text, re.M)
 
 
+def branch_allowed(branch, local=False):
+    if not local:
+        return safe_branch(branch)
+    return bool(branch and branch not in {"main", "master", "HEAD"}
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", branch)
+                and ".." not in branch and "//" not in branch)
+
+
+def local_context(directory):
+    """Only explicit, allowlisted personal clones; never scan HOME or Job."""
+    raw = Path(directory).expanduser()
+    if not raw.is_absolute() or not raw.is_dir():
+        raise ValueError("ROOT_ABSOLUE_REQUISE")
+    clone = raw.resolve()
+    if clone == Path.home().resolve():
+        raise ValueError("HOME_LIVE_INTERDIT : utiliser un clone dotfiles isolé")
+    rc, top = git(clone, "rev-parse", "--show-toplevel")
+    if rc or Path(top.strip()).resolve() != clone:
+        raise ValueError("ROOT_DU_CLONE_REQUISE")
+    rc, url = git(clone, "remote", "get-url", "origin")
+    match = re.fullmatch(r"(?:https://github[.]com/|git@github[.]com:|ssh://git@github[.]com/)AlbanAndrieu/([A-Za-z0-9_-]+)(?:[.]git)?", url.strip()) if not rc else None
+    if not match or match[1] not in LOCAL_REPOS:
+        # Never echo the origin: it might contain credentials or a Job URL.
+        raise ValueError("ORIGIN_PERSONNEL_NON_AUTORISE")
+    repo = match[1]
+    branch = git(clone, "branch", "--show-current")[1].strip()
+    if not branch_allowed(branch, True):
+        raise ValueError("BRANCHE_PROTEGEE_OU_DETACHEE")
+    rc, rawgit = git(clone, "rev-parse", "--absolute-git-dir")
+    if rc:
+        raise ValueError("GIT_DIR_NON_VERIFIE")
+    import hashlib
+    branch_key = hashlib.sha256(branch.encode()).hexdigest()[:20]
+    tdir = Path(rawgit.strip()) / "pass-triage-local" / branch_key
+    tdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return repo, (clone, clone, tdir)
+
+
+def prepare_local_branch(repo, clone):
+    """Observe a prepared worktree; never switch, merge or write a remote ref."""
+    default = LOCAL_BASE.get(repo, "master")
+    if not clean(clone):
+        return {"error": "ARBRE_NON_COMMITÉ"}
+    branch = git(clone, "branch", "--show-current")[1].strip()
+    head = ref(clone, "HEAD")
+    if not head or not branch_allowed(branch, True):
+        return {"error": "BRANCHE_PROTEGEE_OU_DETACHEE"}
+    prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
+                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup")
+    if not isinstance(prs, list) or len(prs) >= 100:
+        return {"error": "PR_GUARD_GITHUB_UNAVAILABLE ; gh pr list --state open"}
+    base = ref(clone, f"origin/{default}")
+    rc, refs = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{default}", f"refs/heads/{branch}")
+    remote = dict((line.split()[1], line.split()[0]) for line in refs.splitlines() if len(line.split()) == 2) if rc == 0 else {}
+    if not base or remote.get(f"refs/heads/{default}") != base or git(clone, "merge-base", "--is-ancestor", base, head)[0]:
+        return {"error": f"PR_GUARD_BASE_STALE ; git fetch origin {default} ; synchroniser via la politique du dépôt"}
+    current = [p for p in prs if p.get("headRefName") == branch and not p.get("isCrossRepository")]
+    remote_head = remote.get(f"refs/heads/{branch}")
+    if current:
+        p = current[0]
+        if len(current) != 1 or p.get("isDraft") is not True or p.get("baseRefName") != default or p.get("headRefOid") != head or remote_head != head:
+            return {"error": f"PR_GUARD_HEAD_BASE_DRAFT ; gh pr view {int(p['number'])} --json headRefOid,baseRefName,isDraft"}
+    else:
+        if prs:
+            return {"error": "PR_SELECTION ; gh pr list --state open ; réutiliser la Draft compatible ou arbitrer avec le propriétaire"}
+        if remote_head is not None or head != base:
+            return {"error": "BRANCHE_EXISTANTE_OU_COMMITS_NON_ATTESTES ; préparer une branche neuve sur la base"}
+        p = {}
+    return {"branch": branch, "pr": p.get("url"), "pr_number": p.get("number"),
+            "start_head": head, "base": base, "remote_head": remote_head,
+            "merge": "déjà à jour", "inventory": prs}
+
+
+def local_command(action, clone):
+    return f"pass-triage {action} --root {shlex.quote(str(clone))}"
+
+
+def local_start(repo, context, phase):
+    root, clone, tdir = context
+    profile = LOCAL_REPOS[repo]
+    st = {"repo": repo, "started": int(time.time()), "today": time.strftime("%Y%m%d")}
+    st.update(prepare_local_branch(repo, clone))
+    if "error" in st:
+        return {"text": "ITEM : BLOQUÉ : " + st["error"]}
+    phase("PR et CI")
+    st["prs"] = classify_prs(st.pop("inventory"), st["branch"])
+    st["ci"] = master_ci(clone, LOCAL_BASE.get(repo, "master"))
+    st["reconciliation"] = reconciliation(clone, profile.sources)
+    st["roadmap"] = roadmap(clone, profile.sources)
+    st["services"] = {"health": "NOT_RUN", "budget": None, "alerts": None}
+    save(tdir / "state.json", st)
+    chk = check_head(repo, root, clone, tdir, local=True)
+    # Reuse the same priority / replay / gate logic; only render local paths.
+    item = choose_item(repo, st, chk)
+    item = item.replace(f"/home/coder/bin/pass-triage check {repo}", local_command("check", clone))
+    item = item.replace(f"cd {repo} &&", f"cd {shlex.quote(str(clone))} &&")
+    item = item.replace(f"lire {repo}/", f"lire {clone}/")
+    item = item.replace("--branch master", f"--branch {LOCAL_BASE.get(repo, 'master')}")
+    st["item"] = item
+    save(tdir / "state.json", st)
+    return {"text": "\n".join([f"TRIAGE {repo} local | HEAD {st['start_head']} | base {st['base']}",
+                                "Runtime : NOT_RUN (aucun accès LAN, matériel ou HOME)",
+                                chk["text"], f"ITEM : {item}",
+                                "Ensuite : " + local_command("report", clone)])}
+
+
+def local_main(action, directory):
+    # Private logs and caches, also when the user's umask is permissive.
+    os.umask(0o077)
+    os.environ["AGENT_EXECUTION_MODE"] = "offline"
+    try:
+        repo, context = local_context(directory)
+    except (ValueError, OSError) as exc:
+        print(f"ITEM : BLOQUÉ : {exc} ; NOT_RUN ; NO_REPLY : interdit")
+        return 2
+    root, clone, tdir = context
+    start_path = tdir / "start.json"
+    if action == "start":
+        if not busy(start_path) and not clean(clone):
+            print("ITEM : BLOQUÉ : ARBRE_NON_COMMITÉ")
+            return 2
+        old = load(tdir / "state.json") or {}
+        if old.get("start_head") and (old["start_head"] != ref(clone, "HEAD") or old["base"] != ref(clone, f"origin/{LOCAL_BASE.get(repo, 'master')}")) and not busy(start_path):
+            print("ITEM : BLOCAGE_CACHE : " + local_command("check", clone))
+            return 2
+        # A failed preflight is retriable without changing HEAD. A completed
+        # pass is tied to this worktree/branch, not reusable for a new task.
+        fresh = not old and not busy(start_path)
+        result = job(start_path, lambda phase: local_start(repo, context, phase), fresh=fresh)
+    elif busy(start_path):
+        result = {"text": "EN_COURS : relance exactement la même commande"}
+    elif action == "check":
+        result = check_head(repo, root, clone, tdir, local=True)
+    else:
+        result = job(tdir / "report.json", lambda phase: {"text": report(repo, context)}, fresh=True)
+    print(result["text"])
+    return 0
+
+
 def main(argv):
+    if argv[1:] == ["--version"]:
+        print("pass-triage protocol " + PROTOCOL_VERSION)
+        return 0
+    if argv[1:] == ["profiles"]:
+        for repo in LOCAL_REPOS:
+            print(repo + (" local,devbox" if repo in REPOS else " local"))
+        return 0
+    if len(argv) == 4 and argv[1] in ("start", "check", "report") and argv[2] == "--root":
+        return local_main(argv[1], argv[3])
     if len(argv) != 3 or argv[1] not in ("start", "check", "report"):
-        print("usage: pass-triage start|check|report <repo>", file=sys.stderr)
+        print("usage: pass-triage start|check|report <repo> OR start|check|report --root /absolute/clone; profiles; --version", file=sys.stderr)
         return 2
     repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
     if repo not in REPOS:

@@ -3,6 +3,9 @@
 Read this file once; load only the skill and nearest tests for the current task.
 Before the final report, every message calls a tool; execute, do not announce.
 Resolve tool paths explicitly from the workspace root or the named clone.
+For an isolated **personal** checkout, the optional user-installed `pass-triage`
+local mode is described in [the local rollout](docs/pass-triage-local.md).
+It grants no host, HOME, deployment or publication permission.
 Detailed procedures belong in [the agent PR runbook](docs/agent-pr-workflow.md).
 
 ## Ownership and safety
