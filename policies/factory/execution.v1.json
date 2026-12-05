@@ -4,8 +4,8 @@
   "alternative_backend": "fabro",
   "activation": "NOT_RUN",
   "legacy_provisioning": false,
-  "control_plane": "truenas-isolated",
-  "worker_placements": ["truenas-isolated", "workstation-isolated"],
+  "control_plane": "talos-private",
+  "worker_placements": ["talos-cpu-isolated", "workstation-isolated"],
   "model_policy": "local-only",
   "repositories": ["fastapi-sample", "nabla-compose", "nabla-site-alban", "nabla-site-bababou", "nabla-yubikey"],
   "legacy_jobs": {

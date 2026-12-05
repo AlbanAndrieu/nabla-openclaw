@@ -6,13 +6,12 @@ de déploiement implicite ou de nouveau périmètre GitHub. Les frais matériels
 électriques et éventuels appels GPT/Claude restent distincts du prix du logiciel.
 Aucun fallback cloud automatique pour le profil local-only.
 
-**Recommandation révisée (05/12, suite au retour propriétaire) :** OpenHands
-Agent Canvas + SDK + Automation en premier pilote ; Fabro en contre-épreuve ;
+**Décision révisée (05/12, validée par le propriétaire) :** OpenHands
+Community Agent Canvas + SDK + Automation sur Talos, privé et mono-utilisateur ; Fabro en contre-épreuve ;
 Symphony comme modèle d'orchestration et
 éventuel prototype alternatif ; Temporal seulement si aucun moteur existant
 ne remplit les critères de durabilité. Ne pas développer un autre
-orchestrateur ni un second pass-triage avant la comparaison. Cette préférence
-est une hypothèse de recherche, pas une décision de déploiement.
+orchestrateur ni un second pass-triage avant la comparaison. Le choix du pilote Helm est validé ; l'activation réelle reste soumise à recette.
 
 ## Comparatif vérifié sur documentation amont
 
@@ -83,45 +82,51 @@ par run. Ne pas exposer l'UI directement, ne pas accorder de RBAC admin.
 flowchart TB
     H[Propriétaire : Telegram / revue GitHub]
     GH[GitHub : roadmap / PR Draft / CI]
-    subgraph CP[TrueNAS - plan de contrôle permanent]
+    subgraph NAS[TrueNAS - services partagés]
       OC[OpenClaw : admission et notification]
-      F[Factory : OpenHands OU Fabro - VM isolée]
-      R[(État durable natif du moteur)]
       L[LiteLLM : clés et budgets par projet]
       LF[Langfuse : traces expurgées]
       Z[Stockage privé : reçus / sauvegarde]
+    end
+    subgraph Talos[Talos - plan de contrôle privé]
+      F[OpenHands Community - un Automation Server]
+      R[(PVC bloc RWO - état natif)]
+      S[Workers CPU isolés]
       F --> R
       R -->|Sauvegarde chiffrée| Z
+      F --> S
     end
-    subgraph COMPUTE[Zone de calcul - VM isolées]
-      S[Workers légers TrueNAS OU lourds Workstation]
-      V[Vérificateur indépendant / pass-triage]
-      P[Publication distincte]
-      S -->|Patch + SHA| V
-      V -->|Preuves à SHA exact| P
+    subgraph WS[Workstation - calcul isolé]
+      W[Workers distants VM ou pods isolés]
+      GPU[Futur GPU Talos - Ollama]
     end
-    GPU[Workstation : Ollama / GPU]
+    V[Vérificateur indépendant / pass-triage]
+    P[Publication distincte]
     H --> OC
     GH --> OC
-    OC -->|Admission authentifiée| F
+    OC -->|Admission authentifiée après recette| F
     F -->|Reçu et statut| OC
-    F --> S
-    S -->|clé scoped, endpoint interne| L
+    F --> W
+    S --> V
+    W --> V
+    V -->|Preuves à SHA exact| P
+    S --> L
+    W --> L
     L --> GPU
     L --> LF
     P -->|PR Draft après validation| GH
     OC --> H
 ```
 
-TrueNAS reçoit le plan de contrôle permanent **si la mesure confirme la
-capacité** : dernier relevé 27/11 ~5,5 Gio disponibles, aucun nouveau service
-sur l'hôte sans isolation. Déporter builds, caches et GPU sur Workstation ;
-workers légers TrueNAS dans une VM distincte si marge CPU/RAM/disque. Un
-backend peut être situé sur une machine distante ; il faut prouver la
-fédération et l'autorité unique de planification, pas déduire qu'Agent Canvas
-suffit à lui seul. Si la Workstation est éteinte, attendre les ressources
-locales sans fallback cloud. Le NAS conserve admission et état, sauf défaut
-de capacité ; alternative VM Workstation ou noeud Talos isolé.
+Talos héberge le plan de contrôle choisi, disponible indépendamment du futur
+GPU. Le chart communautaire déploie une réplique tout-en-un ; aucun accès
+direct public, pas de rôle admin Kubernetes et pas de stockage NFS pour
+SQLite. Le chart ne constitue pas un sandbox par tâche. Les workers CPU ou
+Workstation privés et la fédération avec une autorité unique restent à
+recetter ; les tâches nécessitant une Workstation arrêtée attendent. TrueNAS
+conserve le Gateway, les services d'inférence/observabilité et les sauvegardes,
+pas la factory. Le GPU existant ne change pas de propriétaire de manière
+implicite : vérifier passthrough, pilotes et retour arrière avant déplacement.
 
 Le compose Fabro upstream monte le socket Docker équivalent root : seulement
 un daemon interne à une VM jetable, jamais celui de TrueNAS/Workstation.
@@ -236,16 +241,16 @@ Les tests actuels ne vérifient que le validateur et la cohérence du format.
 
 ## Prochaine passe opérateur, pas d'installation automatique
 
-Préparer un environnement jetable sur TrueNAS ou Workstation autorisée, vérifier capacité
+Préparer le namespace privé du pilote Talos avec le chart communautaire épinglé et des workers jetables autorisés, vérifier capacité
 CPU/RAM/disque disponible et installer un artefact stable épinglé (pas nightly,
 `curl | sh`, ni téléchargement/exécution automatique d'un script de dépôt).
 Vérifier signature/provenance, noter digest, interdire egress non prévu,
 vérifier firewall, permissions, isolation et absence de credentials réels.
 Tester d'abord des scripts/LLM simulés et des clones Git locaux avec dépôt
 distant de fixture ; pas de PR réelle ni d'écriture sur public GitHub.
-Exécuter OpenHands puis Fabro, capturer leurs reçus et mesures, tester crash
+Exécuter OpenHands en priorité ; Fabro uniquement en contre-épreuve isolée sans ordonnanceur de production. Capturer les reçus et mesures, tester crash
 réel avec récupération ; ensuite seulement un essai GPU local explicite.
-À la fin, supprimer la VM pilote (sauvegarder les preuves expurgées),
+À la fin, supprimer les workers et ressources jetables du pilote (sauvegarder les preuves expurgées),
 révoquer les clés temporaires, confirmer qu'aucun cron ni scheduler de prod
 n'a été modifié. Si pilote accepté, contrat d'infrastructure dans nabla-compose
 et ansible-workstation, catalogue V2 (nouveau service seulement après décision),

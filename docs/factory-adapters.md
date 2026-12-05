@@ -1,10 +1,10 @@
 # Adaptateurs et remplacement intégral de la devbox (05/12/2026)
 
 **Décision propriétaire :** la devbox OpenClaw peut être abandonnée, sans
-transition progressive obligatoire. Le plan de contrôle peut rester sur
-TrueNAS ; la Workstation est une ressource de calcul (et GPU), pas une
-condition permanente de fonctionnement. OpenHands communautaire devient
-le candidat prioritaire, Fabro le challenger pour les graphes de workflow.
+transition progressive obligatoire. Le propriétaire valide OpenHands Community
+sur Talos (chart communautaire), privé et mono-utilisateur. TrueNAS garde
+la passerelle OpenClaw ; la Workstation fournit des workers isolés et le
+futur nœud GPU. Fabro reste une contre-épreuve, sans deuxième ordonnanceur.
 L'évaluation précédente est conservée et corrigée dans [le comparatif](factory-evaluation.md).
 
 ## Contrat et séparation des responsabilités
@@ -14,7 +14,7 @@ flowchart TD
   T[Telegram / OpenClaw : demande authentifiée] --> A[Contrôleur admission + adaptateur]
   A --> F[Un seul moteur natif : OpenHands Automation ou Fabro]
   F --> R[(État durable natif)]
-  F --> W[Agent server / worker isolé : TrueNAS ou Workstation]
+  F --> W[Agent server / worker isolé : Talos CPU ou Workstation]
   W --> V[Vérification indépendante : pass-triage]
   V --> P[Publication Draft : identité GitHub dédiée]
   P --> T
@@ -119,28 +119,34 @@ service, subprocess worker ni écriture de tâche n'est déclenché par le CLI.
 La sortie `PREPARED_NOT_RUN` et les vérifications de forme ne confèrent jamais
 une autorisation de démarrage/publication.
 
-## Placement TrueNAS / Workstation
+## Placement Talos / TrueNAS / Workstation
 
-- TrueNAS : idéalement control plane permanent dans une VM dédiée, UI/API
-  privées avec authentification, stockage local à l'instance + sauvegarde
-  chiffrée, ressources limitées et une seule instance. Pas de socket Docker
-  TrueNAS ni de montage des datasets personnels. La pression mémoire (5,5 Gio
-  disponibles au relevé du 27/11) impose de mesurer avant installation.
-- Workstation : agent server/runner isolé pour builds, caches et Ollama ;
-  TrueNAS peut accueillir un worker léger isolé si le budget le permet.
-  Pas de HOME, GPU direct (accès par LiteLLM), secrets, réseau admin ni
-  sudo dans le worker. Pas de direct LAN hors besoins précisément autorisés.
-- OpenHands documente des backends indépendants ; **leur fédération réelle**
-  avec un seul Automation Server doit être prouvée avant choix final. Pas
-  deux planificateurs autonomes, pas d'acceptation par présomption.
-- Talos/Kubara : le [chart Helm](https://github.com/OpenHands/OpenHands/tree/main/helm/agent-canvas)
-  est expérimental, single-tenant sans authentification ni isolation par run.
-  Le frontal privé n'est pas une barrière d'isolation des workers ; refuser
-  RBAC admin/cluster-admin, montage hôte et UID root. Préférer VM de pilote.
-- Si Workstation éteinte, garder admission/état/suivi sur TrueNAS. Les travaux
-  demandant ses ressources attendent ; ne pas basculer vers le cloud. Si
-  TrueNAS n'a pas de mémoire, préférer VM Workstation ou noeud Talos isolé
-  en documentant le compromis de disponibilité, pas le NAS hôte sans isolation.
+- Talos : chart communautaire Agent Canvas épinglé, une instance sur un nœud
+  CPU permanent, namespace dédié, RBAC et jeton Kubernetes désactivés,
+  accès ClusterIP, sans Ingress public, sans tunnel ni multi-utilisateur.
+  Consultation via port-forward localhost et droits opérateur. L'état SQLite
+  exige un PVC bloc/local RWO, pas NFS. Restauration privée vers/depuis TrueNAS
+  à prouver, pas de données personnelles.
+- TrueNAS : Gateway OpenClaw, LiteLLM, Langfuse, catalogue source et sauvegardes ;
+  aucun worker directement sur l'hôte. Compose possède le contrat Helm,
+  le réseau et les autorisations inter-services.
+- Workstation : workers dans des VM ou pods isolés, clones éphémères, aucun
+  HOME/Job, socket Docker hôte, matériel, sudo, secrets permanents ni accès
+  réseau d'administration. GPU réservé à l'inférence locale via LiteLLM.
+  La VM Talos existante n'est pas le laboratoire H04 ; pas de réutilisation
+  de ce laboratoire pour la factory.
+- Le chart tout-en-un est expérimental et ne fournit pas d'isolation par run
+  ni d'authentification multi-utilisateur. Commencer sans exécution autonome
+  de tâches ni secrets. Prouver la séparation control plane/runner, backends
+  distants et admission unique ; un worker distant ne lance pas un autre
+  Automation Server autonome ni un writer. Si la Workstation est éteinte,
+  les travaux qui en dépendent attendent, sans fallback cloud.
+- Recette GPU séparée par Compose/Workstation : compatibilité IOMMU/passthrough,
+  extension et pilote Talos, device plugin et allocation, rollback du chemin
+  Ollama hôte. Pas d'utilisation concurrente du même GPU par hôte et VM.
+- Contrat inter-dépôts : H11 ([Compose #528](https://github.com/AlbanAndrieu/nabla-compose/pull/528)), W16/W12 ([Workstation #54](https://github.com/AlbanAndrieu/ansible-workstation/pull/54)), PT-01 pour les
+  profils [FastAPI #505](https://github.com/AlbanAndrieu/fastapi-sample/pull/505), [Site Alban #374](https://github.com/AlbanAndrieu/nabla-site-alban/pull/374), [Bababou #302](https://github.com/AlbanAndrieu/nabla-site-bababou/pull/302), [YubiKey #10](https://github.com/AlbanAndrieu/nabla-yubikey/pull/10) et [dotfiles #12](https://github.com/AlbanAndrieu/dotfiles/pull/12). Les tâches ouvertes restent dans
+  leurs roadmaps locales ; aucune activation d'un dépôt hors périmètre.
 
 ## Big bang : retirer tous les chemins historiques avant le nouveau writer
 

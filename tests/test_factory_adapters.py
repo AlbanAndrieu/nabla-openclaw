@@ -31,6 +31,15 @@ class Adapters(unittest.TestCase):
     def plan(self, backend="openhands", **changes):
         return a.prepare(backend, {**self.task, **changes}, self.bindings[backend], self.policy)
 
+    def test_talos_private_target_inactive(self):
+        self.assertEqual(self.policy["preferred_backend"], "openhands")
+        self.assertEqual(self.policy["control_plane"], "talos-private")
+        self.assertEqual(self.policy["worker_placements"],
+                         ["talos-cpu-isolated", "workstation-isolated"])
+        self.assertEqual(self.policy["activation"], "NOT_RUN")
+        self.assertFalse(self.policy["legacy_provisioning"])
+        self.assertEqual(self.policy["model_policy"], "local-only")
+
     def test_native_plans_and_common_identity(self):
         oh, fabro = self.plan(), self.plan("fabro")
         self.assertEqual(oh["task_id"], fabro["task_id"])

@@ -30,8 +30,10 @@ de reprise, ou être supprimée après revue.
 ## Architecture cible
 
 Voir [l'architecture hybride](factory-evaluation.md#architecture-révisée-proposition-technique-pas-déployée).
-Le plan de contrôle permanent sur TrueNAS est privilégié, workers isolés
-TrueNAS ou Workstation ; le choix final dépend de mesures et de la recette.
+Le plan de contrôle OpenHands Community est validé sur Talos, privé et
+mono-utilisateur ; workers CPU isolés sur Talos ou Workstation, futur GPU
+Talos pour Ollama via LiteLLM. TrueNAS conserve le Gateway et les services
+partagés. L’activation dépend des mesures et de la recette.
 OpenClaw reste la passerelle conversationnelle, pas le seul orchestrateur.
 La devbox n'est plus une dépendance cible : abandon/remplacement complet
 possible, en conservant pass-triage, les gates et les autorisations

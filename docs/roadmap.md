@@ -120,13 +120,20 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   bundles natifs, runner et vérificateur indépendant avant réception. Arrêt
   de tous les anciens cron/écrivains, backup et révocation avant activation,
   rollback sans coexistence. Responsable : mainteneurs OpenClaw/Compose.
-- [ ] **SF-05 — NOT_RUN** : cible control plane TrueNAS si marge mesurée,
-  workers isolés TrueNAS et/ou Workstation, Ollama Workstation. Déploiement
-  et retrait App devbox/egress + catalogue V2 dans nabla-compose ; ressources
-  et runners Workstation dans ansible-workstation. Helm Talos/Kubara à évaluer
-  sans privilégier l'échelle sur l'isolation ; aucun accès cluster admin.
-  Un seul ordonnanceur natif, parité PT-01 et 13 scénarios effectivement
-  réussis avant activation. Vérifier les trois jobs spécialisés séparément.
+- [ ] **SF-05 — cible validée 05/12, activation NOT_RUN** : OpenHands Community
+  (chart Helm) sur Talos, une instance privée mono-utilisateur, workers CPU
+  isolés et extension Workstation ; futur nœud Talos GPU pour Ollama.
+  H11 dans nabla-compose : chart, PVC bloc RWO, accès privé, catalogue V2 et
+  retrait de l’App devbox/egress ; W16/W12 dans ansible-workstation : capacité,
+  VM/pods et passage GPU contrôlé. Pas d'Ingress public, pas de RBAC admin,
+  pas de HOME/Job ni socket hôte. Un seul ordonnanceur natif, parité PT-01 et
+  13 scénarios effectivement réussis avant activation ; fédération distante,
+  séparation worker/publication et les trois jobs spécialisés à recetter.
+  Fabro reste une contre-épreuve, sans second ordonnanceur. Aucun élargissement
+  des 5 dépôts autorisés ; Workstation, dotfiles et OpenClaw restent opérateur
+  jusqu'à décision explicite sur leurs droits. Si Workstation indisponible,
+  attendre sans cloud. Le propriétaire autorise le big bang, pas de double
+  cron/writer ni de retrait sans procédure de retour arrière.
 
 ## P1 — moteur pass-triage et extensions par dépôt
 
