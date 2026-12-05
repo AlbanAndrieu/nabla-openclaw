@@ -119,3 +119,7 @@ workstation-google-check:
 # Explicit approved deploy, merged source only: no restart, no cron edits.
 truenas-apply-google-workspace:
     scripts/heartbeat/apply-google-truenas.sh
+
+# Owner: isolated CLI profile; health/tui own a fresh SSH tunnel for this invocation.
+workstation-openclaw-client $action:
+    python3 scripts/workstation/openclaw-remote-client.py "$action"

@@ -21,6 +21,11 @@
   À appliquer après revue et accord, puis recette UI + sonde des deux API.
   Cause de l'incident actuel **UNVERIFIED** ; déploiement/acceptation **NOT_RUN**.
 
+- [ ] **GOOGLE-02 — CODED** : client CLI propriétaire avec setup de profil
+  privé, garde Workstation/ancien Gateway, pin runtime, tunnel par invocation
+  et session main distincte. Le `health` ne remplace pas la sonde Google.
+  [Recette](google-workspace.md). Runtime et acceptation **NOT_RUN**.
+
 ## P0 — Audit sécurité quotidien (28/11)
 
 - [ ] Job dédié et archive ZFS privée : CODED ; tests offline ciblés PASS ; activation/recette TrueNAS NOT_RUN. [Procédure et décision Git](security-audit-daily.md).
