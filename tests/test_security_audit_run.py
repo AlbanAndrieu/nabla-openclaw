@@ -102,25 +102,48 @@ class AuditRun(unittest.TestCase):
         self.assertEqual(raised.exception.args[0], list(audit.FILES))
         self.assertFalse((run / "summary.json").exists())
 
-    def test_finish_moves_files_written_in_the_workspace(self):
-        # 05/12: the write tool is workspace-only, so the agent writes there and finish moves them.
+    def test_finish_takes_files_written_in_the_workspace(self):
+        # 05/12: the write tool is workspace-only, so the agent writes there and finish copies them.
         run = Path(self.prepare()["run"])
         work = Path(self.dir.name) / "workspace" / "audit"
         work.mkdir(parents=True)
-        self.fill(work)
+        self.fill(work, ledger=[{"status": "planned"}])
         (work / "REPORT.md").unlink()
         (work / "REPORT.md").symlink_to(work / "architecture.md")
         with self.assertRaises(OSError):
             audit.finish(self.root, self.day, self.skill, work)
-        self.assertFalse((run / "summary.json").exists())
         (work / "REPORT.md").unlink()
         (work / "REPORT.md").write_text("INCOMPLETE", encoding="utf-8")
+        # 06/12: a refused file stays in the workspace with a relayable reason, then is resent.
+        with self.assertRaisesRegex(audit.InvalidContent, "still planned"):
+            audit.finish(self.root, self.day, self.skill, work)
+        self.assertTrue((work / "coverage-ledger.json").exists())
+        (work / "coverage-ledger.json").unlink()
+        audit.write_json(work / "coverage-ledger.json", [{"status": "deferred"}])
         with patch.object(audit.subprocess, "run"):
             summary = audit.finish(self.root, self.day, self.skill, work)
-        self.assertEqual(summary["validators"], "PASS")
+        self.assertEqual(summary["deferred_units"], 1)
         self.assertEqual(sorted(p.name for p in work.iterdir()), [])
+        self.assertEqual(sorted(p.name for p in run.iterdir() if p.name.startswith(".")), [])
         for name in audit.FILES:
             self.assertEqual((run / name).stat().st_mode & 0o777, 0o600)
+
+    def test_content_reason_is_relayed_but_not_private_data(self):
+        self.prepare()
+        work = Path(self.dir.name) / "audit"
+        work.mkdir()
+        self.fill(work, ledger=[{"status": "planned", "path": "secret/path.py"}])
+        umask = os.umask(0o022)  # main() sets the process umask; restore it for the other tests
+        self.addCleanup(os.umask, umask)
+        os.umask(umask)
+        with patch.object(audit, "today", return_value=self.day), \
+                patch.object(audit, "Path", side_effect=lambda p: self.root if p == "/home/coder/security-audit-skill" else Path(p)), \
+                patch("sys.argv", ["run", "finish", "--day", self.day.isoformat(), "--skill", str(self.skill), "--from", str(work)]), \
+                patch("builtins.print") as out:
+            self.assertEqual(audit.main(), 2)
+        result = json.loads(out.call_args[0][0])
+        self.assertEqual(result["error"], "AUDIT_CONTENT_INVALID")
+        self.assertNotIn("secret", result["reason"])
 
     def test_no_unverified_findings_or_target_execution(self):
         run = Path(self.prepare()["run"])
@@ -140,7 +163,7 @@ class AuditRun(unittest.TestCase):
         run = Path(self.prepare()["run"])
         self.fill(run)
         with patch.object(audit.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "node")):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaisesRegex(audit.InvalidContent, "pinned Cloudflare validator"):
                 audit.finish(self.root, self.day, self.skill)
         self.assertFalse((run / "summary.json").exists())
         (run / "REPORT.md").unlink()
@@ -203,7 +226,7 @@ class AuditRun(unittest.TestCase):
         self.assertNotIn("Path.home()", runner.replace("Not Path.home()", ""))
         message = (ROOT / "policies/cron/security-audit-daily.message.md").read_text()
         for marker in ("Aucune autorisation de commit, push", "sessions_spawn", "prepare --day",
-                       "finish --day", "--from audit", "findings.json doit être", "aucun verdict indépendant"):
+                       "finish --day", "--from audit", "AUDIT_CONTENT_INVALID", "findings.json doit être", "aucun verdict indépendant"):
             self.assertIn(marker, message)
 
 

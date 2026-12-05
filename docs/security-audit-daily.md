@@ -56,13 +56,17 @@ la déclaration par son id exact via cron CLI, garder le dataset intact.
 Ne pas effacer un run incomplet pour rejouer sans décision opérateur.
 
 L'agent écrit les six fichiers dans `audit/` de son espace de session, puis
-`finish --from audit` les déplace dans le run privé. L'outil `write` d'OpenClaw
+`finish --from audit` les copie dans le run privé ; ils ne quittent `audit/`
+qu'une fois le run scellé. Un contenu refusé renvoie `AUDIT_CONTENT_INVALID` et
+une raison fixe du runner (jamais un extrait), pour que l'agent corrige et renvoie. L'outil `write` d'OpenClaw
 ne sort pas de l'espace de session (`fs.workspaceOnly`) : les 03/12 et 05/12,
 gpt-4.1 a réservé le run puis abandonné sur « sandbox inaccessible », dossier
 pourtant inscriptible par coder.
 
-**État : déclaré sur TrueNAS, runs du 03/12 et du 05/12 réservés mais non
-scellés ; `--from` CODED/TESTED offline, recette NOT_RUN.** Prochaines étapes : recette TrueNAS,
+**État : DEPLOYED. Runs du 03/12 et du 05/12 réservés mais non scellés ;
+celui du 06/12 (nabla-compose) a reçu ses fichiers par `--from`, puis a été
+refusé pour une unité `planned`, sans que l'agent connaisse la raison. Raison
+renvoyée et recopie à chaque finish : CODED/TESTED, recette au run du 07/12.** Prochaines étapes : recette TrueNAS,
 vérification indépendante en environnement dédié sans egress ni secrets,
 export des findings confirmés vers DefectDojo/SARIF et ingestion des
 synthèses privées par FastAPI Sample, sans exposer les preuves.

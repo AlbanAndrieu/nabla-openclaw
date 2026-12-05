@@ -51,13 +51,16 @@ avec process. Aucun rapport sans preuves d'exécution.
    limites dans REPORT.md dès le début. Pas de données personnelles,
    secrets, reproduction active ni sortie de commande brute.
 6. Appelle `python3 /home/coder/.nabla-security-audit-run.py finish --day JOUR --skill CHEMIN_DU_SKILL --from audit`
-   depuis la racine de ton espace : il déplace les fichiers de `audit/` dans le
-   répertoire privé. Les deux validateurs officiels épinglés tournent sur des copies bornées.
+   depuis la racine de ton espace : il copie les fichiers de `audit/` dans le
+   répertoire privé et ne les retire de `audit/` qu'une fois le run scellé.
+   Les deux validateurs officiels épinglés tournent sur des copies bornées.
    Le runner écrit summary.json uniquement en cas de succès, conserve le
    statut incomplete et ne transmet aucune preuve brute. S'il répond
    `AUDIT_FILES_MISSING`, fais les étapes 3 à 5 pour écrire les fichiers de
    `missing`, puis rappelle finish (02/12 : finish appelé 26 s après prepare,
-   sans audit).
+   sans audit). S'il répond `AUDIT_CONTENT_INVALID`, corrige dans `audit/` ce
+   que dit `reason` (outil `edit` ou `write`), puis rappelle la même commande
+   finish ; ne conclus jamais sur ce refus (06/12 : une unité restée `planned`).
 
 Compte rendu français, 5 lignes maximum, seulement les compteurs et SHA de
 summary.json (ou NOT_RUN avec cause générique). Ni contenu de finding, ni
