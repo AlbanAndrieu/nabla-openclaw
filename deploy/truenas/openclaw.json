@@ -99,7 +99,7 @@
             "knownHostsFile": "/home/node/.openclaw/credentials/devbox/known_hosts"
           },
           "docker": {
-            "env": { "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink" }
+            "env": { "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink", "CODER_ENV_MODE": "persistent" }
           },
           "prune": { "idleHours": 24, "maxAgeDays": 2 }
         },

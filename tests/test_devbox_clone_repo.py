@@ -54,6 +54,38 @@ class CloneRepo(unittest.TestCase):
         self.assertEqual(self.git("log", "-1", "--format=%s", cwd=clone), "second")
         self.assertEqual(self.git("log", "-1", "--format=%s", "master", cwd=self.tmp / "mirrors" / f"{REPO}.git"), "second")
 
+    def add_uv_lock(self):
+        src = self.origin.with_suffix("")
+        (src / "uv.lock").write_text("version = 1\n")
+        self.git("add", "uv.lock", cwd=src)
+        self.git("commit", "-q", "-m", "lock", cwd=src)
+        self.git("push", "-q", str(self.origin), "master", cwd=src)
+
+    def test_persistent_env_links_one_venv_per_repository(self):
+        self.add_uv_lock()
+        self.env["CODER_ENVS"] = str(self.tmp / "envs")
+        self.assertEqual(self.clone().returncode, 0)
+        venv = self.work / REPO / ".venv"
+        self.assertEqual(os.readlink(venv), str(self.tmp / "envs" / REPO / ".venv"))
+        self.assertTrue(venv.is_dir())  # an empty target: uv refuses a dangling link
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.work / REPO), "")
+        # The next pass's clone reuses the same environment.
+        (venv / "marker").write_text("kept")
+        subprocess.run(["rm", "-rf", str(self.work / REPO)], check=True)
+        self.assertEqual(self.clone().returncode, 0)
+        self.assertEqual((self.work / REPO / ".venv" / "marker").read_text(), "kept")
+
+    def test_fresh_env_and_non_uv_repositories_keep_a_local_venv(self):
+        self.env["CODER_ENVS"] = str(self.tmp / "envs")
+        self.assertEqual(self.clone().returncode, 0)  # no uv.lock
+        self.assertFalse((self.work / REPO / ".venv").exists())
+        self.add_uv_lock()
+        subprocess.run(["rm", "-rf", str(self.work / REPO)], check=True)
+        self.env["CODER_ENV_MODE"] = "fresh"
+        self.assertEqual(self.clone().returncode, 0)
+        self.assertFalse((self.work / REPO / ".venv").exists())
+        self.assertFalse((self.tmp / "envs").exists())
+
     def test_broken_mirror_falls_back_to_github(self):
         (self.tmp / "mirrors" / f"{REPO}.git").mkdir(parents=True)
         self.assertEqual(self.clone().returncode, 0, self.clone().stderr)

@@ -179,8 +179,10 @@ class RoadmapPassCron(unittest.TestCase):
         # variables go in the sandbox env, which the SSH backend exports before every command.
         seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
         sandbox = seed["agents"]["entries"]["coder"]["sandbox"]
+        # 05/12: CODER_ENV_MODE=persistent keeps one .venv per repository (clone-repo); fresh restores one per pass.
         self.assertEqual(sandbox["docker"]["env"], {
-            "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink"})
+            "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink",
+            "CODER_ENV_MODE": "persistent"})
         # 30/11: a cron run never reuses its sandbox; a 7-day idle prune kept 298 of them, 219 GB on HDD.
         self.assertLessEqual(sandbox["prune"]["idleHours"], 24)
         # 01-02/12: exec backgrounds after 10 s by default; passes then ended on "en cours" mid-gate.

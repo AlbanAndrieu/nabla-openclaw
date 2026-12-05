@@ -297,6 +297,21 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   propriétaire), chaque passe roadmap tourne toutes les 3 h : 30 passes par
   jour, environ 9 USD.
 
+  **Environnement Python** (`CODER_ENV_MODE`, environnement du sandbox du
+  coder) :
+  - `persistent`, le mode par défaut depuis le 05/12 : `clone-repo` relie le
+    `.venv` de chaque dépôt qui a un `uv.lock` à
+    `/home/coder/envs/<repo>/.venv`. `uv sync --frozen` n'y applique que
+    l'écart avec le lock, au lieu de relier 457 paquets depuis le cache uv
+    (1 min 33 par porte fastapi-sample) ;
+  - `fresh` : un `.venv` neuf par passe, construit depuis le cache uv
+    partagé (l'ancien comportement).
+
+  Pour changer de mode : modifier `CODER_ENV_MODE` dans
+  `deploy/truenas/openclaw.json`, puis `just truenas-apply-coder` (sans
+  redémarrage). Pour repartir d'un environnement neuf sur un seul dépôt :
+  `rm -rf /home/coder/envs/<repo>` dans la devbox.
+
   Tous suivent la skill `nabla-roadmap-pass` (sources de roadmap et porte hors
   ligne par dépôt), dans l'ordre fixé le 23/11 : corriger les PR ouvertes
   (retard sur `master`, conflits, CI rouge) puis la CI de `master` ;
