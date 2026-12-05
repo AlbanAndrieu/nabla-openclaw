@@ -309,7 +309,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   sur `litellm-coder/claude-sonnet-5-5` (`thinking medium`) : le quota
   NABLA_FREE était épuisé et `gpt-5.3-codex-plus` a atteint son plafond de
   20 USD/7 j à 14:49, en pleine passe nabla-yubikey. Le daily garde
-  `gpt-5.3-codex` et retombe sur Claude par la chaîne LiteLLM. Sans
+  d'abord `gpt-5.3-codex`, puis passe sur `litellm-coder/gpt-4.1` le 05/12 (décision du propriétaire) : plus de crédit Codex, et c'est aussi un contrôle volontaire de compatibilité avec un modèle moins performant que le Claude des passes. Sans
   `cache_control`, Claude refacture tout le contexte à chaque tour (passe
   yubikey : 16 appels, 1,5 M jetons, 0 en cache, 3,07 USD) : l'injection de
   points de cache se fait dans la configuration LiteLLM de nabla-compose.
