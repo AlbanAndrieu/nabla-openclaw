@@ -487,7 +487,7 @@ def report(repo):
     pr_line = (pr[0]["url"] if pr else "aucun commit, aucune PR" if not unpushed and branch not in touched
                else f"à créer : `cd {repo} && gh pr create --draft --base master --title \"<type>(<portée>): "
                     "<changement principal>\" --body-file ../pr-body.md`")
-    blockers = [f"{c['cause']} : {c['workflow']} : {(c['errors'] or ['?'])[0]}"
+    blockers = [f"{c['cause']} : {c['workflow']} : " + (c["errors"][0] if c["errors"] else f"run {c['run']}")
                 for c in st["ci"] or [] if c["cause"] in ("RUNTIME", "DÉCISION_PERMISSION", "DÉCISION_WORKFLOW")]
     out = [f"Icône : {icon}" + (f" ({' ; '.join(icon_why)})" if icon_why else ""),
            "NO_REPLY : " + (f"interdit ({' ; '.join(reply_why)})" if reply_why
