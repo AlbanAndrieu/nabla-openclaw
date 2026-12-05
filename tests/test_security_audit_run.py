@@ -102,6 +102,26 @@ class AuditRun(unittest.TestCase):
         self.assertEqual(raised.exception.args[0], list(audit.FILES))
         self.assertFalse((run / "summary.json").exists())
 
+    def test_finish_moves_files_written_in_the_workspace(self):
+        # 05/12: the write tool is workspace-only, so the agent writes there and finish moves them.
+        run = Path(self.prepare()["run"])
+        work = Path(self.dir.name) / "workspace" / "audit"
+        work.mkdir(parents=True)
+        self.fill(work)
+        (work / "REPORT.md").unlink()
+        (work / "REPORT.md").symlink_to(work / "architecture.md")
+        with self.assertRaises(OSError):
+            audit.finish(self.root, self.day, self.skill, work)
+        self.assertFalse((run / "summary.json").exists())
+        (work / "REPORT.md").unlink()
+        (work / "REPORT.md").write_text("INCOMPLETE", encoding="utf-8")
+        with patch.object(audit.subprocess, "run"):
+            summary = audit.finish(self.root, self.day, self.skill, work)
+        self.assertEqual(summary["validators"], "PASS")
+        self.assertEqual(sorted(p.name for p in work.iterdir()), [])
+        for name in audit.FILES:
+            self.assertEqual((run / name).stat().st_mode & 0o777, 0o600)
+
     def test_no_unverified_findings_or_target_execution(self):
         run = Path(self.prepare()["run"])
         self.fill(run, findings=[{"verdict": "confirmed"}])
@@ -183,7 +203,7 @@ class AuditRun(unittest.TestCase):
         self.assertNotIn("Path.home()", runner.replace("Not Path.home()", ""))
         message = (ROOT / "policies/cron/security-audit-daily.message.md").read_text()
         for marker in ("Aucune autorisation de commit, push", "sessions_spawn", "prepare --day",
-                       "finish --day", "findings.json doit être", "aucun verdict indépendant"):
+                       "finish --day", "--from audit", "findings.json doit être", "aucun verdict indépendant"):
             self.assertIn(marker, message)
 
 

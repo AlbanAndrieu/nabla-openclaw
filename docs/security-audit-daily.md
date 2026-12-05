@@ -55,7 +55,14 @@ n'est jamais un constat d'absence de vulnérabilité. Rollback : désactiver
 la déclaration par son id exact via cron CLI, garder le dataset intact.
 Ne pas effacer un run incomplet pour rejouer sans décision opérateur.
 
-**État : CODED et TESTED offline ciblé, runtime NOT_RUN.** Prochaines étapes : recette TrueNAS,
+L'agent écrit les six fichiers dans `audit/` de son espace de session, puis
+`finish --from audit` les déplace dans le run privé. L'outil `write` d'OpenClaw
+ne sort pas de l'espace de session (`fs.workspaceOnly`) : les 03/12 et 05/12,
+gpt-4.1 a réservé le run puis abandonné sur « sandbox inaccessible », dossier
+pourtant inscriptible par coder.
+
+**État : déclaré sur TrueNAS, runs du 03/12 et du 05/12 réservés mais non
+scellés ; `--from` CODED/TESTED offline, recette NOT_RUN.** Prochaines étapes : recette TrueNAS,
 vérification indépendante en environnement dédié sans egress ni secrets,
 export des findings confirmés vers DefectDojo/SARIF et ingestion des
 synthèses privées par FastAPI Sample, sans exposer les preuves.
