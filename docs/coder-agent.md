@@ -272,13 +272,13 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   Chaque passe reprend la branche de la précédente (étape 0 de la skill). La
   file `cron` d'OpenClaw admet 8 runs parallèles et n'occupe pas la file
   `main` (`maxConcurrent: 2`) : Telegram reste libre. Chaque passe annonce son
-  compte rendu sur Telegram (80 messages par jour).
+  compte rendu sur Telegram (30 messages par jour).
 
   | Heure | Job |
   |---|---|
   | 00:30 | `nabla-compose-infra-referee` (amorce, 15 min max) |
   | 00:45 | `fastapi-sample-daily-improvement` (30 min max) |
-  | HH:00 (08-23) | `nabla-compose-roadmap-pass` |
+  | HH:00 (08, 11, 14, 17, 20, 23) | `nabla-compose-roadmap-pass` |
   | HH:12 | `fastapi-sample-roadmap-pass` |
   | HH:24 | `nabla-site-alban-roadmap-pass` |
   | HH:36 | `nabla-site-bababou-roadmap-pass` |
@@ -290,6 +290,12 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   soit environ 0,15 USD par run ; 80 passes par jour pendant 7 jours font
   84 USD. Des passes plus chères épuisent la clé avant la remise à zéro :
   l'anomalie `coder_budget` du heartbeat le signale à 80 % puis 100 %.
+
+  Relevé du 28/11 au 03/12 : 22 à 28 USD par jour (environ 0,31 USD par run),
+  clé épuisée le 03/12 vers 20 h, puis les cinq passes désactivées par
+  OpenClaw après 10 erreurs consécutives. Depuis le 05/12 (décision du
+  propriétaire), chaque passe roadmap tourne toutes les 3 h : 30 passes par
+  jour, environ 9 USD.
 
   Tous suivent la skill `nabla-roadmap-pass` (sources de roadmap et porte hors
   ligne par dépôt), dans l'ordre fixé le 23/11 : corriger les PR ouvertes
