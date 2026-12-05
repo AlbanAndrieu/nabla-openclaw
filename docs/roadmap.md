@@ -93,15 +93,29 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   avec un identifiant durable. Commentaires et documentation en français.
   Réception devbox, lecture effective des commentaires GitHub et réception
   Telegram **NOT_RUN** ; voir [recette Software Factory](software-factory.md).
-- [ ] **SF-02 — NOT_RUN** : prototype de tâche persistante, reprise, baux par PR
-  et publication à SHA exact ; une seule source d'autorisation ; séparer
-  arbitre, worker, vérificateur et publication. Préserver les cinq dépôts
-  autorisés et le moteur commun PT-01 ; pas de déploiement implicite.
-- [ ] **SF-03 — NOT_RUN** : jeu de scénarios de régression et benchmark des
-  trois modèles (LiteLLM, Langfuse, Promptfoo). Décider après mesures
-  entre orchestration minimale et Temporal ; évaluer OpenHands et Dagger
-  uniquement pour leurs rôles spécifiques. Documenter l'arbitrage dans
-  [l'étude](software-factory.md), aucun nouveau service sans décision.
+- [ ] **SF-02 — CODED (étude / contrat), pilote NOT_RUN** : roadmap
+  validée par le propriétaire le 05/12, framework gratuit, open source,
+  auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : Fabro
+  MIT en premier pilote, OpenHands communautaire MIT en contre-épreuve,
+  Symphony Apache-2.0 / Temporal MIT seulement si nécessaire. Factory/Droid
+  commercial exclu de la cible. **Ne pas réimplémenter un second moteur** ;
+  conserver pass-triage/PT-01, preuve de parité et séparation worker /
+  vérificateur / publication. Point critique Fabro : socket Docker seulement
+  dans une VM de pilote isolée, aucun accès Docker hôte TrueNAS/Workstation.
+- [ ] **SF-03 — CODED/TESTED (validateur offline), benchmark NOT_RUN** :
+  [13 scénarios versionnés](../policies/factory/evaluation.v1.json), validation
+  de reçus via `just factory-evaluation` / `just factory-evaluation-receipt`.
+  Commencer avec un modèle simulé puis Ollama local-only via LiteLLM,
+  budget API nul et refus de fallback cloud ; comparer trois modèles cloud
+  seulement sur autorisation et budget. Langfuse/Promptfoo pour traces,
+  coûts et régressions. Aucun PASS runtime sans preuve indépendante ; choix
+  final après matrice et mesures CPU/RAM/disque. Responsable : mainteneur
+  nabla-openclaw, pilote opérateur homelab.
+- [ ] **SF-04 — NOT_RUN** : réception et migration progressive après sélection :
+  shadow mode un dépôt, un seul écrivain, arrêter le cron correspondant avant
+  activation, test de reprise/rollback. Déploiement et catalogue V2 dans
+  nabla-compose, VM/ressources Workstation dans ansible-workstation ; aucun
+  nouveau service ni extension de privilèges avant décision distincte.
 
 ## P1 — moteur pass-triage et extensions par dépôt
 

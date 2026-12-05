@@ -1,4 +1,11 @@
-# Vers une Software Factory Nabla — décision à instruire (05/12/2026)
+# Vers une Software Factory Nabla — roadmap validée (05/12/2026)
+
+> Décision du propriétaire (05/12) : gratuit, open source et auto-hébergé.
+> La roadmap est acceptée ; le choix du moteur et le déploiement restent
+> soumis aux preuves. Voir [évaluation et architecture homelab](factory-evaluation.md).
+> Fabro est le premier candidat libre, OpenHands le deuxième ; Symphony et
+> Temporal sont des références/fallbacks. Pas d'orchestrateur maison avant
+> comparaison et pas de Factory/Droid commercial comme cible principale.
 
 ## Constat
 
@@ -86,15 +93,17 @@ n'est activé par ce document.
   tant qu'une entrée authentifiée de la factory n'existe pas, transfert
   manuel / explicitement autorisé, jamais un faux transfert.
 
-## Phase B — prototype d'orchestrateur durable (NOT_RUN)
+## Phase B — évaluation de frameworks et pilote durable (runtime NOT_RUN)
 
-Tester sans LLM, sans nouveau service dans la devbox. Contrat de tâche
+Évaluer les moteurs libres sur la même fixture, d’abord sans LLM et sans
+nouveau service dans la devbox. Utiliser leurs états natifs ; ne développer
+que l’adaptateur pass-triage et l’admission si nécessaire. Contrat de tâche
 versionné (JSON) : task_id, source (PR + commentaire / autorisation),
 repository, base, expected_head, objectif, critères de réception,
 périmètre, responsable, budget temps/tokens, état et historique.
 Ne stocker ni transcript privé ni secret brut. Stockage hors Git/runtime
-du worker ; évaluer SQLite WAL sur disque local avec un writer pour le premier
-prototype, PostgreSQL dédié si plusieurs workers. Pas de base sur NFS.
+du worker, persistance native du framework élu ; pas de DB ou file concurrente.
+Pas de base sur NFS.
 
 États : REÇU -> AUTORISÉ -> TRIAGE -> CODE -> TEST -> REVUE -> DRAFT ->
 ATTENTE_RÉCEPTION -> ACCEPTED. État de reprise : À_REPRENDRE, ÉCHEC_OBSERVÉ,
@@ -111,7 +120,11 @@ pendant un job, test non exécuté, conflit, expiration de bail, redémarrage,
 absence de secret/hardware, refus d'élargissement, duplication Telegram.
 Pour les effets GitHub, vérifier après reprise avant de réémettre.
 
-## Phase C — comparaison et décision de déploiement (NOT_RUN)
+## Phase C — comparaison et décision de déploiement (runtime NOT_RUN)
+
+[Contrat d’évaluation exécutable](../policies/factory/evaluation.v1.json) :
+13 scénarios, reçus validés hors ligne par `just factory-evaluation-receipt`.
+Une simulation réussie ne valide pas un candidat réel.
 
 Même SHA initial, mêmes fixtures, budgets et contrat pour gpt-4.1,
 gpt-5.3-codex et Claude. Comparer les passes utiles vérifiées, corrections
