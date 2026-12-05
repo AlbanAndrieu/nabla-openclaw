@@ -46,8 +46,14 @@ fi
 # - fresh: one new .venv per pass, built from the shared uv cache (previous behaviour).
 if [ "${CODER_ENV_MODE:-persistent}" = persistent ] && test -f "$repo/uv.lock" && ! test -e "$repo/.venv"; then
   env_dir=${CODER_ENVS:-/home/coder/envs}/$repo/.venv
-  # uv refuses a dangling .venv link but fills an empty directory.
-  mkdir -p "$env_dir"
+  # uv writes the path it sees, this pass's .venv link, into each script's shebang: deleted
+  # with the sandbox, it broke every next pass (05/12 12:34, "Failed to spawn: pytest").
+  # A relocatable env uses `#!/bin/sh` launchers instead; an env uv rebuilt without it is
+  # rebuilt here. Run in the repository so uv honours its .python-version.
+  if ! grep -qx 'relocatable = true' "$env_dir/pyvenv.cfg" 2>/dev/null; then
+    rm -rf "$env_dir"
+    (cd "$repo" && uv venv -q --relocatable "$env_dir")
+  fi
   ln -s "$env_dir" "$repo/.venv"
   # `.venv/` in .gitignore matches directories only, not this link: keep it out of commits.
   echo /.venv >> "$repo/.git/info/exclude"

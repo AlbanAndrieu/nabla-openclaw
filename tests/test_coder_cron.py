@@ -149,6 +149,8 @@ class RoadmapPassCron(unittest.TestCase):
                        'cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=', "cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110",
                        # 05/12 11:17: fastapi-sample said NOT_RUN after one wait; its gate passed 22 s later.
                        'echo "GATE_EN_COURS attente $(grep -c "^gate_wait$" ../gate.log)/6', "seulement après\n`attente 6/6`",
+                       # 05/12 12:34: a broken persistent env (`Failed to spawn: pytest`) stopped the pass.
+                       "cd <repo> && test -L .venv && rm .venv", "`ENV_CASSÉ`",
                        "cd <repo> && ls -1 docs/*roadmap*.md", "au plus\n15 lignes et 1 500 caractères",
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',

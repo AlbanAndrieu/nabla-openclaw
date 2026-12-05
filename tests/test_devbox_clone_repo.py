@@ -61,21 +61,41 @@ class CloneRepo(unittest.TestCase):
         self.git("commit", "-q", "-m", "lock", cwd=src)
         self.git("push", "-q", str(self.origin), "master", cwd=src)
 
-    def test_persistent_env_links_one_venv_per_repository(self):
+    def fake_uv(self):
+        """A `uv` on PATH that writes the pyvenv.cfg of `uv venv --relocatable <dir>`."""
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "uv").write_text('#!/bin/sh\necho "$PWD $*" >> "${0%/*}/calls"\n'
+                                    'for d; do :; done; mkdir -p "$d"\n'
+                                    'case " $* " in *" --relocatable "*) echo "relocatable = true" > "$d/pyvenv.cfg";; esac\n')
+        (bin_dir / "uv").chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
+        return bin_dir / "calls"
+
+    def test_persistent_env_links_one_relocatable_venv_per_repository(self):
+        calls = self.fake_uv()
         self.add_uv_lock()
         self.env["CODER_ENVS"] = str(self.tmp / "envs")
         self.assertEqual(self.clone().returncode, 0)
         venv = self.work / REPO / ".venv"
         self.assertEqual(os.readlink(venv), str(self.tmp / "envs" / REPO / ".venv"))
-        self.assertTrue(venv.is_dir())  # an empty target: uv refuses a dangling link
+        self.assertEqual(calls.read_text(), f"{self.work / REPO} venv -q --relocatable {self.tmp / 'envs' / REPO / '.venv'}\n")
         self.assertEqual(self.git("status", "--porcelain", cwd=self.work / REPO), "")
         # The next pass's clone reuses the same environment.
         (venv / "marker").write_text("kept")
         subprocess.run(["rm", "-rf", str(self.work / REPO)], check=True)
         self.assertEqual(self.clone().returncode, 0)
         self.assertEqual((self.work / REPO / ".venv" / "marker").read_text(), "kept")
+        self.assertEqual(len(calls.read_text().splitlines()), 1)
+        # An env without relocatable launchers (built by #52, or rebuilt by uv sync) is replaced.
+        (venv / "pyvenv.cfg").write_text("home = /usr/local/bin\n")
+        subprocess.run(["rm", "-rf", str(self.work / REPO)], check=True)
+        self.assertEqual(self.clone().returncode, 0)
+        self.assertFalse((self.work / REPO / ".venv" / "marker").exists())
+        self.assertEqual((self.work / REPO / ".venv" / "pyvenv.cfg").read_text(), "relocatable = true\n")
 
     def test_fresh_env_and_non_uv_repositories_keep_a_local_venv(self):
+        calls = self.fake_uv()
         self.env["CODER_ENVS"] = str(self.tmp / "envs")
         self.assertEqual(self.clone().returncode, 0)  # no uv.lock
         self.assertFalse((self.work / REPO / ".venv").exists())
@@ -85,6 +105,7 @@ class CloneRepo(unittest.TestCase):
         self.assertEqual(self.clone().returncode, 0)
         self.assertFalse((self.work / REPO / ".venv").exists())
         self.assertFalse((self.tmp / "envs").exists())
+        self.assertFalse(calls.exists())
 
     def test_broken_mirror_falls_back_to_github(self):
         (self.tmp / "mirrors" / f"{REPO}.git").mkdir(parents=True)

@@ -173,6 +173,14 @@ la même commande. `NOT_RUN` (délai) seulement après
 seule attente, sa porte a fini 22 s plus tard avec `gate_exit=0` ; elle dure
 environ 4 min 15 sur la devbox).
 
+Une porte qui échoue avant tout test sur un outil introuvable (`Failed to
+spawn`, `No such file or directory`, `command not found`) vient de
+l'environnement, pas du code : lance `cd <repo> && test -L .venv && rm .venv`
+(retire le lien vers l'environnement persistant, pas l'environnement), relance
+la porte une fois et continue la passe sur ce résultat ; note `ENV_CASSÉ` et
+la ligne d'erreur dans les blocages (05/12 12:34 : fastapi-sample, `Failed to
+spawn: pytest`, passe arrêtée sans commit ni correction du `TEST_ROUGE`).
+
 Avant ton premier changement, `just offline` affiche `files=0` sur
 nabla-compose : c'est `NOT_RUN`, pas `PASS`.
 
