@@ -12,6 +12,15 @@
 
 **État vérifié (11/11 au soir) :** [PR #17](https://github.com/AlbanAndrieu/nabla-openclaw/pull/17) fusionnée et **appliquée sur TrueNAS** ; aucun relevé CPU réel validé, car le plan Hobby n'expose pas le CPU actif à la CLI. Reste : **relevé (export manuel) → activation quotidienne si un relevé automatique devient possible**.
 
+## P0 — Rétablir l'accès Google depuis la Workstation (05/12)
+
+- [ ] **GOOGLE-01 — CODED** : [lecteur Gmail/Calendar et client distant](google-workspace.md).
+  Un seul Gateway TrueNAS, compte `openclaw` en lecture seule, skill main privée,
+  sonde indépendante des deux API et profil Workstation distant séparé ;
+  aucun transfert de jeton, aucun nouveau droit pour les workers.
+  À appliquer après revue et accord, puis recette UI + sonde des deux API.
+  Cause de l'incident actuel **UNVERIFIED** ; déploiement/acceptation **NOT_RUN**.
+
 ## P0 — Audit sécurité quotidien (28/11)
 
 - [ ] Job dédié et archive ZFS privée : CODED ; tests offline ciblés PASS ; activation/recette TrueNAS NOT_RUN. [Procédure et décision Git](security-audit-daily.md).

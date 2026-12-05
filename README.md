@@ -84,6 +84,13 @@ just truenas-apply-heartbeat
 just vercel-finops-refresh
 ```
 
+## 📅 Gmail et agenda depuis la Workstation
+
+Le Gateway et le trousseau restent sur TrueNAS. Utiliser le [runbook Google
+Workspace](docs/google-workspace.md) pour le tunnel privé, le profil CLI
+distant et le contrôle indépendant Gmail/Calendar. Ne pas réactiver le
+Gateway Workstation ni transférer les jetons Google.
+
 ## TrueNAS : agent `coder` pour ses dépôts GitHub
 
 L'agent `coder` code sur `AlbanAndrieu/fastapi-sample`, `nabla-compose`,

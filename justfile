@@ -107,3 +107,15 @@ vercel-finops-refresh:
 # Publish an already-sanitized private report from the workstation.
 truenas-publish-vercel-finops file:
     bash scripts/heartbeat/publish-vercel-finops.sh "{{file}}"
+
+# Owner: private client of the active TrueNAS Gateway. No local Gateway start.
+workstation-openclaw-tunnel:
+    ssh -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -L 127.0.0.1:18789:127.0.0.1:18789 truenas
+
+# Owner/operator only: statuses, never mailbox/calendar contents. Needs existing SSH/sudo.
+workstation-google-check:
+    scripts/workstation/check-google-truenas.sh
+
+# Explicit approved deploy, merged source only: no restart, no cron edits.
+truenas-apply-google-workspace:
+    scripts/heartbeat/apply-google-truenas.sh
