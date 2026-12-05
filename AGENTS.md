@@ -1,6 +1,8 @@
 # Agent policy — nabla-openclaw
 
 Read this file once; load only the skill and nearest tests for the current task.
+Before the final report, every message calls a tool; execute, do not announce.
+Resolve tool paths explicitly from the workspace root or the named clone.
 Detailed procedures belong in [the agent PR runbook](docs/agent-pr-workflow.md).
 
 ## Ownership and safety

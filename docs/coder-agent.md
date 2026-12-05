@@ -309,7 +309,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   sur `litellm-coder/claude-sonnet-5-5` (`thinking medium`) : le quota
   NABLA_FREE était épuisé et `gpt-5.3-codex-plus` a atteint son plafond de
   20 USD/7 j à 14:49, en pleine passe nabla-yubikey. Le daily garde
-  `gpt-5.3-codex` et retombe sur Claude par la chaîne LiteLLM. Sans
+  d'abord `gpt-5.3-codex`, puis passe sur `litellm-coder/gpt-4.1` le 05/12 (décision du propriétaire) : plus de crédit Codex, et c'est aussi un contrôle volontaire de compatibilité avec un modèle moins performant que le Claude des passes. Sans
   `cache_control`, Claude refacture tout le contexte à chaque tour (passe
   yubikey : 16 appels, 1,5 M jetons, 0 en cache, 3,07 USD) : l'injection de
   points de cache se fait dans la configuration LiteLLM de nabla-compose.
@@ -332,28 +332,22 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   redémarrage). Pour repartir d'un environnement neuf sur un seul dépôt :
   `rm -rf /home/coder/envs/<repo>` dans la devbox.
 
-  Tous suivent la skill `nabla-roadmap-pass`. Depuis le 05/12, `pass-triage`
-  (`scripts/coder/devbox-pass-triage.py`, installé dans la devbox en
-  `/home/coder/bin/pass-triage` par `just truenas-apply-coder`) en fait la
-  partie déterministe : clone, branche de passe, triage des PR ouvertes et de
-  la CI de `master`, porte hors ligne (attendue en relançant la même commande
-  sur `EN_COURS`), tests rouges de `master` rejoués sur la branche, puis un seul
-  item imposé, jusqu'à l'item de roadmap (premier ouvert que le dernier
-  runbook n'a pas parqué, sinon un `TODO`) ; `pass-triage report` calcule l'icône et dit si `NO_REPLY` est
-  permis. Le modèle traite l'item et recopie les faits : la skill passe de
-  31 à 18 Ko, et la passe reste faisable par gpt-4.1, qui sautait les règles
-  écrites (05/12 : passe de 106 s sans travail réel, compte rendu faux). Ordre
-  fixé le 23/11 : corriger les PR ouvertes
-  (retard sur `master`, conflits, CI rouge) puis la CI de `master` ;
-  refactor, performance et stabilité, chacun mesuré avant et après ; puis au
-  plus 3 items de roadmap faisables hors ligne. Les trois boucles de
-  consolidation n'ont lieu qu'après un commit de code : une passe qui ne fait
-  que consolider est ratée. Une PR Draft `openclaw/roadmap-pass-*` est reprise
-  d'une passe à l'autre, questions à la fin. Message commun :
-  `policies/cron/roadmap-pass.message.md` (`<repo>` remplacé à
-  l'installation). Installation ou mise à jour d'un job :
-  `just truenas-apply-coder-cron <repo>-roadmap-pass`, ou de tous les jobs du
-  coder : `just truenas-apply-coder-cron all`.
+  Tous suivent la skill `nabla-roadmap-pass`. Un seul moteur stdlib,
+  `scripts/coder/devbox-pass-triage.py`, installé en
+  `/home/coder/bin/pass-triage` par `just truenas-apply-coder`, orchestre
+  les cinq dépôts via le registre `REPOS`. Les gates restent implémentées
+  dans les dépôts cibles. `start` impose le travail, `check` vérifie le
+  HEAD commité, `report` recalcule les faits et les droits de sortie.
+  Une Draft de passe existante est reprise seulement si elle est vérifiée
+  et à jour ; sinon la synchronisation incombe au propriétaire (ni merge
+  automatique, ni force-push). La skill n'enseigne plus les tables de gates,
+  le calcul d'icône ou les critères de silence.
+  Voir [audit et recette](agent-pass-triage-audit.md) pour l'inventaire,
+  les contradictions, les tests hermétiques et la validation trois modèles.
+  Message commun : `policies/cron/roadmap-pass.message.md` (`<repo>`
+  remplacé à l'installation). Installation après autorisation :
+  `just truenas-apply-coder-cron <repo>-roadmap-pass`, ou tous les jobs :
+  `just truenas-apply-coder-cron all`.
 - **Alertes d'échec** : chaque job annonce sur le groupe Telegram du coder, donc
   OpenClaw y envoie déjà une alerte après 2 échecs consécutifs (puis au plus
   une par heure), par exemple quand le budget de la clé est épuisé

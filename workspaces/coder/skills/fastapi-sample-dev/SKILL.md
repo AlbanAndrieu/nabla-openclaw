@@ -9,6 +9,11 @@ Commandes exactes, à lancer avec `exec` depuis la racine de l'espace de travail
 de la session. Ne pas inventer d'autres scripts ou options : en cas de doute,
 lire le `justfile` ou le `AGENTS.md` du dépôt.
 
+Pour une passe roadmap planifiée, les sections de clone, branche, porte et
+publication ci-dessous sont réservées au mode interactif. Utilise uniquement
+les commandes du moteur `pass-triage` pour ces étapes ; garde les reproductions
+ciblées et bornées pour le diagnostic.
+
 ## 1. Préparer le clone (une fois par session)
 
 ```bash

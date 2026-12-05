@@ -10,6 +10,11 @@ hors ligne. La devbox n'a **aucune** clé matérielle, ni `ykman`, ni `gpg`, ni
 accès SSH ou NFS : seuls le code, la documentation, les fixtures et les tests
 hors ligne sont dans son périmètre.
 
+Pour une passe roadmap planifiée, les sections de clone, branche, porte et
+publication ci-dessous sont réservées au mode interactif. Utilise uniquement
+les commandes du moteur `pass-triage` pour ces étapes ; garde les reproductions
+ciblées et bornées pour le diagnostic.
+
 ## 1. Préparer le clone (une fois par session)
 
 ```bash

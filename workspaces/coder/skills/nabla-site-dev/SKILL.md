@@ -10,6 +10,11 @@ Deux sites Next.js publics, déployés par Vercel. La devbox a Node 24 et npm 12
 `registry.npmjs.org`. Remplacer `<site>` par `nabla-site-alban` ou
 `nabla-site-bababou`.
 
+Pour une passe roadmap planifiée, les sections de clone, branche, porte et
+publication ci-dessous sont réservées au mode interactif. Utilise uniquement
+les commandes du moteur `pass-triage` pour ces étapes ; garde les reproductions
+ciblées et bornées pour le diagnostic.
+
 ## 1. Préparer le clone (une fois par session)
 
 ```bash

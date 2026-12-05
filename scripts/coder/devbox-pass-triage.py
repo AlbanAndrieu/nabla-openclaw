@@ -14,7 +14,10 @@ model (gpt-4.1, gpt-5.3-codex, Claude) treats the one item printed and copies th
 start and check are idempotent: called again while running, they wait up to 110 s for the result,
 so an exec that OpenClaw sent to the background resumes by running the same command again.
 """
+from collections import namedtuple
 from datetime import datetime
+import fcntl
+import shlex
 import json
 import os
 from pathlib import Path
@@ -25,27 +28,30 @@ import sys
 import time
 import urllib.request
 
-# Offline gate and roadmap sources (by priority) of each agent repository.
+# Single profile registry for every scheduled roadmap pass. Gate implementations
+# stay in the target repositories; this engine only orchestrates their commands.
+Profile = namedtuple("Profile", "gate sources skill publish_gate", defaults=[None])
 REPOS = {
-    "nabla-compose": ("export AGENT_EXECUTION_MODE=offline && uv sync --frozen && just offline",
-                      ["docs/roadmap-portfolio.md", "docs/roadmap.md"]),
-    "fastapi-sample": ("uv sync --frozen && just test-local-first",
-                       ["docs/engineering-roadmap.md", "docs/homelab-security-roadmap.md"]),
-    "nabla-site-alban": ("npm ci --no-fund && npm run lint && npm run typecheck && npm run test:unit",
-                         ["docs/quality-roadmap.md", "docs/homelab-roadmap.md", "docs/stripe-hardening-roadmap.md"]),
-    # 28/11, TS2304 PageProps: `next typegen` generates types a fresh clone lacks.
-    "nabla-site-bababou": ("npm ci --no-fund && npx next typegen && npm run lint && npm run typecheck && npm run test:unit",
-                           ["docs/roadmap.md", "docs/engineering-roadmap.md"]),
-    "nabla-yubikey": ("export AGENT_EXECUTION_MODE=offline && just test",
-                      ["docs/roadmap.md", "docs/roadmap-workstation-yubikey.md", "docs/roadmap-vault-pki.md",
-                       "docs/workstation-yubikey-gpg-vault-roadmap.md"]),
+    "nabla-compose": Profile("export AGENT_EXECUTION_MODE=offline && uv sync --frozen && just offline",
+                             ["docs/roadmap-portfolio.md", "docs/roadmap.md"], "nabla-compose-dev"),
+    "fastapi-sample": Profile("uv sync --frozen && just test-local-first",
+                              ["docs/engineering-roadmap.md", "docs/homelab-security-roadmap.md"], "fastapi-sample-dev"),
+    "nabla-site-alban": Profile("npm ci --no-fund && npm run lint && npm run typecheck && npm run test:unit",
+                                ["docs/quality-roadmap.md", "docs/homelab-roadmap.md", "docs/stripe-hardening-roadmap.md"],
+                                "nabla-site-dev", "npm run quality:agent:publish && npm run quality:agent:publish -- --status"),
+    # 28/11: PageProps is generated, not a reason to weaken the typecheck.
+    "nabla-site-bababou": Profile("npm ci --no-fund && npx next typegen && npm run lint && npm run typecheck && npm run test:unit",
+                                  ["docs/roadmap.md", "docs/engineering-roadmap.md"], "nabla-site-dev"),
+    "nabla-yubikey": Profile("export AGENT_EXECUTION_MODE=offline && just test",
+                             ["docs/roadmap.md", "docs/roadmap-workstation-yubikey.md", "docs/roadmap-vault-pki.md",
+                              "docs/workstation-yubikey-gpg-vault-roadmap.md"], "nabla-yubikey-dev"),
 }
-WAIT = float(os.environ.get("PASS_TRIAGE_WAIT", "110"))  # below exec's 120 s yieldMs
+WAIT = min(110.0, max(0.1, float(os.environ.get("PASS_TRIAGE_WAIT", "110"))))
 GATE_TIMEOUT = 900
 TEST_TIMEOUT = 110
 CLONE_REPO = os.environ.get("CLONE_REPO", "/home/coder/bin/clone-repo")
 PROMETHEUS = os.environ.get("PASS_TRIAGE_PROMETHEUS", "http://172.17.0.24:9090")
-RED_CI = {"failure", "startup_failure", "timed_out"}
+RED_CI = {"failure", "startup_failure", "timed_out", "action_required", "cancelled", "stale"}
 RED_CHECK = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
 TO_FIX = ("CONFLIT", "CHECK_ROUGE", "BEHIND")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -74,11 +80,11 @@ def run(args, cwd, timeout=120, log=None):
 
 
 def git(clone, *args):
-    return run(["git", *args], clone)
+    return run(["git", *args], clone, 20)
 
 
 def gh_json(clone, *args):
-    code, out = run(["gh", *args], clone, 90)
+    code, out = run(["gh", *args], clone, 20)
     try:
         return json.loads(out) if code == 0 else None
     except ValueError:
@@ -98,47 +104,50 @@ def save(path, data):
     tmp.replace(path)
 
 
-def alive(pid):
-    try:
-        return b"pass-triage" in Path(f"/proc/{pid}/cmdline").read_bytes()
-    except (OSError, TypeError):
+def busy(path):
+    """The lock, not a PID or counter, is the source of truth."""
+    with path.with_suffix(".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
         return False
 
 
-def job(path, work):
-    """Runs work once per job file; a caller arriving while it runs waits up to WAIT seconds."""
-    st = load(path) or {}
-    if "result" in st:
-        return st["result"]
-    if alive(st.get("pid")):
-        end = time.time() + WAIT
-        while alive(st.get("pid")) and time.time() < end:
-            time.sleep(min(5, WAIT))
-            st = load(path) or {}
-            if "result" in st:
-                return st["result"]
-        if alive(st.get("pid")):
-            waits = path.with_name(path.name + ".waits")
-            with waits.open("a") as f:
-                f.write("x")
-            return {"text": f"EN_COURS : {st.get('phase', '?')} tourne encore (attente {waits.stat().st_size}). "
-                            "Relance exactement la même commande, avec exec et yieldMs: 120000 : "
-                            "ce n'est ni un échec ni un résultat."}
+def job(path, work, fresh=False):
+    """One writer per result, atomic cache, bounded wait for identical invocation."""
+    deadline = time.monotonic() + WAIT
+    waited = False
+    with path.with_suffix(".lock").open("a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                waited = True
+                if time.monotonic() >= deadline:
+                    return {"status": "EN_COURS", "text": "EN_COURS : relance exactement la même commande"}
+                time.sleep(min(0.2, max(0, deadline - time.monotonic())))
+        st = load(path) or {}
+        if "result" in st and (not fresh or waited):
+            return st["result"]
 
-    def phase(name):
-        save(path, {"pid": os.getpid(), "phase": name})
+        def phase(name):
+            save(path, {"phase": name})
 
-    phase("début")
-    result = work(phase)
-    save(path, {"pid": os.getpid(), "result": result})
-    return result
+        phase("début")
+        result = work(phase)
+        save(path, {"result": result})
+        return result
 
 
 def where(repo):
-    cwd = Path.cwd()
+    cwd = Path.cwd().resolve()
     root = cwd.parent if cwd.name == repo and (cwd / ".git").exists() else cwd
-    (root / "triage").mkdir(exist_ok=True)
-    return root, root / repo, root / "triage"
+    # A scheduler invocation owns its workspace. Keep per-repository state separate.
+    tdir = root / "triage" / repo
+    tdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return root, root / repo, tdir
 
 
 def parse_failed_log(log):
@@ -152,6 +161,15 @@ def parse_failed_log(log):
             item = {"line": msg[:220], "node": node[1] if node else None}
             if item not in tests:
                 tests.append(item)
+        elif tests and tests[-1]["node"] is None:
+            location = re.search(r"(?:^|/)(unit-tests/[A-Za-z0-9_./-]+\.test\.(?:mjs|ts))(?::[0-9]+|[\s'\"]|$)", msg)
+            if location:
+                name = re.match(r"not ok \d+ - (.+)", tests[-1]["line"])
+                tests[-1]["node"] = location[1] + "::" + name[1] if name else None
+                continue
+            if re.search(r"##\[error\]|[Ee]rror:|command not found|not accessible|SC\d{4}", msg) and 'echo "' not in msg:
+                if msg[:220] not in errors:
+                    errors.append(msg[:220])
         elif re.search(r"##\[error\]|[Ee]rror:|command not found|not accessible|SC\d{4}", msg) and 'echo "' not in msg:
             if msg[:220] not in errors:
                 errors.append(msg[:220])
@@ -200,48 +218,92 @@ def classify_prs(prs, branch):
 
 
 def prepare_branch(clone, today):
-    """Step 0: resume the open roadmap-pass PR branch with master merged, or start a new one."""
-    prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "50", "--json", "number,headRefName,url") or []
-    own = [p for p in prs if p["headRefName"].startswith("openclaw/roadmap-pass")]
-    git(clone, "fetch", "-q", "origin", "master")
+    """Choose an existing compatible Draft before creating a branch. Fail closed."""
+    if not clean(clone):
+        return {"error": "ARBRE_NON_COMMITÉ ou état Git inaccessible"}
+    prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
+                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup")
+    if not isinstance(prs, list) or len(prs) >= 100:
+        return {"error": "PR_GUARD_GITHUB_UNAVAILABLE ou inventaire tronqué"}
+    if git(clone, "fetch", "-q", "origin", "master")[0]:
+        return {"error": "PR_GUARD_BASE_STALE : git fetch origin master"}
+    base = ref(clone, "origin/master")
+    if not base:
+        return {"error": "PR_GUARD_BASE_MISSING"}
+    own = [p for p in prs if not p.get("isCrossRepository") and p.get("isDraft") is True
+           and p.get("baseRefName") == "master" and p.get("headRefName", "").startswith("openclaw/roadmap-pass-")]
+    if len(own) > 1 or (prs and not own):
+        # Do not silently drop another writer's work or open a nested PR.
+        rows = classify_prs(prs, "")
+        priority = {state: n for n, state in enumerate(TO_FIX)}
+        ordered = sorted(rows, key=lambda p: (priority.get(p["state"], len(priority)), p["number"]))
+        cmd = f"gh pr view {int(ordered[0]['number'])} --json headRefOid,baseRefOid,mergeable,isDraft,files" if ordered else "gh pr list --state open"
+        return {"error": f"PR_SELECTION : cd {clone.name} && {cmd} ; identifier la Draft compatible avec le propriétaire, ne pas créer de doublon"}
     if not own:
         branch = f"openclaw/roadmap-pass-{today}"
-        # A merged pass PR leaves its branch behind: never stack on it (05/12 15:19: #494 squash-merged
-        # mid-pass, the pass reopened its commits as duplicate PR #497).
-        if git(clone, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}")[0] == 0:
-            branch += time.strftime("-%H%M")
+        code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        if code:
+            return {"error": "PR_GUARD_GITHUB_UNAVAILABLE : ls-remote"}
+        if remote.strip() or ref(clone, branch):
+            # Do not reuse a branch that belonged to a closed/merged PR.
+            branch += f"-{time.strftime('%H%M%S')}"
+            code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+            if code or remote.strip() or ref(clone, branch):
+                return {"error": "BRANCHE_INDISPONIBLE : ne pas écraser une branche"}
         if git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
-            return {"error": f"impossible de créer {branch}"}
-        return {"branch": branch, "pr": None, "merge": "nouvelle branche depuis master"}
-    branch = own[0]["headRefName"]
-    git(clone, "fetch", "-q", "origin", branch)
-    if git(clone, "switch", "-q", branch)[0]:
-        return {"error": f"impossible de reprendre {branch}"}
-    before = git(clone, "rev-parse", "HEAD")[1]
-    if git(clone, "merge", "-q", "--no-edit", "origin/master")[0]:
-        git(clone, "merge", "--abort")
-        merge = "CONFLIT"
-    else:
-        merge = "déjà à jour" if git(clone, "rev-parse", "HEAD")[1] == before else "master fusionné (à pousser)"
-    return {"branch": branch, "pr": own[0]["url"], "merge": merge}
+            return {"error": "BRANCHE_INDISPONIBLE"}
+        return {"branch": branch, "pr": None, "pr_number": None, "start_head": base,
+                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": prs}
+    pr = own[0]
+    branch = pr["headRefName"]
+    if not safe_branch(branch) or not valid_sha(pr.get("headRefOid")):
+        return {"error": "PR_GUARD_HEAD_NOT_PINNED"}
+    if git(clone, "fetch", "-q", "origin", branch)[0] or ref(clone, f"origin/{branch}") != pr["headRefOid"]:
+        return {"error": "PR_GUARD_HEAD_CHANGED"}
+    local = ref(clone, branch)
+    if local and local != pr["headRefOid"]:
+        return {"error": "PR_GUARD_HEAD_CHANGED : branche locale divergente, ne rien réinitialiser"}
+    switch = ["switch", "-q", branch] if local else ["switch", "-q", "-c", branch, "--track", f"origin/{branch}"]
+    if git(clone, *switch)[0] or ref(clone, "HEAD") != pr["headRefOid"]:
+        return {"error": "PR_GUARD_HEAD_CHANGED : checkout"}
+    before = ref(clone, "HEAD")
+    if git(clone, "merge-base", "--is-ancestor", base, before)[0]:
+        return {"error": f"PR_GUARD_BASE_STALE : cd {clone.name} && gh pr view {int(pr['number'])} --json headRefOid,baseRefOid,mergeable ; synchronisation par le propriétaire, aucun merge ou force-push"}
+    return {"branch": branch, "pr": pr["url"], "pr_number": pr["number"], "start_head": before,
+            "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": prs}
 
 
 def master_ci(clone):
-    runs = gh_json(clone, "run", "list", "--branch", "master", "--limit", "30",
-                   "--json", "workflowName,conclusion,databaseId,headSha")
-    if runs is None:
+    base = ref(clone, "origin/master")
+    if not base:
+        return None
+    runs = gh_json(clone, "run", "list", "--branch", "master", "--commit", base, "--limit", "100",
+                   "--json", "workflowName,conclusion,databaseId,headSha,status")
+    if not isinstance(runs, list) or not runs or len(runs) >= 100:
         return None
     latest = {}
     for r in runs:
-        latest.setdefault(r["workflowName"], r)
-    red = []
+        if r.get("headSha") == base:
+            latest.setdefault(r["workflowName"], r)
+    if not latest:
+        return None
+    issues = []
     for r in latest.values():
-        if r.get("conclusion") in RED_CI:
-            log = run(["gh", "run", "view", str(r["databaseId"]), "--log-failed"], clone, 90)[1]
-            tests, errors = parse_failed_log(log)
-            red.append({"workflow": r["workflowName"], "run": r["databaseId"], "sha": r["headSha"][:7],
-                        "cause": ci_cause(r["workflowName"], errors, tests), "tests": tests, "errors": errors})
-    return red
+        conclusion = r.get("conclusion")
+        if conclusion == "success" and r.get("status") == "completed":
+            continue
+        tests, errors = [], []
+        cause = "NON_VÉRIFIÉ"
+        if conclusion in RED_CI:
+            code, log = run(["gh", "run", "view", str(r["databaseId"]), "--log-failed"], clone, 45)
+            if code == 0:
+                tests, errors = parse_failed_log(log)
+                cause = ci_cause(r["workflowName"], errors, tests)
+            else:
+                cause = "CODE"  # red is known even if its log is inaccessible
+        issues.append({"workflow": r["workflowName"], "run": r["databaseId"], "sha": base,
+                       "cause": cause, "tests": tests, "errors": errors})
+    return issues
 
 
 def reconciliation(clone, sources, now=None):
@@ -255,7 +317,8 @@ def reconciliation(clone, sources, now=None):
     today = {time.strftime("%Y-%m-%d", t), time.strftime("%d/%m/%Y", t),
              f"{t.tm_mday} {month} {t.tm_year}", f"{t.tm_mday:02d} {month} {t.tm_year}"}
     done = any(d in line for line in lines for d in today)
-    return {"status": "déjà du jour" if done else "à faire", "sources": present,
+    accepted = len(present) == len(sources) and bool(present) and all(roadmap_closed(clone / p) for p in present)
+    return {"status": "déjà du jour" if done else "à faire", "sources": present, "accepted": accepted,
             "line": lines[0][:160] if lines else "aucun en-tête de réconciliation"}
 
 
@@ -316,15 +379,35 @@ def services(root):
 
 
 def test_status(clone, node):
-    if not node or not (clone / "uv.lock").exists() or not (clone / node.split("::")[0]).exists():
+    if not node:
         return "NON_VÉRIFIÉ"
-    code, _ = run(["uv", "run", "--frozen", "pytest", "-q", node], clone, TEST_TIMEOUT)
-    return "VERT" if code == 0 else "NOT_RUN (délai)" if code == 124 else "ROUGE"
+    rel = node.split("::", 1)[0]
+    path = Path(rel)
+    if path.is_absolute() or ".." in path.parts or not (clone / path).is_file() or rel.startswith("-"):
+        return "NON_VÉRIFIÉ"
+    if rel.startswith("unit-tests/") and rel.endswith((".test.mjs", ".test.ts")):
+        args = ["node", "--import", "tsx", "--test", "--test-reporter=tap", rel] if rel.endswith(".ts") else ["node", "--test", "--test-reporter=tap", rel]
+    elif (clone / "uv.lock").is_file() and rel.endswith(".py"):
+        args = ["uv", "run", "--frozen", "pytest", "-q", node]
+    else:
+        return "NON_VÉRIFIÉ"
+    code, out = run(args, clone, TEST_TIMEOUT)
+    if code in (124, 127):
+        return "NOT_RUN (délai/outil)"
+    if code:
+        return "ROUGE"
+    if rel.startswith("unit-tests/"):
+        name = node.partition("::")[2]
+        if not name or not any(re.fullmatch(r"\s*ok \d+ - " + re.escape(name) + r"\s*", line) for line in out.splitlines()):
+            return "NON_VÉRIFIÉ"
+    elif not re.search(r"\b[1-9]\d* passed\b", out):
+        return "NON_VÉRIFIÉ"
+    return "VERT"
 
 
 def gate(repo, root, clone, tdir, sha, phase):
-    cmd = REPOS[repo][0]
-    log = root / "gate.log"
+    cmd = REPOS[repo].gate
+    log = tdir / f"check-{sha}.log"
 
     def once():
         log.write_text(f"gate_start={time.strftime('%T')} head={sha[:7]}\n", encoding="utf-8")
@@ -345,107 +428,116 @@ def gate(repo, root, clone, tdir, sha, phase):
         notes.append(f"délai de {GATE_TIMEOUT} s dépassé")
     out = log.read_text(encoding="utf-8", errors="replace")
     lines = [line for line in out.splitlines() if line.strip() and not line.startswith(("gate_start=", "gate_exit="))]
-    status = "PASS" if code == 0 else "FAIL"
+    status = "PASS" if code == 0 else "NOT_RUN" if code in (124, 127) else "FAIL"
     if code == 0 and re.search(r"\bfiles=0\b", out):
         status = "NOT_RUN"  # nabla-compose `just offline` before any change: nothing checked
-    result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}}
+    result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}, "sha": sha, "base": ref(clone, "origin/master")}
     text = [f"Porte : {status} (`{cmd}`, HEAD {sha[:7]}) : {result['line']}", *notes]
     if status == "FAIL":
         first = next((line for line in lines if re.search(r"(?i)\berror\b|\bfailed\b|not ok|✖", line)), "")
-        text.append(f"ERREUR : {first[:220] or 'voir gate.log'} (journal complet : gate.log)")
+        text.append(f"ERREUR : {first[:220] or 'voir le journal'} (journal : {log.relative_to(root)})")
     st = load(tdir / "state.json") or {}
     if git(clone, "branch", "--show-current")[1].strip() == st.get("branch"):
-        for t in [t for c in st.get("ci") or [] for t in c["tests"]][:3]:
+        for t in [t for c in st.get("ci") or [] for t in c["tests"]]:
             phase(f"test rouge de master {t['node'] or t['line']}")
             key = t["node"] or t["line"]
             result["tests"][key] = test_status(clone, t["node"])
             text.append(f"TEST_ROUGE `{key}` : {result['tests'][key]} sur la branche")
+    result["publication"] = "NOT_RUN"
+    changed = sha != st.get("start_head")
+    if REPOS[repo].publish_gate and changed and status == "PASS" and all(v == "VERT" for v in result["tests"].values()):
+        if clean(clone) and ref(clone, "HEAD") == sha:
+            phase("publication L3")
+            with log.open("a", encoding="utf-8") as f:
+                pcode, _ = run(["sh", "-c", REPOS[repo].publish_gate], clone, GATE_TIMEOUT, log=f)
+            result["publication"] = "PASS" if pcode == 0 else "NOT_RUN" if pcode in (124, 127) else "FAIL"
+    if not clean(clone) or ref(clone, "HEAD") != sha or ref(clone, "origin/master") != result["base"]:
+        result.update(status="NOT_RUN", publication="NOT_RUN")
+        text = ["ARBRE_NON_COMMITÉ ou SHA/base modifié pendant la gate : preuve invalidée"]
+    text += [f"gate_exit={code}", f"Publication L3 : {result['publication']}", f"Journal : {log.relative_to(root)}"]
     result["text"] = "\n".join(text)
     return result
 
 
 def check_head(repo, root, clone, tdir):
-    dirty = git(clone, "status", "--porcelain", "--untracked-files=no")[1].strip()
-    if dirty:
-        return {"status": "NOT_RUN", "text": "ARBRE_NON_COMMITÉ : commit d'abord tes changements, puis relance "
-                                             f"`/home/coder/bin/pass-triage check {repo}`.\n{dirty}"}
-    sha = git(clone, "rev-parse", "HEAD")[1].strip()
-    return job(tdir / f"check-{sha}.json", lambda phase: gate(repo, root, clone, tdir, sha, phase))
+    st = load(tdir / "state.json") or {}
+    sha = ref(clone, "HEAD")
+    base = ref(clone, "origin/master")
+    branch = git(clone, "branch", "--show-current")[1].strip()
+    if sha and busy(tdir / f"check-{sha}.json"):
+        return job(tdir / f"check-{sha}.json", lambda phase: gate(repo, root, clone, tdir, sha, phase))
+    if not clean(clone):
+        return {"status": "NOT_RUN", "text": "ARBRE_NON_COMMITÉ : commit d'abord les changements intentionnels"}
+    if not sha or not base or st.get("repo") != repo or branch != st.get("branch") or not safe_branch(branch):
+        return {"status": "NOT_RUN", "text": "BRANCHE/HEAD NON VÉRIFIÉ : reprendre start dans l'espace de travail"}
+    if base != st.get("base"):
+        return {"status": "NOT_RUN", "text": "PR_GUARD_BASE_STALE : nouvelle passe requise"}
+    cache = tdir / f"check-{sha}.json"
+    return job(cache, lambda phase: gate(repo, root, clone, tdir, sha, phase))
 
 
 def pr_fix(repo, p, today, branch):
-    """Commands that move to the branch fixing PR p and publish the fix, never on p's own branch."""
-    if p["head"].startswith("openclaw/"):
-        switch = f"git fetch origin {p['head']} {p['base']} && git switch {p['head']}"
-        publish = "git push origin HEAD"
-    else:
-        switch = (f"git fetch origin {p['head']} {p['base']} && "
-                  f"git switch -c openclaw/fix-pr-{p['number']}-{today} origin/{p['head']}")
-        publish = (f"git push -u origin HEAD && gh pr create --draft --base {p['head']} "
-                   f"--title \"fix(pr-{p['number']}): <correction>\" --body \"<cause et correctif>\"")
-    after = (f"commit, `/home/coder/bin/pass-triage check {repo}` jusqu'à PASS, `cd {repo} && {publish}`, "
-             f"puis reviens sur ta branche : `cd {repo} && git switch {branch}`.")
-    return switch, after
+    """Inspect an unrelated PR without taking another writer's branch."""
+    number = int(p["number"])
+    return (f"cd {shlex.quote(repo)} && gh pr view {number} --json headRefOid,baseRefOid,mergeable,isDraft,files",
+            "Réconcilier le propriétaire de la PR ; aucune nouvelle PR ni écriture concurrente.")
 
 
 def choose_item(repo, st, chk):
-    """The one item the pass treats first, in the owner's order: gate, red master test, PRs, CI, roadmap."""
-    check_cmd = f"`/home/coder/bin/pass-triage check {repo}`"
+    """Exactly one action, in owner order; unknown evidence is not success."""
+    check_cmd = f"/home/coder/bin/pass-triage check {repo}"
     if st["merge"] == "CONFLIT":
-        return (f"CONFLIT_BRANCHE : `cd {repo} && git merge origin/master`, résous chaque conflit, "
-                f"`git add <fichiers>` et `git commit --no-edit`, puis {check_cmd}.")
-    if chk.get("status") == "FAIL":
-        return ("PORTE : la porte hors ligne est rouge. Lis la ligne ERREUR (sinon `gate.log`), fais le plus petit "
-                f"changement qui la corrige, commit, puis {check_cmd} jusqu'à PASS.")
+        return f"CONFLIT_BRANCHE : cd {repo} && git status --short ; réconcilier avec le propriétaire, aucun merge automatique"
+    if chk.get("status") != "PASS":
+        return f"PORTE : {chk.get('status', 'NOT_RUN')} ; lire le journal, corriger la cause, commit, puis {check_cmd}"
     red = [k for k, v in chk.get("tests", {}).items() if v != "VERT"]
     if red:
-        repro = (f"`cd {repo} && timeout 110 uv run --frozen pytest -q {red[0]}`" if "::" in red[0]
-                 else "le journal du job CI rouge")
-        return (f"TEST_ROUGE : `{red[0]}` échoue sur master. Reproduis-le avec {repro}, corrige-le (jamais de "
-                f"skip ni de test retiré), commit, puis {check_cmd} jusqu'à VERT. Il va dans Commits, "
-                "jamais dans Propositions.")
-    prs = st.get("prs") or []
-    for state in ("CONFLIT", "CHECK_ROUGE", "BEHIND"):
-        for p in prs:
+        # The key comes from CI logs: quote before emitting a command.
+        key = red[0]
+        if key.startswith("unit-tests/") and key.split("::", 1)[0].endswith((".test.mjs", ".test.ts")):
+            rel = key.split("::", 1)[0]
+            runner = "node --import tsx --test --test-reporter=tap" if rel.endswith(".ts") else "node --test --test-reporter=tap"
+            repro = f"cd {repo} && {runner} {shlex.quote(rel)}"
+        elif re.fullmatch(r"[A-Za-z0-9_./-]+\.py::[^\r\n]+", key):
+            repro = f"cd {repo} && uv run --frozen pytest -q {shlex.quote(key)}"
+        else:
+            repro = f"cd {repo} && npm run test:unit" if repo.startswith("nabla-site-") else check_cmd
+        return f"TEST_ROUGE : {key} ; {repro} ; corriger et commit, puis {check_cmd} ; jamais dans Propositions"
+    if st.get("prs") is None:
+        return f"PR_NON_VÉRIFIÉES : cd {repo} && gh pr list --state open"
+    for state in TO_FIX:
+        for p in st["prs"]:
             if p["state"] != state:
                 continue
-            if p["head"] == st["branch"]:
-                return (f"PR_CHECK_ROUGE #{p['number']} (ta PR de passe) : `cd {repo} && gh run view {p['run']} "
-                        f"--log-failed | tail -n 60`, corrige sur ta branche, commit, puis {check_cmd}.")
-            switch, after = pr_fix(repo, p, st["today"], st["branch"])
-            if state == "CONFLIT":
-                return (f"PR_CONFLIT #{p['number']} ({p['title']}) : `cd {repo} && {switch} && git merge "
-                        f"origin/{p['base']}`, résous chaque conflit, {after}")
-            if state == "CHECK_ROUGE":
-                return (f"PR_CHECK_ROUGE #{p['number']} ({p['title']}, check {p['check']}) : `cd {repo} && "
-                        f"{switch}`, lis `gh run view {p['run']} --log-failed | tail -n 60`, corrige, {after}")
-            return (f"PR_BEHIND #{p['number']} ({p['title']}) : `cd {repo} && {switch} && git merge --no-edit "
-                    f"origin/{p['base']}`, {after}")
+            if p["head"] != st["branch"]:
+                cmd, after = pr_fix(repo, p, st["today"], st["branch"])
+                return f"PR_{state} #{p['number']} : {cmd} ; {after}"
+            cmd = f"gh run view {int(p['run'])} --log-failed" if p["run"].isdigit() else f"gh pr checks {int(p['number'])}"
+            return f"PR_{state} #{p['number']} : cd {repo} && {cmd} ; corriger, commit, puis {check_cmd}"
     for c in st.get("ci") or []:
         if c["cause"] == "CODE":
-            return (f"CI_ROUGE : `{c['workflow']}` est rouge sur master (run {c['run']}) : "
-                    f"{(c['errors'] or ['voir gh run view --log-failed'])[0]}. Corrige la cause sur ta branche, avec "
-                    f"un test qui l'empêche de revenir, commit, puis {check_cmd}.")
+            return f"CI_ROUGE : cd {repo} && gh run view {int(c['run'])} --log-failed ; corriger, commit, puis {check_cmd}"
+    if st.get("ci") is None or any(c["cause"] == "NON_VÉRIFIÉ" for c in st.get("ci") or []):
+        return f"CI_NON_VÉRIFIÉE : cd {repo} && gh run list --branch master --commit {st['base']} ; ne pas conclure verte"
     rec = st["reconciliation"]
     if rec["status"] == "FAIL":
-        return "ROADMAP : aucune source de roadmap dans le clone : étape 4 en FAIL, note-le au compte rendu."
-    first = f"réconcilie d'abord `{rec['sources'][0]}` avec master (étape 4), puis " if rec["status"] == "à faire" else ""
+        return f"ROADMAP_MANQUANTE : cd {repo} && git ls-files docs"
     rm = st.get("roadmap") or {}
-    if rm.get("next"):
-        target = f"traite l'item `{rm['next']['id']}` ({rm['next']['title']}, `{rm['next']['source']}`)"
+    if rec.get("accepted") and not rm.get("open") and not rm.get("todo") and not st["prs"] and not st["ci"]:
+        return "NONE : aucune action ouverte dans les sources vérifiées"
+    target = rm.get("next") or next(iter(rm.get("open", [])), None)
+    if target:
+        focus = f"traite l'item `{target['id']}` ({target['title']}, `{target['source']}`) ; lire {repo}/{target['source']}"
     elif rm.get("todo"):
-        target = f"traite le `TODO` `{rm['todo'][0]}`"
+        focus = f"TODO : {rm['todo'][0]}"
     else:
-        target = f"implémente le premier item CODE de {', '.join(rec['sources'])}"
-    # 05/12 14:47: gpt-4.1 picked H05 itself, "verified" it and committed nothing.
-    return (f"ROADMAP : {first}{target}. Classe-le (étape 4) : `CODE`, implémente-le ; `RUNTIME` ou `DÉCISION`, "
-            "implémente sa part code (test de contrat, script de réception, validation hors ligne) et parque le "
-            f"reste. Le but est un commit de code (script, test, correctif) : une doc seule ne compte pas. Commit, puis {check_cmd}.")
+        focus = f"code des sources {', '.join(rec['sources'])} (aucun item CODE identifié automatiquement)"
+    return f"ROADMAP : {focus} ; cd {repo} && git status --short ; implémenter ou prouver la part code (une doc seule ne compte pas), puis {check_cmd}"
 
 
 def ci_line(ci, tests=None):
     if ci is None:
-        return "UNVERIFIED (gh run list a échoué)"
+        return "UNVERIFIED (aucune preuve CI exacte)"
     if not ci:
         return "verte"
     parts = []
@@ -453,7 +545,7 @@ def ci_line(ci, tests=None):
         state = ", ".join(f"{t['node'] or 'test'} {tests.get(t['node'] or t['line'], '?')} sur la branche"
                           for t in c["tests"]) if tests else ""
         parts.append(f"{c['workflow']} ({c['cause']}{', ' + state if state else ''}, run {c['run']})")
-    return "rouge : " + " ; ".join(parts)
+    return "non verte : " + " ; ".join(parts)
 
 
 def triage(repo, root, clone, tdir, phase):
@@ -461,31 +553,32 @@ def triage(repo, root, clone, tdir, phase):
     if not (clone / ".git").exists():
         code, out = run([CLONE_REPO, repo], root, 600)
         if code or not (clone / ".git").exists():
-            return {"text": f"AUTOMATION_FAILED : clone-repo {repo} a échoué (code {code}) : {out.strip()[-300:]}"}
+            return {"text": f"ITEM : BLOQUÉ : clone-repo {repo} a échoué (code {code})"}
     st = {"repo": repo, "started": int(time.time()), "today": time.strftime("%Y%m%d")}
     phase("branche de passe")
     st.update(prepare_branch(clone, st["today"]))
     if "error" in st:
-        return {"text": f"AUTOMATION_FAILED : {st['error']}"}
+        return {"text": f"ITEM : BLOQUÉ : {st['error']}"}
     phase("PR ouvertes et CI de master")
-    prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "30", "--json",
-                  "number,title,headRefName,baseRefName,isCrossRepository,mergeable,mergeStateStatus,statusCheckRollup")
-    st["prs"] = None if prs is None else classify_prs(prs, st["branch"])
+    st["prs"] = classify_prs(st.pop("inventory"), st["branch"])
     st["ci"] = master_ci(clone)
-    st["reconciliation"] = reconciliation(clone, REPOS[repo][1])
-    st["roadmap"] = roadmap(clone, REPOS[repo][1])
+    st["reconciliation"] = reconciliation(clone, REPOS[repo].sources)
+    st["roadmap"] = roadmap(clone, REPOS[repo].sources)
     st["services"] = services(root)
     save(tdir / "state.json", st)
-    phase("porte hors ligne (gate.log)")
+    phase("porte hors ligne")
     chk = check_head(repo, root, clone, tdir)
     svc = st["services"]
     alerts = "UNVERIFIED" if svc["alerts"] is None else ", ".join(svc["alerts"]) or "aucune"
     prs_line = ("UNVERIFIED" if st["prs"] is None else
                 " ; ".join(f"#{p['number']} {p['state']}" for p in st["prs"]) or "aucune")
     rec = st["reconciliation"]
+    st["item"] = choose_item(repo, st, chk)
+    save(tdir / "state.json", st)
     return {"text": "\n".join([
         f"TRIAGE {repo} {time.strftime('%F %R')}",
         f"Branche : {st['branch']} ({st['pr'] or 'pas encore de PR'}) ; {st['merge']}",
+        f"Skill : skills/{REPOS[repo].skill}/SKILL.md ; politique : {repo}/AGENTS.md",
         f"Services : {svc['health']} ; alertes firing : {alerts} ; budget : {svc['budget']}",
         chk["text"],
         f"CI master : {ci_line(st['ci'], chk.get('tests'))}",
@@ -495,84 +588,187 @@ def triage(repo, root, clone, tdir, phase):
             len(st["roadmap"]["open"]), " ; ".join(f"{i['id']} ({i['title'][:40]})" for i in st["roadmap"]["open"][:5]) or "aucun",
             f" ; parqués dans {st['roadmap']['runbook']} : {', '.join(st['roadmap']['parked'])}" if st["roadmap"]["parked"] else ""),
         "Cibles code (TODO/FIXME) : " + (" ; ".join(st["roadmap"]["todo"]) or "aucune"),
-        f"ITEM : {choose_item(repo, st, chk)}",
+        f"ITEM : {st['item']}",
         f"Ensuite : étapes 3 et 4 de la skill si le temps le permet, puis `/home/coder/bin/pass-triage report {repo}`.",
     ])}
 
 
 def report(repo):
     root, clone, tdir = where(repo)
-    st = load(tdir / "state.json")
-    if not st:
-        return f"AUTOMATION_FAILED : aucun triage, lance d'abord `/home/coder/bin/pass-triage start {repo}`."
-    branch, start_cmd = st["branch"], f"/home/coder/bin/pass-triage check {repo}"
-    since = time.strftime("%Y-%m-%d %H:%M:%S %z", time.localtime(st["started"]))
-    log = git(clone, "log", "--no-merges", f"--since={since}", "--format=%h %s", "--branches=openclaw/*")[1]
-    commits = [line for line in log.splitlines() if line]
-    code_commits = [c for c in commits if not c.partition(" ")[2].startswith("docs(roadmap)")]
-    reconciled = any(c.partition(" ")[2].startswith("docs(roadmap)") and "reconcil" in c for c in commits)
-    local = git(clone, "for-each-ref", "--format=%(refname:short)", "refs/heads/openclaw/")[1].split()
-    touched = [b for b in local if git(clone, "log", "-1", "--no-merges", f"--since={since}", "--format=%h", b)[1].strip()]
-    gates, unpushed = {}, []
-    for b in dict.fromkeys([branch, *touched]):
-        sha = git(clone, "rev-parse", b)[1].strip()
-        gates[b] = (load(tdir / f"check-{sha}.json") or {}).get("result") or {}
-        upstream = f"origin/{b}" if git(clone, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{b}")[0] == 0 else "origin/master"
-        ahead = git(clone, "rev-list", "--count", f"{upstream}..{b}")[1].strip()
-        if ahead.isdigit() and int(ahead):
-            unpushed.append(b)
-    main = gates[branch]
-    tests = main.get("tests", {})
-    icon_why = [] if code_commits else ["aucun commit de code dans cette passe"]
-    for b in touched:
-        if gates[b].get("status") != "PASS":
-            icon_why.append(f"porte {gates[b].get('status') or 'non relancée après le dernier commit'} sur {b} "
-                            f"(lance `{start_cmd}` sur cette branche)")
-    icon_why += [f"test rouge de master non corrigé sur la branche : {k}" for k, v in tests.items() if v != "VERT"]
-    if st["merge"] == "CONFLIT" and git(clone, "merge-base", "--is-ancestor", "origin/master", branch)[0]:
-        icon_why.append("conflit avec master non résolu")
-    reply_why = [f"{len(commits)} commit(s) dans cette passe"] if commits else []
-    reply_why += [f"commits non poussés sur {b}" for b in unpushed]
-    if main.get("status") == "FAIL":
-        reply_why.append("porte rouge")
-    if st["ci"] is None or st["ci"]:
-        reply_why.append("CI de master rouge ou non vérifiée")
-    if st["prs"] is None:
-        reply_why.append("PR ouvertes non vérifiées")
-    reply_why += [f"PR #{p['number']} {p['state']}" for p in st["prs"] or [] if p["state"] in TO_FIX]
-    if st["reconciliation"]["status"] == "à faire" and not reconciled:
-        reply_why.append("réconciliation du jour non faite")
-    if st["reconciliation"]["status"] == "FAIL":
-        reply_why.append("aucune source de roadmap")
-    icon = "⚠️" if icon_why else "✅"
-    pr = gh_json(clone, "pr", "list", "--head", branch, "--state", "open", "--json", "url") or []
-    pr_line = (pr[0]["url"] if pr else "aucun commit, aucune PR" if not unpushed and branch not in touched
-               else f"à créer : `cd {repo} && gh pr create --draft --base master --title \"<type>(<portée>): "
-                    "<changement principal>\" --body-file ../pr-body.md`")
-    blockers = [f"{c['cause']} : {c['workflow']} : " + (c["errors"][0] if c["errors"] else f"run {c['run']}")
-                for c in st["ci"] or [] if c["cause"] in ("RUNTIME", "DÉCISION_PERMISSION", "DÉCISION_WORKFLOW")]
-    out = [f"Icône : {icon}" + (f" ({' ; '.join(icon_why)})" if icon_why else ""),
-           "NO_REPLY : " + (f"interdit ({' ; '.join(reply_why)})" if reply_why
-                            else "permis : ta réponse finale est exactement NO_REPLY, sans autre texte")]
-    if not commits and not unpushed:
-        out.append("PUBLICATION : aucune, ni push, ni `gh pr create`, ni `gh pr edit` (aucun commit dans cette passe).")
-    if unpushed:
-        out.append("AVANT LE COMPTE RENDU : pousse " + " et ".join(f"`cd {repo} && git push -u origin {b}`" for b in unpushed)
-                   + ", crée ou mets à jour la PR (`--body-file ../pr-body.md`), puis relance cette commande.")
-    out += ["--- compte rendu : recopie ces lignes, remplace les <…>, retire les lignes sans objet ---",
-            f"{icon} {repo} : <ce que la passe a livré, en une phrase>",
-            f"PR : {pr_line}",
-            f"Porte : {main.get('status') or 'NOT_RUN'} (`{REPOS[repo][0]}`) : {main.get('line', '')}",
-            f"CI master : {ci_line(st['ci'], tests)}",
-            "Commits : " + (" ; ".join(commits) or "aucun"),
-            "PR ouvertes : " + (" ; ".join(f"#{p['number']} {p['state']} → <action>" for p in st["prs"] or []
-                                           if p["state"] != "OK") or "<sans objet : retire la ligne>"),
-            f"Roadmap : {len((st.get('roadmap') or {}).get('open', []))} items ouverts ; traités : <identifiants> ; réconciliation "
-            + ("faite" if reconciled else "déjà du jour" if st["reconciliation"]["status"] == "déjà du jour" else "NOT_RUN"),
-            "Propositions :", "1. <fichier:ligne> : <amélioration> (<preuve de cette passe>, <effort>)", "2. …", "3. …",
-            "Blocages : " + (" ; ".join(blockers + main.get("notes", [])) or "<n> RUNTIME, <n> DÉCISION ; principal : <…>"),
-            "Questions :", "1. <arbitrage d'un item DÉCISION>"]
+    start_path = tdir / "start.json"
+    if busy(start_path):
+        return "EN_COURS : relance exactement la même commande"
+    st = load(tdir / "state.json") or {}
+    started = (load(start_path) or {}).get("result", {}).get("text", "")
+    if st.get("repo") != repo or not st.get("item") or "ITEM :" not in started:
+        return "AUTOMATION_FAILED : triage incomplet ; NOT_RUN ; NO_REPLY : interdit"
+    branch, sha = st["branch"], ref(clone, "HEAD")
+    base = ref(clone, "origin/master")
+    cache = tdir / f"check-{sha}.json"
+    if busy(cache):
+        return "EN_COURS : relance exactement la même commande"
+    proof = (load(cache) or {}).get("result") or {}
+    reasons = []
+    current_branch = git(clone, "branch", "--show-current")[1].strip()
+    if not clean(clone) or current_branch != branch or not safe_branch(branch):
+        reasons.append("arbre non propre ou branche non autorisée")
+    if not sha or proof.get("sha") != sha or proof.get("base") != base or base != st.get("base"):
+        reasons.append("preuve HEAD/base absente ou obsolète")
+    if proof.get("status") != "PASS":
+        reasons.append(f"porte {proof.get('status', 'NOT_RUN')}")
+    if any(v != "VERT" for v in proof.get("tests", {}).values()):
+        reasons.append("TEST_ROUGE non corrigé ou non vérifié")
+    if git(clone, "merge-base", "--is-ancestor", st["base"], "HEAD")[0]:
+        reasons.append("base non intégrée")
+    diff_code, paths = git(clone, "diff", "--name-only", "-z", st["start_head"], "HEAD")
+    changed = [p for p in paths.split("\0") if p] if diff_code == 0 else []
+    if diff_code == 0 and forbidden_paths(clone, st["start_head"]):
+        reasons.append("GARDE_FOU : fichiers protégés ou historique non vérifié")
+    if diff_code:
+        reasons.append("diff non vérifié")
+    code = any(not path.startswith("docs/") and not path.endswith((".md", ".rst")) for path in changed)
+    if changed and REPOS[repo].publish_gate and proof.get("publication") != "PASS":
+        reasons.append("publication L3 non vérifiée")
+    # Compare against live origin, not a possibly stale remote-tracking ref.
+    rc, refs = run(["git", "ls-remote", "--heads", "origin", "refs/heads/master", f"refs/heads/{branch}"], clone, 15)
+    remote = dict((line.split()[1], line.split()[0]) for line in refs.splitlines() if len(line.split()) == 2) if rc == 0 else {}
+    remote_head = remote.get(f"refs/heads/{branch}")
+    if rc or remote.get("refs/heads/master") != base:
+        reasons.append("origin/master non vérifié ou modifié")
+    if remote_head not in (st.get("remote_head"), sha):
+        reasons.append("PR_GUARD_HEAD_CHANGED")
+    prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
+                  "number,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,statusCheckRollup,mergeable,mergeStateStatus")
+    if not isinstance(prs, list) or len(prs) >= 100:
+        reasons.append("PR ouvertes non vérifiées")
+        prs = []
+    current = [p for p in prs if p.get("headRefName") == branch and not p.get("isCrossRepository")]
+    if st.get("pr_number") is not None and (len(current) != 1 or current[0].get("number") != st["pr_number"]):
+        reasons.append("PR d'origine fermée ou remplacée")
+    if current and (len(current) != 1 or not current[0].get("isDraft") or current[0].get("headRefOid") != remote_head
+                    or current[0].get("baseRefName") != "master"):
+        reasons.append("PR HEAD/base/Draft non vérifié")
+    if not current and prs:
+        reasons.append("PR concurrente : ne pas ouvrir de doublon")
+    local_ahead = sha is not None and remote_head != sha and sha != st["start_head"]
+    if local_ahead and remote_head and git(clone, "merge-base", "--is-ancestor", remote_head, sha)[0]:
+        reasons.append("push non fast-forward")
+    if local_ahead and repo == "nabla-site-alban" and not reasons:
+        args = ["node", "scripts/agent-pr-guard.mjs"]
+        if current:
+            args += ["--pr", str(current[0]["number"]), "--expected-head", remote_head]
+        if changed:
+            args += ["--paths", *changed]
+        if run(args, clone, 35)[0]:
+            reasons.append("PR_GUARD : publication refusée")
+    # A red master is not a reason to block a locally proven repair in a Draft.
+    # It remains a reason to block the green icon and silence.
+    publish_ok = bool(local_ahead and not reasons)
+    master = st.get("ci")
+    live_green = current_ci_green(clone, base)
+    if master is None or master or not live_green:
+        reasons.append("CI master rouge ou non vérifiée")
+    if current:
+        checks = current[0].get("statusCheckRollup") or []
+        if not checks or any((c.get("conclusion") or c.get("state") or "").upper() != "SUCCESS" for c in checks):
+            reasons.append("CI PR rouge, en cours, ignorée ou non vérifiée")
+    if any(p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "BEHIND" for p in prs):
+        reasons.append("PR en conflit ou en retard")
+    if local_ahead:
+        reasons.append("commits non poussés")
+    if changed and not current:
+        reasons.append("PR Draft non vérifiée")
+    if st["reconciliation"]["status"] != "déjà du jour":
+        reasons.append("réconciliation à vérifier")
+    if proof.get("notes"):
+        reasons.append("nouveau fait de gate à rapporter")
+    if st["services"]["alerts"] is None or st["services"]["alerts"] or "STALE" in st["services"]["health"]:
+        reasons.append("services non vérifiés ou alertes actives")
+    silence = not reasons and not changed and not prs and st["item"].startswith("NONE :")
+    icon = "✅" if code and not reasons else "⚠️"
+    log_code, commits = git(clone, "log", "--no-merges", "--format=%h %s", f"{st['start_head']}..HEAD")
+    if log_code:
+        commits = "NOT_RUN"
+        icon, silence = "⚠️", False
+    tested = (proof.get("status") == "PASS" and proof.get("sha") == sha and proof.get("base") == base
+              and clean(clone) and current_branch == branch and safe_branch(branch) and base == st.get("base")
+              and all(v == "VERT" for v in proof.get("tests", {}).values()))
+    out = [f"Icône : {icon}", f"NO_REPLY : {'permis' if silence else 'interdit'}",
+           f"HEAD : {sha or 'NOT_RUN'} | base : {base or 'NOT_RUN'}",
+           f"ITEM : {st['item']}", f"État code : {'CODED' if code else 'NOT_RUN'}",
+           f"État tests : {'TESTED' if tested else 'NOT_RUN'}",
+           f"Porte : {proof.get('status', 'NOT_RUN')} | Publication L3 : {proof.get('publication', 'NOT_RUN')}",
+           f"CI master : {ci_line(master, proof.get('tests')) if master or live_green else 'UNVERIFIED (lecture finale non verte)'}",
+           "PR : " + (current[0].get("url", "NOT_RUN") if current else "NOT_RUN (aucune Draft confirmée)"),
+           "Commits : " + (" ; ".join(commits.splitlines()) or "aucun"),
+           "DEPLOYED : NOT_RUN | ACCEPTED : NOT_RUN", "Blocages : " + (" ; ".join(reasons) or "aucun")]
+    if publish_ok:
+        out.append(f"PUBLICATION_AUTORISÉE : cd {repo} && git push -u origin {shlex.quote(branch)} ; "
+                   "réutiliser la PR Draft existante ou créer une seule Draft si aucune ; relancer report")
+    elif local_ahead:
+        out.append("PUBLICATION_BLOQUÉE : conserver les commits locaux et corriger les preuves")
+    if silence:
+        out.append("FINAL : NO_REPLY")
     return "\n".join(out)
+
+
+def forbidden_paths(clone, start):
+    """Check all commits of the pass, even a forbidden change later reverted."""
+    code, paths = git(clone, "log", "--format=", "--name-only", "-z", f"{start}..HEAD")
+    if code:
+        return True
+    for path in paths.split("\0"):
+        p = path.strip()
+        if p.startswith(".github/workflows/") or any(
+            part == ".env" or part.startswith(".env.") and part not in (".env.example", ".env.sample")
+            or part.endswith((".pem", ".key", ".p12", ".pfx"))
+            for part in Path(p).parts
+        ):
+            return True
+    return False
+
+
+def current_ci_green(clone, base):
+    if not base:
+        return False
+    code, out = run(["gh", "run", "list", "--branch", "master", "--commit", base, "--limit", "100",
+                     "--json", "workflowName,conclusion,headSha,status"], clone, 20)
+    try:
+        rows = json.loads(out) if code == 0 else []
+    except ValueError:
+        return False
+    if not isinstance(rows, list) or not rows or len(rows) >= 100:
+        return False
+    latest = {}
+    for row in rows:
+        if row.get("headSha") == base:
+            latest.setdefault(row["workflowName"], row)
+    return bool(latest) and all(r.get("status") == "completed" and r.get("conclusion") == "success" for r in latest.values())
+
+
+def valid_sha(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) is not None
+
+
+def ref(clone, name):
+    code, out = git(clone, "rev-parse", "--verify", name + "^{commit}")
+    return out.strip() if code == 0 and valid_sha(out.strip()) else None
+
+
+def clean(clone):
+    code, out = git(clone, "status", "--porcelain=v1", "--untracked-files=all")
+    return code == 0 and not out.strip()
+
+
+def safe_branch(branch):
+    return re.fullmatch(r"openclaw/(?:roadmap-pass|fix-pr)-[A-Za-z0-9._-]+", branch or "") is not None
+
+
+def roadmap_closed(path):
+    # Only explicit machine-readable closure of all recognizable rows; no guess on free prose.
+    text = path.read_text(encoding="utf-8", errors="replace")
+    rows = [line for line in text.splitlines() if re.match(r"^\|\s*\*{0,2}(?:A|S|SEC-)[0-9]+\b", line)]
+    return bool(rows) and all(re.search(r"\bACCEPTED\b", row) for row in rows) and not re.search(r"^\s*- \[ \]", text, re.M)
 
 
 def main(argv):
@@ -584,12 +780,28 @@ def main(argv):
         print(f"pass-triage: {repo} is not an agent repository", file=sys.stderr)
         return 2
     root, clone, tdir = where(repo)
+    start_path = tdir / "start.json"
     if argv[1] == "start":
-        print(job(tdir / "start.json", lambda phase: triage(repo, root, clone, tdir, phase))["text"])
+        if (load(start_path) or {}).get("result") and not busy(start_path):
+            st = load(tdir / "state.json") or {}
+            if not clean(clone):
+                print("ITEM : BLOQUÉ : ARBRE_NON_COMMITÉ")
+                return 0
+            if st.get("start_head") and (ref(clone, "HEAD") != st["start_head"]
+                    or git(clone, "branch", "--show-current")[1].strip() != st["branch"]
+                    or ref(clone, "origin/master") != st["base"]):
+                print(f"ITEM : BLOCAGE_CACHE : HEAD/branche/base changé ; /home/coder/bin/pass-triage check {repo}")
+                return 0
+        print(job(start_path, lambda phase: triage(repo, root, clone, tdir, phase))["text"])
+    elif busy(start_path):
+        print("EN_COURS : relance exactement la même commande")
     elif argv[1] == "check":
         print(check_head(repo, root, clone, tdir)["text"])
     else:
-        print(report(repo))
+        # A fresh report after publication observes the new remote state.
+        result = job(tdir / "report.json", lambda phase: {"text": report(repo)}, fresh=True)
+        print(result["text"])
+
     return 0
 
 

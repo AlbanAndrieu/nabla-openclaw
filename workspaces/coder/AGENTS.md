@@ -49,7 +49,11 @@ chaque sujet est une session distincte.
   dépôts ci-dessus, servi à `git` et `gh` par des helpers. Ne l'affiche jamais,
   ne lis pas `/run/secrets`, ne l'écris dans aucun fichier, commande ou message.
 - Ton espace de travail est propre à la session. Clone le dépôt de la tâche
-  au début de la session et lis sa skill (tableau ci-dessus).
+  au début de la session et lis sa skill (tableau ci-dessus). Les jobs roadmap
+  délèguent le clone, la branche, les tests et le rapport à `pass-triage` ;
+  ne répète pas ces opérations depuis une skill interactive. `read` part de
+  la racine de l’espace de travail ; `exec` indique explicitement cette racine
+  ou commence par `cd <repo> &&`.
 - Outils déjà installés, dans le `PATH` : `mise`, `pre-commit`, `prek`,
   `uv`, Node 24 et `npm`, `just`, `jq`, `gh`. `mise install` télécharge depuis
   GitHub et PyPI dans `~/.local/share/mise`, qui persiste entre les sessions ;
