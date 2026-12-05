@@ -128,6 +128,9 @@ class RoadmapPassCron(unittest.TestCase):
                        "gh pr edit <numéro> --body-file ../pr-body.md", "git grep -n 'alert: <Nom>'",
                        # 29/11: master CI red on three repos for a day, no pass read why; alerts left unanalysed.
                        '"CI_ROUGE",k,v["databaseId"]', "gh run view <databaseId> --log-failed",
+                       # 05/12 11:53: master red on a roadmap-size test, gate green (subset), pass said NO_REPLY.
+                       "grep -m3 -E '^.{29}(FAILED |not ok )'", 'sed "s/^/TEST_ROUGE $id /"',
+                       "`CI_ROUGE` ou `TEST_ROUGE` interdit `NO_REPLY`", "**même si ta\nporte hors ligne est verte**",
                        "| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
                        "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
                        "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
