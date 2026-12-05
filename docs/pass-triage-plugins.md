@@ -70,14 +70,34 @@ sans extension artificielle. Les hooks/quality gates restent propriété du dép
 
 ## Pilotage FastAPI H05/H17
 
-Le pilote extrait seulement la priorité métier à partir des deux lignes
-primaires P0 de la roadmap. H05 précède H17 tant que la cellule de statut
+Le pilote extrait seulement la priorité locale à partir des deux lignes
+primaires P0 de la roadmap, selon AGENTS.md FastAPI. Le portefeuille
+inter-dépôts place H17 devant H05 : arbitrer le reçu exact du préflight H05
+avant de changer l'ordre local. H05 précède H17 tant que la cellule de statut
 de H05 n'est pas exactement ACCEPTED ; une référence historique, une
-mention négative ou un résultat absent ne suffit pas. Le code historique
-FastAPI, notamment son exigence des workflows CI Python package et
-Production Smoke, reste autoritaire : la parité de ces règles, des
-gates L1/L2/L3 et des reçus n'est **pas** acquise. Le pilote n'est pas un
-remplacement des critères runtime Cloud/TrueNAS.
+mention négative ou un résultat absent ne suffit pas. Le CLI historique
+réutilise le même parseur H05/H17. Le moteur commun exige désormais les
+deux workflows exacts `Python package` et `Production Smoke` au SHA de
+master, à start et report. Il conserve les autres contrôles CI connus :
+un workflow manquant, ignoré ou en échec ne prouve pas une CI verte.
+Pour une Draft existante ou un HEAD modifié, il route L1 selon les
+chemins (documentation seule, UI ou gate générale), puis lance L2 natif
+et L3 natif dans cet ordre. Après une réécriture L2, tout reçu est invalidé
+jusqu'au prochain commit propre ; aucune publication automatique.
+Une Draft vérifiée reste prioritaire sur H05/H17. Les tests hermétiques
+couvrent ces contrats ; le CLI historique reste actif jusqu'à comparaison
+complète des reçus, CI et exécution réelle L1/L2/L3 (NOT_RUN). Les critères
+runtime Cloud/TrueNAS ne sont pas remplacés. Rejouer les sept scénarios
+comparatifs avec les octets Git des deux clones explicitement approuvés :
+
+```bash
+# Depuis la racine du clone OpenClaw, vers un clone FastAPI propre.
+FASTAPI_PARITY_ROOT=/chemin/absolu/fastapi-sample \
+  python3 -m unittest discover -s tests -p test_pass_triage_fastapi_parity.py -v
+```
+
+Le test utilise un origin Git local, faux gh/just, stubs L2/L3 ; il compare
+les décisions et reçus simulés, pas les vraies portes ni le runtime.
 
 ## Point d'entrée commun
 

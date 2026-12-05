@@ -135,8 +135,11 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   du triage, du cache et du rapport. [Contrat d'extensions](pass-triage-plugins.md) :
   protocole 3, registre explicite, empreinte SHA-256, JSON strict, hooks bornés
   et pilote H05/H17 FastAPI **CODED** ; tests hermétiques et recette au SHA de
-  la PR. Parité complète FastAPI (CI/gates), Compose/Bababou, autres profils,
-  installation Workstation et comparaison trois modèles : **NOT_RUN**.
+  la PR. FastAPI : CI obligatoire, routage L1, L2/L3, Draft prioritaire et
+  invalidation du reçu si arbre modifié **CODED** ; contrôles hermétiques à
+  vérifier au SHA de la PR. Parité exhaustive des reçus et recette réelle
+  L1/L2/L3, Compose/Bababou, autres profils, installation Workstation et
+  comparaison trois modèles : **NOT_RUN**.
   Garder tous les contrôles historiques jusqu'à parité. Aucune activation,
   priorité métier modifiée ou extension des permissions Devbox.
 

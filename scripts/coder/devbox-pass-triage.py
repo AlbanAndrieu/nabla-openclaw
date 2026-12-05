@@ -100,6 +100,12 @@ PLUGINS = {
         ("docs/engineering-roadmap.md",), ("H05", "H17"),
         {"validate": ("priority-order",), "evidence": ("roadmap-source",)}),
 }
+# Native FastAPI parity policy belongs to the engine, not the facts-only plugin.
+FASTAPI_PILOT = "fastapi-roadmap-v1"
+FASTAPI_REQUIRED_MASTER = frozenset(("Python package", "Production Smoke"))
+FASTAPI_L1_DOCS = "just docs-links"
+FASTAPI_L1_UI = "just ui-quick"
+FASTAPI_L2 = "bash scripts/agent-quality-gate.sh --fix"
 PLUGIN_PHASES = ("collect", "validate", "evidence")
 PLUGIN_TIMEOUT = 10
 PLUGIN_OUTPUT_LIMIT = 8192
@@ -560,7 +566,7 @@ def prepare_branch(clone, today):
             "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": prs}
 
 
-def master_ci(clone, base_branch="master"):
+def master_ci(clone, base_branch="master", required=()):
     base = ref(clone, f"origin/{base_branch}")
     if not base:
         return None
@@ -570,11 +576,17 @@ def master_ci(clone, base_branch="master"):
         return None
     latest = {}
     for r in runs:
+        if not isinstance(r, dict):
+            return None
         if r.get("headSha") == base:
+            if not isinstance(r.get("workflowName"), str) or not isinstance(r.get("databaseId"), int):
+                return None
             latest.setdefault(r["workflowName"], r)
     if not latest:
         return None
-    issues = []
+    issues = [{"workflow": name, "run": "NOT_RUN", "sha": base,
+               "cause": "NON_VÉRIFIÉ", "tests": [], "errors": []}
+              for name in sorted(set(required) - latest.keys())]
     for r in latest.values():
         conclusion = r.get("conclusion")
         if conclusion == "success" and r.get("status") == "completed":
@@ -692,10 +704,39 @@ def test_status(clone, node, local=False):
     return "VERT"
 
 
+def fastapi_pilot(st):
+    return (st.get("plugin") or {}).get("id") == FASTAPI_PILOT
+
+
+def fastapi_l1(clone, base):
+    """Match the native changed-path routing; never guess after a Git error."""
+    rc, out = git(clone, "diff", "--name-only", "-z", f"{base}...HEAD")
+    if rc:
+        return None
+    paths = [p for p in out.split("\0") if p]
+    if forbidden_paths(clone, base) or any(
+        p == ".env" or p.startswith(".env.") or p.endswith((".pem", ".key"))
+        or p.startswith(".github/workflows/") for p in paths
+    ):
+        return None
+    if paths and all(p.startswith("docs/") and p.endswith(".md") for p in paths):
+        return FASTAPI_L1_DOCS
+    if any(p.startswith(("nabla/api/assets/", "tests/js/")) for p in paths):
+        return FASTAPI_L1_UI
+    return LOCAL_REPOS["fastapi-sample"].gate
+
+
 def gate(repo, root, clone, tdir, sha, phase, local=False):
     profile = (LOCAL_REPOS if local else REPOS)[repo]
     base_branch = LOCAL_BASE.get(repo, "master") if local else "master"
-    cmd = profile.gate
+    st = load(tdir / "state.json") or {}
+    pilot = local and fastapi_pilot(st)
+    base = ref(clone, f"origin/{base_branch}")
+    cmd = fastapi_l1(clone, base) if pilot else profile.gate
+    if not cmd:
+        return {"status": "NOT_RUN", "publication": "NOT_RUN", "l2": "NOT_RUN",
+                "sha": sha, "base": base, "tests": {}, "notes": [],
+                "text": "GARDE_FOU : diff non vérifié ou chemins protégés ; portes non exécutées"}
     log = tdir / f"check-{sha}.log"
 
     def once():
@@ -723,7 +764,7 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
         notes.append("BetterLeaks absent : test de sécurité non exécuté")
     if code == 0 and re.search(r"\bfiles=0\b", out):
         status = "NOT_RUN"  # nabla-compose `just offline` before any change: nothing checked
-    result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}, "sha": sha, "base": ref(clone, f"origin/{base_branch}")}
+    result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}, "sha": sha, "base": base, "command": cmd}
     text = [f"Porte : {status} (`{cmd}`, HEAD {sha[:7]})" + ('' if local else f": {result['line']}") , *notes]
     if status == "FAIL":
         first = next((line for line in lines if re.search(r"(?i)\berror\b|\bfailed\b|not ok|✖", line)), "")
@@ -740,18 +781,36 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
         text.append(plugin_line(result))
     result["publication"] = "NOT_RUN"
     changed = sha != st.get("start_head")
-    if (profile.publish_gate and changed and status == "PASS"
+    # The native FastAPI pass requires L2 and L3 on an existing PR, even
+    # without a new commit this pass. A fresh base-only roadmap pass has L1.
+    needs_full = pilot and (bool(st.get("pr_number")) or sha != base)
+    if pilot:
+        result["l2"] = "NOT_RUN"
+        if (needs_full and status == "PASS" and
+                all(v == "VERT" for v in result["tests"].values()) and
+                plugin_valid(st, result, sha, base) and clean(clone) and
+                ref(clone, "HEAD") == sha and ref(clone, f"origin/{base_branch}") == base):
+            phase("qualité L2 FastAPI")
+            with log.open("a", encoding="utf-8") as f:
+                l2code, _ = run(["sh", "-c", FASTAPI_L2], clone, GATE_TIMEOUT, log=f)
+            result["l2"] = "PASS" if l2code == 0 else "NOT_RUN" if l2code in (124, 127) else "FAIL"
+    if (profile.publish_gate and (needs_full if pilot else changed) and status == "PASS"
+            and (not pilot or result.get("l2") == "PASS")
             and all(v == "VERT" for v in result["tests"].values())
             and plugin_valid(st, result, sha, result["base"])):
-        if clean(clone) and ref(clone, "HEAD") == sha:
+        if clean(clone) and ref(clone, "HEAD") == sha and ref(clone, f"origin/{base_branch}") == base:
             phase("publication L3")
             with log.open("a", encoding="utf-8") as f:
-                pcode, _ = run(["sh", "-c", profile.publish_gate], clone, GATE_TIMEOUT, log=f)
+                pcode, _ = run(["sh", "-c", profile.publish_gate], clone, 2500 if pilot else GATE_TIMEOUT, log=f)
             result["publication"] = "PASS" if pcode == 0 else "NOT_RUN" if pcode in (124, 127) else "FAIL"
     if not clean(clone) or ref(clone, "HEAD") != sha or ref(clone, f"origin/{base_branch}") != result["base"]:
         result.update(status="NOT_RUN", publication="NOT_RUN")
+        if pilot:
+            result["l2"] = "NOT_RUN"
         result.pop("plugin", None)
         text = ["ARBRE_NON_COMMITÉ ou SHA/base modifié pendant la gate : preuve invalidée"]
+    if pilot:
+        text.append(f"Qualité L2 : {result['l2']} (`{FASTAPI_L2}`)")
     text += [f"gate_exit={code}", f"Publication L3 : {result['publication']}", f"Journal : {log if local else log.relative_to(root)}"]
     result["text"] = "\n".join(text)
     return result
@@ -812,9 +871,23 @@ def choose_item(repo, st, chk):
                 return f"PR_{state} #{p['number']} : {cmd} ; {after}"
             cmd = f"gh run view {int(p['run'])} --log-failed" if p["run"].isdigit() else f"gh pr checks {int(p['number'])}"
             return f"PR_{state} #{p['number']} : cd {repo} && {cmd} ; corriger, commit, puis {check_cmd}"
+    # Existing verified FastAPI Draft first, before any new roadmap item.
+    # A failed L2/L3 remains an imposed fix, not a proposal.
+    if fastapi_pilot(st) and (st.get("pr_number") or chk.get("sha") != chk.get("base")):
+        if not plugin_valid(st, chk, st["start_head"], st["base"]):
+            return "PLUGIN_BLOQUÉ : preuve d'extension absente ou invalide ; corriger la provenance ou la source dans une nouvelle passe"
+        for label, key in (("L2", "l2"), ("L3", "publication")):
+            if chk.get(key) != "PASS":
+                return f"PORTE_{label} : {chk.get(key, 'NOT_RUN')} ; lire le journal, corriger la cause, commit, puis {check_cmd}"
+        if st.get("pr_number"):
+            return f"PR_GATE #{st['pr_number']} : cd {repo} && gh pr checks {int(st['pr_number'])} ; vérifier la Draft et corriger ses contrôles, puis {check_cmd}"
     for c in st.get("ci") or []:
         if c["cause"] == "CODE":
             return f"CI_ROUGE : cd {repo} && gh run view {int(c['run'])} --log-failed ; corriger, commit, puis {check_cmd}"
+    if fastapi_pilot(st):
+        red = next((c for c in st.get("ci") or [] if c["cause"] != "NON_VÉRIFIÉ"), None)
+        if red:
+            return f"CI_ROUGE : cd {repo} && gh run view {int(red['run'])} --log-failed ; analyser la cause ; aucune action runtime automatique"
     if st.get("ci") is None or any(c["cause"] == "NON_VÉRIFIÉ" for c in st.get("ci") or []):
         return f"CI_NON_VÉRIFIÉE : cd {repo} && gh run list --branch master --commit {st['base']} ; ne pas conclure verte"
     rec = st["reconciliation"]
@@ -1009,7 +1082,10 @@ def report(repo, context=None):
     if (not local and code and st["item"].startswith("ROADMAP")
             and target and target["source"] not in changed):
         reasons.append("CONSOLIDATION_REQUISE : actualiser la preuve du lot dans " + target["source"])
-    if changed and profile.publish_gate and proof.get("publication") != "PASS":
+    full = local and fastapi_pilot(st) and (bool(st.get("pr_number")) or sha != base)
+    if full and proof.get("l2") != "PASS":
+        reasons.append("qualité L2 non vérifiée")
+    if (changed or full) and profile.publish_gate and proof.get("publication") != "PASS":
         reasons.append("publication L3 non vérifiée")
     # Compare against live origin, not a possibly stale remote-tracking ref.
     rc, refs = run(["git", "ls-remote", "--heads", "origin", f"refs/heads/{base_branch}", f"refs/heads/{branch}"], clone, 15)
@@ -1048,7 +1124,8 @@ def report(repo, context=None):
     publication_reasons = list(reasons)
     publish_ok = bool(local_ahead and not reasons and not local)
     master = st.get("ci")
-    live_green = current_ci_green(clone, base, base_branch)
+    live_green = current_ci_green(clone, base, base_branch,
+                                  FASTAPI_REQUIRED_MASTER if fastapi_pilot(st) else ())
     if master is None or master or not live_green:
         reasons.append("CI master rouge ou non vérifiée")
     if current:
@@ -1078,7 +1155,8 @@ def report(repo, context=None):
     tested = (proof.get("status") == "PASS" and proof.get("sha") == sha and proof.get("base") == base
               and clean(clone) and current_branch == branch and branch_allowed(branch, local) and base == st.get("base")
               and all(v == "VERT" for v in proof.get("tests", {}).values())
-              and plugin_valid(st, proof, sha, base))
+              and plugin_valid(st, proof, sha, base)
+              and (not full or (proof.get("l2") == "PASS" and proof.get("publication") == "PASS")))
     roadmap_paths = [path for path in changed if path in profile.sources]
     consolidation = ("sources modifiées : " + ", ".join(roadmap_paths)
                      if roadmap_paths else "NOT_RUN : aucune source de roadmap modifiée dans cette passe")
@@ -1087,7 +1165,7 @@ def report(repo, context=None):
            f"ITEM : {st['item']}", "Pourquoi ce choix : " + selection_reason(st["item"], st), f"État code : {'CODED' if code else 'NOT_RUN'}",
            f"État tests : {'TESTED' if tested else 'NOT_RUN'}",
            f"Porte : {proof.get('status', 'NOT_RUN')} | Publication L3 : {proof.get('publication', 'NOT_RUN')}",
-           f"Vérification du code (hors ligne = sans recette matérielle ni déploiement) : `{profile.gate}` ; code de sortie {proof.get('exit', 'NOT_RUN')}",
+           f"Vérification du code (hors ligne = sans recette matérielle ni déploiement) : `{proof.get('command', profile.gate)}` ; code de sortie {proof.get('exit', 'NOT_RUN')}",
            "Consolidation : " + consolidation + " (cohérence métier à relire)",
            f"CI {base_branch} : {ci_line(master, proof.get('tests')) if master or live_green else 'UNVERIFIED (lecture finale non verte)'}",
            "PR : " + (current[0].get("url", "NOT_RUN") if current else "NOT_RUN (aucune Draft confirmée)"),
@@ -1095,6 +1173,8 @@ def report(repo, context=None):
            "DEPLOYED : NOT_RUN | ACCEPTED : NOT_RUN",
            "Empêchements de publication vérifiés : " + (" ; ".join(publication_reasons) or "aucun"),
            "Réserves de validation (pas nécessairement des échecs) : " + (" ; ".join(reasons) or "aucune")]
+    if fastapi_pilot(st):
+        out.append(f"Qualité L2 : {proof.get('l2', 'NOT_RUN')}")
     if st.get("plugin"):
         out.append(plugin_line(proof) if plugin_valid(st, proof, sha, base) or
                    (plugin_bound(st, proof, sha, base) and (proof.get("plugin") or {}).get("status") in ("FAIL", "BLOCKED", "NOT_RUN"))
@@ -1127,7 +1207,7 @@ def forbidden_paths(clone, start):
     return False
 
 
-def current_ci_green(clone, base, base_branch="master"):
+def current_ci_green(clone, base, base_branch="master", required=()):
     if not base:
         return False
     code, out = run(["gh", "run", "list", "--branch", base_branch, "--commit", base, "--limit", "100",
@@ -1140,9 +1220,14 @@ def current_ci_green(clone, base, base_branch="master"):
         return False
     latest = {}
     for row in rows:
+        if not isinstance(row, dict):
+            return False
         if row.get("headSha") == base:
+            if not isinstance(row.get("workflowName"), str):
+                return False
             latest.setdefault(row["workflowName"], row)
-    return bool(latest) and all(r.get("status") == "completed" and r.get("conclusion") == "success" for r in latest.values())
+    return bool(latest) and set(required).issubset(latest) and all(
+        r.get("status") == "completed" and r.get("conclusion") == "success" for r in latest.values())
 
 
 def valid_sha(value):
@@ -1256,7 +1341,8 @@ def local_start(repo, context, phase, identity=None):
         return {"text": "ITEM : BLOQUÉ : " + st["error"]}
     phase("PR et CI")
     st["prs"] = classify_prs(st.pop("inventory"), st["branch"])
-    st["ci"] = master_ci(clone, LOCAL_BASE.get(repo, "master"))
+    st["ci"] = master_ci(clone, LOCAL_BASE.get(repo, "master"),
+                         FASTAPI_REQUIRED_MASTER if identity and identity["id"] == FASTAPI_PILOT else ())
     st["reconciliation"] = reconciliation(clone, profile.sources)
     st["roadmap"] = roadmap(clone, profile.sources)
     st["services"] = {"health": "NOT_RUN", "budget": None, "alerts": None}
