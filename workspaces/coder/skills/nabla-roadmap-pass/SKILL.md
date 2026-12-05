@@ -132,6 +132,7 @@ la passe s'en tient à sa roadmap.
 
 ```bash
 cd <repo> && gh run list --branch master --limit 30 --json workflowName,conclusion,databaseId,headSha | python3 -c 'import json,sys;r={};[r.setdefault(x["workflowName"],x) for x in json.load(sys.stdin)];[print("CI_ROUGE",k,v["databaseId"],v["headSha"][:7]) for k,v in r.items() if v["conclusion"] in ("failure","startup_failure","timed_out")]'
+cd <repo> && for id in $(gh run list --branch master --limit 30 --json workflowName,conclusion,databaseId --jq 'group_by(.workflowName)[] | max_by(.databaseId) | select(.conclusion=="failure" or .conclusion=="timed_out" or .conclusion=="startup_failure") | .databaseId'); do gh run view "$id" --log-failed | cut -f3 | grep -m3 -E '^.{29}(FAILED |not ok )' | cut -c30-220 | sed "s/^/TEST_ROUGE $id /"; done
 cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=$(date +%T)" > ../gate.log && (<porte hors ligne du tableau>) >> ../gate.log 2>&1; echo "gate_exit=$?" >> ../gate.log; tail -n 3 ../gate.log
 ```
 
@@ -144,6 +145,16 @@ depuis la racine de l'espace de travail comme depuis le clone : `../gate.log`
 reste le même fichier (29/11 17:25 : nabla-site-alban, `can't cd` sans
 `workdir`, passe abandonnée).
 
+Une ligne `TEST_ROUGE` est un test du dépôt en échec sur `master` (première
+ligne du tableau de l'étape 2) : c'est l'item de la passe, **même si ta
+porte hors ligne est verte**, car elle ne lance qu'une partie des tests
+(05/12 11:53 : fastapi-sample, `master` rouge sur
+`test_active_roadmap_is_short_acceptance_backlog_not_legacy_history`,
+`docs/engineering-roadmap.md` à 17 569 octets pour 16 000 permis ; porte
+verte, passe conclue `NO_REPLY`). Reproduis-le avec
+`timeout 110 uv run pytest -q <fichier>::<test>` (ou son équivalent `node
+--test`), corrige-le par un commit sur ta branche de passe, puis la porte.
+
 Chaque porte hors ligne de cette skill se lance ainsi, avec `exec` et
 `yieldMs: 120000`, son maximum. Elle dure souvent plus (`uv sync`, `npm ci`) :
 si `exec` rend un identifiant de session, elle continue en arrière-plan.
@@ -152,11 +163,15 @@ que `gate_exit=` n'apparaît pas, 6 fois au plus (27/11 : fastapi-sample
 rendait la main sur « je poursuivrai » pendant `uv sync`) :
 
 ```bash
-cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110 sh -c 'until grep -q "^gate_exit=" ../gate.log; do sleep 5; done'; tail -n 3 ../gate.log
+cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110 sh -c 'until grep -q "^gate_exit=" ../gate.log; do sleep 5; done'; if grep -q "^gate_exit=" ../gate.log; then tail -n 3 ../gate.log; else echo gate_wait >> ../gate.log; echo "GATE_EN_COURS attente $(grep -c "^gate_wait$" ../gate.log)/6 : la porte tourne encore, relance cette même commande"; fi
 ```
 
 `gate_exit=0` vaut `PASS` ; un autre code vaut `FAIL`, avec la ligne d'erreur
-de `../gate.log` ; toujours rien après 6 attentes : `NOT_RUN` (délai).
+de `../gate.log`. `GATE_EN_COURS` n'est ni un échec ni un résultat : relance
+la même commande. `NOT_RUN` (délai) seulement après
+`attente 6/6` (05/12 11:17 : fastapi-sample a conclu `NOT_RUN` après une
+seule attente, sa porte a fini 22 s plus tard avec `gate_exit=0` ; elle dure
+environ 4 min 15 sur la devbox).
 
 Avant ton premier changement, `just offline` affiche `files=0` sur
 nabla-compose : c'est `NOT_RUN`, pas `PASS`.
@@ -484,7 +499,9 @@ Questions :
 - Lignes `PR ouvertes`, `Blocages` et `Questions` sans objet : omises.
 - Rien de nouveau (aucun commit, aucune PR ouverte ni poussée, aucun nouveau
   blocage, aucun échec) : la réponse est exactement `NO_REPLY`, sans gabarit.
-  Une porte rouge n'est jamais silencieuse, même déjà signalée.
+  Une porte rouge n'est jamais silencieuse, même déjà signalée, et une ligne
+  `CI_ROUGE` ou `TEST_ROUGE` interdit `NO_REPLY` : la CI de `master` est un
+  échec (porte, CI, push) au sens du message de la passe.
 - Pas de ligne `Services` : le heartbeat du Gateway les rapporte déjà (27/11 :
   la même section dans 68 comptes rendus sur 81). Seule exception, une ligne
   `Services :` quand une anomalie relève de ce dépôt (item `CODE`) ou que

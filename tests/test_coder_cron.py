@@ -11,12 +11,13 @@ REPOS = ("nabla-compose", "fastapi-sample", "nabla-site-alban", "nabla-site-baba
 REFEREE = "nabla-compose-infra-referee"
 REFEREE_SESSION = "agent:coder:nabla-compose-infra"
 REFEREE_SKILL = "skills/nabla-infra-referee/SKILL.md"
-SCHEDULE = re.compile(r'\n  ([a-z-]+)\) schedule="(\d+) (\d+|\d+-\d+) \* \* \*" timeout=(\d+)')
+SCHEDULE = re.compile(r'\n  ([a-z-]+)\) schedule="(\d+) (\d+|\d+-\d+(?:/\d+)?) \* \* \*" timeout=(\d+)')
 
 
 def hours(field):
-    first, _, last = field.partition("-")
-    return range(int(first), int(last or first) + 1)
+    span, _, step = field.partition("/")
+    first, _, last = span.partition("-")
+    return range(int(first), int(last or first) + 1, int(step or 1))
 
 
 def schedules():
@@ -127,6 +128,9 @@ class RoadmapPassCron(unittest.TestCase):
                        "gh pr edit <numéro> --body-file ../pr-body.md", "git grep -n 'alert: <Nom>'",
                        # 29/11: master CI red on three repos for a day, no pass read why; alerts left unanalysed.
                        '"CI_ROUGE",k,v["databaseId"]', "gh run view <databaseId> --log-failed",
+                       # 05/12 11:53: master red on a roadmap-size test, gate green (subset), pass said NO_REPLY.
+                       "grep -m3 -E '^.{29}(FAILED |not ok )'", 'sed "s/^/TEST_ROUGE $id /"',
+                       "`CI_ROUGE` ou `TEST_ROUGE` interdit `NO_REPLY`", "**même si ta\nporte hors ligne est verte**",
                        "| un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
                        "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
                        "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
@@ -143,6 +147,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "[.number, .headRefName, .url] | @tsv",
                        # 29/11 15:00: exec from inside the clone, cd failed, gate.log held only gate_exit=2.
                        'cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=', "cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110",
+                       # 05/12 11:17: fastapi-sample said NOT_RUN after one wait; its gate passed 22 s later.
+                       'echo "GATE_EN_COURS attente $(grep -c "^gate_wait$" ../gate.log)/6', "seulement après\n`attente 6/6`",
                        "cd <repo> && ls -1 docs/*roadmap*.md", "au plus\n15 lignes et 1 500 caractères",
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',
@@ -173,8 +179,10 @@ class RoadmapPassCron(unittest.TestCase):
         # variables go in the sandbox env, which the SSH backend exports before every command.
         seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
         sandbox = seed["agents"]["entries"]["coder"]["sandbox"]
+        # 05/12: CODER_ENV_MODE=persistent keeps one .venv per repository (clone-repo); fresh restores one per pass.
         self.assertEqual(sandbox["docker"]["env"], {
-            "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink"})
+            "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink",
+            "CODER_ENV_MODE": "persistent"})
         # 30/11: a cron run never reuses its sandbox; a 7-day idle prune kept 298 of them, 219 GB on HDD.
         self.assertLessEqual(sandbox["prune"]["idleHours"], 24)
         # 01-02/12: exec backgrounds after 10 s by default; passes then ended on "en cours" mid-gate.
@@ -198,7 +206,7 @@ class RoadmapPassCron(unittest.TestCase):
         self.assertEqual(sorted(f"AlbanAndrieu/{repo}" for repo in REPOS), sorted(repos))
         for repo in REPOS:
             with self.subTest(repo=repo):
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23 \* \* \*" timeout=1440 ;;')
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23/3 \* \* \*" timeout=1440 ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)

@@ -23,11 +23,12 @@ case $name in
   # After the referee and the 23:48 pass, before the night window; never with the fastapi-sample pass.
   # First job on the coding model: gpt-5.3-codex on the Nabla OpenAI keys (owner, 04/12/2026).
   fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-compose-roadmap-pass) schedule="0 8-23 * * *" timeout=1440 ;;
-  fastapi-sample-roadmap-pass) schedule="12 8-23 * * *" timeout=1440 ;;
-  nabla-site-alban-roadmap-pass) schedule="24 8-23 * * *" timeout=1440 ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 8-23 * * *" timeout=1440 ;;
-  nabla-yubikey-roadmap-pass) schedule="48 8-23 * * *" timeout=1440 ;;
+  # Every 3 h (owner, 05/12): hourly passes cost 22-28 USD/day and drained the 90 USD/7 days key.
+  nabla-compose-roadmap-pass) schedule="0 8-23/3 * * *" timeout=1440 ;;
+  fastapi-sample-roadmap-pass) schedule="12 8-23/3 * * *" timeout=1440 ;;
+  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 8-23/3 * * *" timeout=1440 ;;
+  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 ;;
   all)
     for job in security-audit-daily nabla-compose-infra-referee fastapi-sample-daily-improvement nabla-compose-roadmap-pass fastapi-sample-roadmap-pass \
                nabla-site-alban-roadmap-pass nabla-site-bababou-roadmap-pass nabla-yubikey-roadmap-pass; do

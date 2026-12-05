@@ -38,3 +38,17 @@ else
   rm -rf "$repo"
   git clone -q --filter=blob:none "$url" "$repo"
 fi
+
+# Python environment, CODER_ENV_MODE (sandbox env of the coder agent):
+# - persistent (default, owner 05/12): .venv links to one environment per repository, so
+#   `uv sync --frozen` applies only the lock diff instead of relinking ~450 packages from the
+#   uv cache on every pass (1 min 33 s per fastapi-sample gate on 05/12);
+# - fresh: one new .venv per pass, built from the shared uv cache (previous behaviour).
+if [ "${CODER_ENV_MODE:-persistent}" = persistent ] && test -f "$repo/uv.lock" && ! test -e "$repo/.venv"; then
+  env_dir=${CODER_ENVS:-/home/coder/envs}/$repo/.venv
+  # uv refuses a dangling .venv link but fills an empty directory.
+  mkdir -p "$env_dir"
+  ln -s "$env_dir" "$repo/.venv"
+  # `.venv/` in .gitignore matches directories only, not this link: keep it out of commits.
+  echo /.venv >> "$repo/.git/info/exclude"
+fi
