@@ -27,11 +27,13 @@ case $name in
   # gpt-5.3-codex (owner, 05/12): gpt-4.1 skipped written rules in three passes that day (NOT_RUN
   # too early, NO_REPLY on red CI, red master test filed as a proposal). LiteLLM falls back
   # from it to gpt-5.3-codex-plus, then claude-sonnet-5-5, then gpt-4.1 (nabla-compose).
-  nabla-compose-roadmap-pass) schedule="0 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  fastapi-sample-roadmap-pass) schedule="12 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  # claude-sonnet-5-5 (owner, 05/12 15:10): no gpt-5.3-codex budget left; NABLA_FREE was already
+  # exhausted and PLUS hit its 20 USD/7 days cap at 14:49, mid-pass.
+  nabla-compose-roadmap-pass) schedule="0 8-23/3 * * *" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;
+  fastapi-sample-roadmap-pass) schedule="12 8-23/3 * * *" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;
+  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 8-23/3 * * *" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;
+  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;
   all)
     for job in security-audit-daily nabla-compose-infra-referee fastapi-sample-daily-improvement nabla-compose-roadmap-pass fastapi-sample-roadmap-pass \
                nabla-site-alban-roadmap-pass nabla-site-bababou-roadmap-pass nabla-yubikey-roadmap-pass; do
@@ -76,7 +78,7 @@ fi
 # the clone without running step 1. LiteLLM maps reasoning_effort for the fallbacks (Claude:
 # adaptive thinking; gpt-4.1: dropped by drop_params).
 thinking=""
-[[ $model == */gpt-5.3-codex ]] && thinking=medium
+[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 ]] && thinking=medium
 # The message goes through stdin: it holds quotes and backticks.
 ssh -o BatchMode=yes truenas "sudo -n docker exec -i openclaw-gateway sh -c 'node openclaw.mjs cron add \
   --declaration-key $name --name $name --agent coder --session $session \

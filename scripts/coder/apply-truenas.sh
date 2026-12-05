@@ -33,6 +33,10 @@ bin=/mnt/cpool/openclaw-devbox/home/bin
 remote "sudo -n install -D -o 1001 -g 1001 -m 0555 /dev/stdin $bin/.clone-repo.apply-tmp \
   && sudo -n mv -f $bin/.clone-repo.apply-tmp $bin/clone-repo" < scripts/coder/devbox-clone-repo.sh
 echo "devbox_clone_repo=installed"
+# Deterministic part of a roadmap pass (triage, gate, report facts): any model can run the pass.
+remote "sudo -n install -D -o 1001 -g 1001 -m 0555 /dev/stdin $bin/.pass-triage.apply-tmp \
+  && sudo -n mv -f $bin/.pass-triage.apply-tmp $bin/pass-triage" < scripts/coder/devbox-pass-triage.py
+echo "devbox_pass_triage=installed"
 
 workspace=/mnt/cpool/openclaw/state/workspace-coder
 # Write beside, then rename: a pass that syncs its sandbox-skills during the apply

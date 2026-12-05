@@ -304,7 +304,15 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   (`NOT_RUN` trop tôt, `NO_REPLY` sur CI rouge, test rouge de `master` rangé
   en proposition). LiteLLM (nabla-compose) enchaîne `gpt-5.3-codex` (clé
   NABLA_FREE), puis `gpt-5.3-codex-plus` (NABLA_PLUS), puis
-  `claude-sonnet-5-5`, puis `gpt-4.1`, sur 429 ou erreur.
+  `claude-sonnet-5-5`, puis `gpt-4.1`, sur 429 ou erreur. Depuis le 05/12 à
+  15:10 (décision du propriétaire), les passes roadmap tournent directement
+  sur `litellm-coder/claude-sonnet-5-5` (`thinking medium`) : le quota
+  NABLA_FREE était épuisé et `gpt-5.3-codex-plus` a atteint son plafond de
+  20 USD/7 j à 14:49, en pleine passe nabla-yubikey. Le daily garde
+  `gpt-5.3-codex` et retombe sur Claude par la chaîne LiteLLM. Sans
+  `cache_control`, Claude refacture tout le contexte à chaque tour (passe
+  yubikey : 16 appels, 1,5 M jetons, 0 en cache, 3,07 USD) : l'injection de
+  points de cache se fait dans la configuration LiteLLM de nabla-compose.
 
   **Environnement Python** (`CODER_ENV_MODE`, environnement du sandbox du
   coder) :
@@ -324,8 +332,18 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   redémarrage). Pour repartir d'un environnement neuf sur un seul dépôt :
   `rm -rf /home/coder/envs/<repo>` dans la devbox.
 
-  Tous suivent la skill `nabla-roadmap-pass` (sources de roadmap et porte hors
-  ligne par dépôt), dans l'ordre fixé le 23/11 : corriger les PR ouvertes
+  Tous suivent la skill `nabla-roadmap-pass`. Depuis le 05/12, `pass-triage`
+  (`scripts/coder/devbox-pass-triage.py`, installé dans la devbox en
+  `/home/coder/bin/pass-triage` par `just truenas-apply-coder`) en fait la
+  partie déterministe : clone, branche de passe, triage des PR ouvertes et de
+  la CI de `master`, porte hors ligne (attendue en relançant la même commande
+  sur `EN_COURS`), tests rouges de `master` rejoués sur la branche, puis un seul
+  item imposé, jusqu'à l'item de roadmap (premier ouvert que le dernier
+  runbook n'a pas parqué, sinon un `TODO`) ; `pass-triage report` calcule l'icône et dit si `NO_REPLY` est
+  permis. Le modèle traite l'item et recopie les faits : la skill passe de
+  31 à 18 Ko, et la passe reste faisable par gpt-4.1, qui sautait les règles
+  écrites (05/12 : passe de 106 s sans travail réel, compte rendu faux). Ordre
+  fixé le 23/11 : corriger les PR ouvertes
   (retard sur `master`, conflits, CI rouge) puis la CI de `master` ;
   refactor, performance et stabilité, chacun mesuré avant et après ; puis au
   plus 3 items de roadmap faisables hors ligne. Les trois boucles de
@@ -393,7 +411,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   - **Porte abandonnée** : `exec` rend la main après 2 min au plus
     (`yieldMs` borné à 120 000 ms) et `process poll` après 30 s ou à la
     première sortie. La porte écrit donc dans `gate.log` et la passe l'attend
-    par une commande `until grep gate_exit=` relancée, 6 fois au plus.
+    par une commande `until grep gate_exit=` relancée, 6 fois au plus
+    (remplacée le 05/12 par `pass-triage`, relancé sur `EN_COURS`).
   - **Faux échecs de la devbox** : `jq: command not found` dans les tests de
     nabla-site-alban et de nabla-compose, et des bits `stat.S_IXGRP` perdus,
     car sshd tourne en `umask 077` et ses sessions en héritent. L'image
