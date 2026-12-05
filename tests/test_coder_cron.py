@@ -229,11 +229,16 @@ class RoadmapPassCron(unittest.TestCase):
                        # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
                        "relis-la une fois au même chemin", "Ne passe jamais `workdir`", "tu y es déjà",
                        # 05/12 12:47: fastapi-sample listed its red master test as a proposal instead of fixing it.
-                       "Une ligne `TEST_ROUGE` de l'étape 1 est une porte rouge", "Il ne figure jamais dans `Propositions`"):
+                       "Une ligne `TEST_ROUGE` de l'étape 1 est une porte rouge", "Il ne figure jamais dans `Propositions`",
+                       # 05/12 13:41: gpt-5.3-codex announced three tool calls, made none, then NO_REPLY in 11 s.
+                       "un message sans appel d'outil termine ton tour", "N'annonce pas un appel, fais-le",
+                       "`NO_REPLY` exige au moins les appels `read` de la skill"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
         # 30/11 17:36: gpt-4.1 copied the internal dir name from this message into its read path.
         self.assertNotIn("sandbox-skills", message)
+        # A tool-less announcement ends a gpt-5.3-codex turn: no rule may ask for one.
+        self.assertNotIn("Avant chaque appel d'outil, dis", message)
 
     def test_runs_avoid_the_night_io_stall_two_at_a_time(self):
         jobs = schedules()

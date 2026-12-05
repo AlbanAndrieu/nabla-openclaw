@@ -424,8 +424,10 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   - **Supprimer la livraison d'un run creux** : impossible dans OpenClaw
     2026.10.7. Seule une réponse `NO_REPLY` de l'agent coupe la livraison
     d'un cron (`docs/cli/cron.md`, « Silent token suppression ») ; aucune
-    condition ne porte sur les outils appelés. La consigne demande donc
-    `NO_REPLY` à une passe sans appel d'outil, et le heartbeat la signale.
+    condition ne porte sur les outils appelés. Depuis le 05/12, la consigne
+    réserve `NO_REPLY` aux passes qui ont au moins lu la skill et cloné le
+    dépôt : gpt-5.3-codex prenait l'ancienne règle (« sans appel d'outil :
+    `NO_REPLY` ») pour une sortie et concluait en 11 s sans rien lancer.
   - **Briefing** : anomalies du coder sous 🤖 Coder et non plus sous 🩺
     Homelab ; un dernier élément unique s'affiche à la place de « … et 1
     autres » ; cibles Prometheus `operational_state: planned` ignorées.
