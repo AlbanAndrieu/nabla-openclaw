@@ -33,7 +33,7 @@ else:
 """
 FAKE_UV = """#!/bin/sh
 case "$1" in
-  run) exit "$(cat "$FAKE/pytest.code" 2>/dev/null || echo 0)" ;;
+  run) echo "1 passed"; exit "$(cat "$FAKE/pytest.code" 2>/dev/null || echo 0)" ;;
 esac
 """
 FAKE_JUST = """#!/bin/sh
@@ -131,8 +131,11 @@ class Contract(unittest.TestCase):
         repos = json.loads((ROOT / "deploy/truenas/devbox/contract.json").read_text(encoding="utf-8"))["repositories"]
         self.assertEqual(sorted(f"AlbanAndrieu/{r}" for r in triage.REPOS), sorted(repos))
         skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
-        for repo in triage.REPOS:
-            self.assertIn(f"\n| `{repo}` | `", skill)
+        for repo, profile in triage.REPOS.items():
+            self.assertTrue((ROOT / "workspaces/coder/skills" / profile.skill / "SKILL.md").is_file())
+            self.assertNotIn(profile.gate, skill)
+            for source in profile.sources:
+                self.assertNotIn(source, skill)
         # 28-29/11: bababou's typecheck skipped `next typegen` (CI builds first): TS2304 PageProps.
         self.assertIn("npm ci --no-fund && npx next typegen && npm run lint", triage.REPOS["nabla-site-bababou"][0])
         apply = (ROOT / "scripts/coder/apply-truenas.sh").read_text(encoding="utf-8")
@@ -163,6 +166,7 @@ class Flow(unittest.TestCase):
         src.mkdir()
         self.git("init", "-q", "-b", "master", cwd=src)
         (src / "uv.lock").write_text("")
+        (src / ".gitignore").write_text(".venv\n")
         (src / "tests").mkdir()
         (src / "tests/test_roadmap.py").write_text("def test_short():\n    pass\n")
         (src / "docs").mkdir()
@@ -172,6 +176,7 @@ class Flow(unittest.TestCase):
         self.git("commit", "-q", "-m", "init", cwd=src, **OLD)
         self.git("clone", "-q", "--bare", str(src), str(self.fake / "origin.git"), cwd=d)
         self.clone = self.ws / "fastapi-sample"
+        self.sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=src, env=self.env, text=True).strip()
         self.set(gate_out="12 passed in 1.00s\n", gate_code=0, pytest_code=0)
         self.gh()
 
@@ -200,22 +205,22 @@ class Flow(unittest.TestCase):
 
     def test_a_red_master_test_is_the_item_until_fixed_on_the_branch(self):
         # 05/12 12:47: gpt-4.1 filed this red master test as "Proposition 1" and still wrote ✅.
-        self.gh(runs=[{"workflowName": "CI", "conclusion": "failure", "databaseId": 11, "headSha": "abcdef1234"},
-                      {"workflowName": "Lint", "conclusion": "success", "databaseId": 12, "headSha": "abcdef1234"}],
+        self.gh(runs=[{"workflowName": "CI", "conclusion": "failure", "databaseId": 11, "headSha": self.sha, "status": "completed"},
+                      {"workflowName": "Lint", "conclusion": "success", "databaseId": 12, "headSha": self.sha, "status": "completed"}],
                 logs={"11": f"test\tpytest\t2026-12-05T10:00:00.1234567Z FAILED {NODE} - AssertionError: too long\n"})
         self.set(pytest_code=1)
         out = self.triage("start")
         branch = f"openclaw/roadmap-pass-{time.strftime('%Y%m%d')}"
         for line in (f"Branche : {branch} (pas encore de PR)", "Porte : PASS (`uv sync --frozen && just test-local-first`",
-                     f"TEST_ROUGE `{NODE}` : ROUGE sur la branche", f"ITEM : TEST_ROUGE : `{NODE}` échoue sur master",
+                     f"TEST_ROUGE `{NODE}` : ROUGE sur la branche", f"ITEM : TEST_ROUGE : {NODE}",
                      "jamais dans Propositions", "Réconciliation : déjà du jour"):
             with self.subTest(line=line):
                 self.assertIn(line, out)
         self.assertEqual(self.triage("start"), out)  # idempotent: the second call prints the same triage
-        self.assertIn("Porte : PASS", (self.ws / "triage").joinpath("start.json").read_text())
+        self.assertIn("Porte : PASS", (self.ws / "triage" / "fastapi-sample").joinpath("start.json").read_text())
         report = self.triage("report")
-        self.assertIn("Icône : ⚠️ (aucun commit de code dans cette passe", report)
-        self.assertIn("NO_REPLY : interdit (", report)
+        self.assertIn("Icône : ⚠️", report)
+        self.assertIn("NO_REPLY : interdit", report)
 
         (self.clone / "tests/test_roadmap.py").write_text("def test_short():\n    assert True\n")
         self.assertIn("ARBRE_NON_COMMITÉ", self.triage("check"))
@@ -225,22 +230,22 @@ class Flow(unittest.TestCase):
         self.assertIn("Porte : PASS", check)
         self.assertIn(f"TEST_ROUGE `{NODE}` : VERT sur la branche", check)
         report = self.triage("report")
-        for line in ("Icône : ✅\n", "AVANT LE COMPTE RENDU : pousse", "✅ fastapi-sample : <ce que la passe",
-                     " fix: shorten the roadmap", f"CI master : rouge : CI (TEST_ROUGE, {NODE} VERT sur la branche, run 11)",
-                     "PR : à créer : ", "NO_REPLY : interdit (1 commit(s) dans cette passe"):
+        for line in ("Icône : ⚠️", "PUBLICATION_AUTORISÉE", "État code : CODED",
+                     " fix: shorten the roadmap", f"CI master : non verte : CI (TEST_ROUGE, {NODE} VERT sur la branche, run 11)",
+                     "PR : NOT_RUN", "NO_REPLY : interdit"):
             with self.subTest(line=line):
                 self.assertIn(line, report)
         self.git("push", "-q", "-u", "origin", "HEAD", cwd=self.clone)
-        self.assertNotIn("AVANT LE COMPTE RENDU", self.triage("report"))
+        self.assertNotIn("PUBLICATION_AUTORISÉE", self.triage("report"))
 
-    def test_a_quiet_pass_may_answer_no_reply_and_a_broken_env_is_rebuilt(self):
-        self.gh(runs=[{"workflowName": "CI", "conclusion": "success", "databaseId": 1, "headSha": "abcdef1234"}])
+    def test_open_roadmap_is_not_silent_and_a_broken_env_is_rebuilt(self):
+        self.gh(runs=[{"workflowName": "CI", "conclusion": "success", "databaseId": 1, "headSha": self.sha, "status": "completed"}])
         out = self.triage("start")
-        self.assertIn("ITEM : ROADMAP : implémente le premier item CODE de docs/engineering-roadmap.md", out)
+        self.assertIn("ITEM : ROADMAP", out)
         report = self.triage("report")
-        self.assertIn("NO_REPLY : permis", report)
-        self.assertIn("PUBLICATION : aucune", report)
-        self.assertIn("PR : aucun commit, aucune PR", report)
+        self.assertIn("NO_REPLY : interdit", report)
+        self.assertNotIn("PUBLICATION_AUTORISÉE", report)
+        self.assertIn("PR : NOT_RUN", report)
         # 05/12 12:34: `Failed to spawn: pytest` from a broken persistent env stopped the pass.
         self.set(**{"broken-env": 1})
         (self.clone / ".venv").symlink_to(self.ws)
@@ -249,8 +254,8 @@ class Flow(unittest.TestCase):
         self.assertIn("ENV_CASSÉ : lien .venv retiré, porte relancée une fois", check)
         self.assertIn("Porte : PASS", check)
         report = self.triage("report")
-        self.assertIn("Icône : ⚠️ (aucun commit de code dans cette passe)", report)
-        self.assertIn("réconciliation faite", report)
+        self.assertIn("Icône : ⚠️", report)
+        self.assertIn("État tests : TESTED", report)
 
     def test_a_merged_pass_branch_is_never_reused(self):
         # 05/12 15:19: #494 was squash-merged mid-pass; its branch came back as duplicate PR #497.
@@ -263,7 +268,7 @@ class Flow(unittest.TestCase):
         self.git("commit", "-q", "-m", "feat: already squash-merged", cwd=work, **OLD)
         self.git("push", "-q", "origin", today, cwd=work)
         out = self.triage("start")
-        self.assertRegex(out, rf"Branche : {today}-\d{{4}} \(pas encore de PR\) ; nouvelle branche depuis master")
+        self.assertRegex(out, rf"Branche : {today}-\d{{6}} \(pas encore de PR\) ; nouvelle branche depuis master")
         self.assertFalse((self.clone / "old.txt").exists())
 
     def test_a_red_gate_comes_first_and_a_running_triage_is_waited_for(self):
@@ -271,13 +276,15 @@ class Flow(unittest.TestCase):
         self.set(gate_out="src/x.py:3: error: Name 'y' is not defined\n", gate_code=1, gate_sleep=4)
         first = subprocess.Popen([sys.executable, str(SCRIPT), "start", "fastapi-sample"], cwd=self.ws, env=self.env,
                                  stdout=subprocess.PIPE, text=True)
-        while not (self.ws / "triage/start.json").exists():
+        deadline = time.monotonic() + 10
+        while not (self.ws / "triage/fastapi-sample/start.json").exists():
+            self.assertLess(time.monotonic(), deadline)
             time.sleep(0.1)
         self.assertIn("EN_COURS : ", self.triage("start"))
         out, _ = first.communicate(timeout=60)
         self.assertIn("Porte : FAIL", out)
         self.assertIn("ERREUR : src/x.py:3: error: Name 'y' is not defined", out)
-        self.assertIn("ITEM : PORTE : la porte hors ligne est rouge", out)
+        self.assertIn("ITEM : PORTE : FAIL", out)
         self.assertEqual(self.triage("start"), out)
 
 

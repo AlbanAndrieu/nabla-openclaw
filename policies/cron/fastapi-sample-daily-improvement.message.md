@@ -8,17 +8,19 @@ pas de ce job. Ce message vaut demande explicite de commit, push et PR Draft
 **pour cette seule exécution**, dans les limites ci-dessous ; toutes les
 autres règles de ton `AGENTS.md` restent applicables.
 
-Première action, obligatoire : appelle ton outil `exec` (section 1). Chaque
+Première action, obligatoire : lis `skills/fastapi-sample-dev/SKILL.md` avec ton outil `read` depuis la racine. Deuxième action : appelle ton outil `exec` (section 1), depuis la même racine.
+Chaque message avant le compte rendu final appelle un outil ; un message sans
+appel d’outil termine ton tour. N’annonce pas un appel, fais-le. Chaque
 SHA, compteur, `PASS` ou `FAIL` du compte rendu recopie une sortie d'outil de
 cette exécution ; un compte rendu écrit sans aucun appel d'outil est une
 exécution ratée, même s'il paraît plausible (23/11 : `PASS` inventés en 23 s).
 
 ## 1. Pas de doublon
 
-Lis `skills/fastapi-sample-dev/SKILL.md` avec ton outil `read` (il n'existe
-aucun outil de skill dédié), suis sa section 1 pour préparer le clone, puis :
+Prépare le clone depuis la racine, selon la section 1 de la skill lue :
 
 ```bash
+test -d fastapi-sample/.git || /home/coder/bin/clone-repo fastapi-sample
 cd fastapi-sample && gh pr list --state open --json headRefName,url --jq '.[] | select(.headRefName | startswith("openclaw/daily-")) | .url'
 ```
 

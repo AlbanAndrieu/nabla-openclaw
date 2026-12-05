@@ -11,6 +11,11 @@ contient des secrets. Ce dépôt décrit l'infrastructure (TrueNAS, pfSense,
 secrets, Cloudflare) : la devbox ne peut **que** modifier le code, jamais
 l'appliquer.
 
+Pour une passe roadmap planifiée, les sections de clone, branche, porte et
+publication ci-dessous sont réservées au mode interactif. Utilise uniquement
+les commandes du moteur `pass-triage` pour ces étapes ; garde les reproductions
+ciblées et bornées pour le diagnostic.
+
 ## 1. Préparer le clone (une fois par session)
 
 ```bash

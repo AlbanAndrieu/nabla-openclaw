@@ -123,7 +123,9 @@ class CloneRepo(unittest.TestCase):
         apply = (ROOT / "scripts/coder/apply-truenas.sh").read_text(encoding="utf-8")
         self.assertIn("< scripts/coder/devbox-clone-repo.sh", apply)
         self.assertIn("$bin/clone-repo", apply)
-        for path in ("policies/cron/roadmap-pass.message.md", "policies/cron/security-audit-daily.message.md", *(f"workspaces/coder/skills/{s}-dev/SKILL.md" for s in
+        self.assertIn("/home/coder/bin/clone-repo", (ROOT / "scripts/coder/devbox-pass-triage.py").read_text())
+        self.assertIn("/home/coder/bin/pass-triage start", (ROOT / "policies/cron/roadmap-pass.message.md").read_text())
+        for path in ("policies/cron/security-audit-daily.message.md", *(f"workspaces/coder/skills/{s}-dev/SKILL.md" for s in
                      ("fastapi-sample", "nabla-compose", "nabla-site", "nabla-yubikey"))):
             with self.subTest(path=path):
                 text = (ROOT / path).read_text(encoding="utf-8")

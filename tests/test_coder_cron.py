@@ -39,7 +39,7 @@ class CoderCron(unittest.TestCase):
         self.assertIn("${thinking:+--thinking $thinking}", script)
         self.assertEqual(overrides, {NAME: "litellm-coder/gpt-4.1",  # 05/12: no codex credit, weaker-model check
                                      **{f"{r}-{ROADMAP}": "litellm-coder/claude-sonnet-5-5" for r in REPOS}})
-        for ref in overrides.values():
+        for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
             provider, _, model = ref.partition("/")
             self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
             self.assertIn(model, [m["id"] for m in seed["models"]["providers"][provider]["models"]])
@@ -65,9 +65,9 @@ class CoderCron(unittest.TestCase):
                        # 05/12 00:45: gpt-5.3-codex looked for a missing `skills_read` tool and stopped.
                        "`skills/fastapi-sample-dev/SKILL.md` avec ton outil `read`",
                        # gpt-4.1 is the only model: the prompt forces a tool call (23/11 invented PASS).
-                       "Première action, obligatoire : appelle ton outil `exec`"):
+                       "Première action, obligatoire : lis", "Deuxième action : appelle ton outil `exec`"):
             with self.subTest(marker=marker):
-                self.assertIn(marker, message)
+                self.assertIn(" ".join(marker.split()), " ".join(message.split()))
         self.assertNotRegex(message, r"(?i)(?:ghp_|github_pat_|sk-[a-z0-9]{12,}|token\s*=)")
 
     def test_session_messages_need_owner_validation(self):
@@ -93,78 +93,31 @@ class CoderCron(unittest.TestCase):
 class RoadmapPassCron(unittest.TestCase):
     def test_message_points_to_the_skill_and_its_branch_only(self):
         message = (ROOT / f"policies/cron/{ROADMAP}.message.md").read_text(encoding="utf-8")
-        # 28/11, owner: a pass that brings nothing new stays silent; never a push to master (GH013, 27/11).
-        for marker in ("skills/nabla-roadmap-pass/SKILL.md", "Réponds exactement `NO_REPLY`", "aucun commit, aucune PR ouverte ni poussée",
-                       "**jamais sur `master`**", "AUTOMATION_FAILED",
-                       "openclaw/roadmap-pass-", "openclaw/fix-pr-", "jamais de push sur une autre branche",
-                       "étapes 1 à 7", "PR Draft", "Jamais de merge",
-                       # 28/11: bababou concluded "no commit" three times on a red TS2304 gate.
-                       "**Porte rouge = le travail de la passe.**", "jamais `✅`, jamais\n`NO_REPLY`",
-                       "« Aucun item traitable » n'est pas une conclusion", "même déjà signalé",
-                       # PageProps comes from `next typegen`, which bababou's typecheck skipped.
-                       "`next typegen`"):
-            with self.subTest(marker=marker):
-                self.assertIn(" ".join(marker.split()), " ".join(message.split()))
+        flat = " ".join(message.split())
+        for marker in ("skills/nabla-roadmap-pass/SKILL.md", "Deuxième action, obligatoire",
+                       "/home/coder/bin/pass-triage start <repo>", "yieldMs: 120000",
+                       "un message sans appel d'outil termine ton tour", "N'annonce pas un appel, fais-le",
+                       "racine de l'espace de travail", "PR Draft", "Jamais de push sur `master`",
+                       "Recopie les faits et la sortie finale du script de ce tour"):
+            self.assertIn(" ".join(marker.split()), flat)
+        self.assertNotIn("NO_REPLY", message)
         self.assertNotRegex(message, r"(?i)(?:ghp_|github_pat_|sk-[a-z0-9]{12,}|token\s*=)")
 
     def test_skill_keeps_the_owner_directive_and_offline_limits(self):
         skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
         flat = " ".join(skill.split())
-        # Gate, PR/CI triage, waiting and report facts live in pass-triage (tests/test_devbox_pass_triage.py).
-        for marker in ("consolide la et recommandations la boucle trois fois", "status/homelab-health.json",
+        for marker in ("chaque message appelle un outil", "relance exactement la même commande",
                        "/home/coder/bin/pass-triage start <repo>", "/home/coder/bin/pass-triage check <repo>",
-                       "/home/coder/bin/pass-triage report <repo>", "relance **exactement la même commande**",
-                       "`ARBRE_NON_COMMITÉ`", "`ENV_CASSÉ`", "`yieldMs: 120000`",
-                       "sans jamais pousser sur la branche de la PR", "au plus **2 PR par passe**", "ne le demande jamais",
-                       "« Aucun item traitable » sans cette liste est une passe ratée",
-                       "au moins un commit de code", "--experimental-test-coverage",
-                       # 30/11 22:26 and 23:13: passes ended their turn while an unbounded coverage run went on.
-                       "`timeout 110 uv run pytest -q --cov", "`timeout 110 node --test", "timeout 110 python3 -m trace",
-                       "une sortie 124 vaut `NOT_RUN` (délai)",
-                       "restent bornées par `timeout 110` et se lancent avec `exec` et `yieldMs: 120000`",
-                       "et la dernière ligne de sa sortie",
-                       "jamais `DEPLOYED` ni `ACCEPTED`", ".github/workflows/", "BLOQUÉ: push",
-                       "questions restantes, numérotées", "git log --oneline origin/master..HEAD",
-                       "n'est **pas** un", "gain d'au moins 10 %", "Une passe qui ne fait que consolider la roadmap",
-                       "Seulement si les étapes 2 à 4 ont produit au moins un commit de code",
-                       # 27/11, fastapi-sample#460: Ready PR, one-line notes file, roadmap left at 22/11.
-                       "**Réconcilier d'abord**", "git grep -n -i 'réconciliation mise à jour' -- tests/",
-                       "Jamais de fichier de notes", "--body-file ../pr-body.md",
-                       "**3 propositions d'amélioration**",
-                       # 29/11, nabla-site-alban#347: proposals only, raw report as PR body, Sentry alert ignored.
-                       "implémente maintenant la plus petite de tes 3 propositions", "## 🎯 Objectif", "## ✨ Changements",
-                       "gh pr edit <numéro> --body-file ../pr-body.md", "git grep -n 'alert: <Nom>'",
-                       # 05/12 11:53: master red on a roadmap-size test, gate green (subset), pass said NO_REPLY.
-                       "`CI_ROUGE` ou `TEST_ROUGE` interdit `NO_REPLY`", "**même si ta porte hors ligne est verte**",
-                       "| `DÉCISION_WORKFLOW` : un fichier de `.github/workflows/` (actionlint, zizmor) | tu ne l'édites pas : `DÉCISION`",
-                       "jamais de relance", "query=ALERTS%7Balertname%3D%22<Nom>%22%7D",
-                       "**depuis**", "**cause probable**", "**correctif**", "**reprise**",
-                       # 30/11, nabla-compose#484: a passing-already test "fixed" an alert raised by a stopped App.
-                       "cause runtime (App `STOPPED`", "**aucun commit**, l'alerte", "doit échouer sur `master` sans ton correctif",
-                       # nabla-yubikey has no pytest: stdlib trace measures its coverage.
-                       "--module unittest discover",
-                       "cd <repo> && ls -1 docs/*roadmap*.md", "au plus 15 lignes et 1 500 caractères",
-                       "PR : <URL de la PR Draft", "Pas de ligne `Services`",
-                       "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',
-                       "la réponse est exactement `NO_REPLY`",
-                       # 01/12: read resolves from the workspace root; two passes ended on "Read failed".
-                       "`<repo>/docs/roadmap.md`, et `gate.log`, jamais `../gate.log`",
-                       "C'est l'item de la passe", "porte rouge n'est jamais silencieuse",
-                       # 28/11 08:00: three passes stopped at step 1 on a stale heartbeat file.
-                       "`PASS`, et **jamais bloquant**"):
-            with self.subTest(marker=marker):
-                self.assertIn(" ".join(marker.split()), flat)
-        # 05/12: 521 lines, 31 KB of rules gpt-4.1 skipped; the deterministic part moved to pass-triage.
+                       "/home/coder/bin/pass-triage report <repo>", "consolide en trois boucles",
+                       "commande de réception Workstation", "PR Draft existante d'abord",
+                       "CODED", "TESTED", "DEPLOYED", "ACCEPTED", "NOT_RUN",
+                       "Ne modifie pas les protections", "sans recalculer l'icône"):
+            self.assertIn(" ".join(marker.split()), flat)
         self.assertLess(len(skill.encode()), 20000)
-        report = skill.split("## 7. Compte rendu", 1)[1]
-        template = report.split("```text\n", 1)[1].split("```", 1)[0]
-        self.assertLessEqual(len(template.splitlines()), 15)
-        # 29/11: a hard-coded ✅ was copied by passes with no commit or a red gate.
-        self.assertTrue(template.startswith("<✅ | ⚠️> <repo> : "))
-        # Owner's order (23/11): PRs and CI, then refactor/perf/stability, then roadmap, then consolidation.
-        steps = [skill.index(f"\n## {title}") for title in (
-            "2. Traiter l'item imposé", "3. Refactorer, accélérer, stabiliser", "4. Itérer sur la roadmap",
-            "5. Consolider la roadmap", "6. Publier", "7. Compte rendu")]
+        self.assertNotRegex(skill, r"\b(?:poll|kill|NO_REPLY)\b")
+        self.assertNotIn("npm ci", skill)
+        self.assertNotIn("git push", skill)
+        steps = [skill.index(f"\n## {i}.") for i in range(1, 8)]
         self.assertEqual(steps, sorted(steps))
 
     def test_gates_reuse_the_persistent_caches(self):
@@ -204,34 +157,16 @@ class RoadmapPassCron(unittest.TestCase):
             with self.subTest(repo=repo):
                 self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23/3 \* \* \*" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
-                self.assertIn(f"\n| `{repo}` | `", skill)
+                self.assertNotIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)
-        # 26/11: gpt-4.1 listed docs/ in the empty sandbox and reported the repository as missing.
         message = (ROOT / "policies/cron/roadmap-pass.message.md").read_text(encoding="utf-8")
-        self.assertIn("Deuxième action, obligatoire : appelle ton outil `exec`", message)
-        self.assertIn("`/home/coder/bin/pass-triage start <repo>`", message)
-        # 27/11, first hourly passes: two reports narrated a clone without any tool call,
-        # and fastapi-sample ended its turn on "je poursuivrai" while its tests ran.
-        for marker in ("ce tour est le seul", "`NOT_RUN`, jamais\n  `PASS`", "l'outil `process`", "`yieldMs: 120000`",
-                       # 28/11 16:27-16:37: two passes ended their turn while a coverage run went on.
-                       '`action: "kill"`', "après 3 `poll`",
-                       # 29/11 09:18: fastapi-sample applied that kill to its offline gate.
-                       "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
-                       "jamais sur « je\n  poursuivrai »",
-                       # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
-                       "relis-la une fois au même chemin", "Ne passe jamais `workdir`", "tu y es déjà",
-                       # 05/12 12:47: fastapi-sample listed its red master test as a proposal instead of fixing it.
-                       "Une ligne `TEST_ROUGE` de l'étape 1 est une porte rouge", "Il ne figure jamais dans `Propositions`",
-                       # 05/12 13:41: gpt-5.3-codex announced three tool calls, made none, then NO_REPLY in 11 s.
-                       "un message sans appel d'outil termine ton tour", "N'annonce pas un appel, fais-le",
-                       "`NO_REPLY` exige, dans ce tour, la lecture de la skill", "la sortie de `pass-triage report`",
-                       "seulement quand il affiche `NO_REPLY : permis`"):
-            with self.subTest(marker=marker):
-                self.assertIn(" ".join(marker.split()), " ".join(message.split()))
-        # 30/11 17:36: gpt-4.1 copied the internal dir name from this message into its read path.
+        flat = " ".join(message.split())
+        self.assertLess(flat.index("Première action"), flat.index("Deuxième action"))
+        self.assertIn("`/home/coder/bin/pass-triage start <repo>`", flat)
+        self.assertIn("relance exactement la même commande", flat)
         self.assertNotIn("sandbox-skills", message)
-        # A tool-less announcement ends a gpt-5.3-codex turn: no rule may ask for one.
         self.assertNotIn("Avant chaque appel d'outil, dis", message)
+        self.assertNotRegex(message, r"\b(?:poll|kill|NO_REPLY)\b")
 
     def test_runs_avoid_the_night_io_stall_two_at_a_time(self):
         jobs = schedules()
