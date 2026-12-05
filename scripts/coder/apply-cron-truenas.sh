@@ -10,7 +10,7 @@ cd "$(dirname "$self")/../.."
 
 name=${1:-fastapi-sample-daily-improvement}
 session=isolated
-model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1)
+model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1, referee and audit)
 # No setup from 01:00 to 08:00: TrueNAS IO stalls 40-60 % in the nabla-compose
 # night window (01:00-07:30, Mon-Sat) and the 60 s cron setup watchdog of OpenClaw
 # then times out. Roadmap passes run every hour from 08:00 to 23:00, 12 min apart,
@@ -24,11 +24,14 @@ case $name in
   # First job on the coding model: gpt-5.3-codex on the Nabla OpenAI keys (owner, 04/12/2026).
   fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 model=litellm-coder/gpt-5.3-codex ;;
   # Every 3 h (owner, 05/12): hourly passes cost 22-28 USD/day and drained the 90 USD/7 days key.
-  nabla-compose-roadmap-pass) schedule="0 8-23/3 * * *" timeout=1440 ;;
-  fastapi-sample-roadmap-pass) schedule="12 8-23/3 * * *" timeout=1440 ;;
-  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 8-23/3 * * *" timeout=1440 ;;
-  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 ;;
+  # gpt-5.3-codex (owner, 05/12): gpt-4.1 skipped written rules in three passes that day (NOT_RUN
+  # too early, NO_REPLY on red CI, red master test filed as a proposal). LiteLLM falls back
+  # from it to gpt-5.3-codex-plus, then claude-sonnet-5-5, then gpt-4.1 (nabla-compose).
+  nabla-compose-roadmap-pass) schedule="0 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  fastapi-sample-roadmap-pass) schedule="12 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
   all)
     for job in security-audit-daily nabla-compose-infra-referee fastapi-sample-daily-improvement nabla-compose-roadmap-pass fastapi-sample-roadmap-pass \
                nabla-site-alban-roadmap-pass nabla-site-bababou-roadmap-pass nabla-yubikey-roadmap-pass; do
@@ -69,14 +72,19 @@ REMOTE
   ssh -o BatchMode=yes truenas "$install_cmd" < scripts/coder/security-audit-run.py
 fi
 
+# gpt-5.3-codex without reasoning (05/12 13:43): 71 output tokens for a whole pass, NO_REPLY after
+# the clone without running step 1. LiteLLM maps reasoning_effort for the fallbacks (Claude:
+# adaptive thinking; gpt-4.1: dropped by drop_params).
+thinking=""
+[[ $model == */gpt-5.3-codex ]] && thinking=medium
 # The message goes through stdin: it holds quotes and backticks.
 ssh -o BatchMode=yes truenas "sudo -n docker exec -i openclaw-gateway sh -c 'node openclaw.mjs cron add \
   --declaration-key $name --name $name --agent coder --session $session \
-  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} \
+  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} ${thinking:+--thinking $thinking} \
   --announce --channel telegram --to $group $thread \
   --message \"\$(cat)\"'" < <(if [[ $name == *-roadmap-pass ]]; then
     sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md
   else
     cat "policies/cron/$name.message.md"
   fi)
-echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model})"
+echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model}${thinking:+, thinking $thinking})"
