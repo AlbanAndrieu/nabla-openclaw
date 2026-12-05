@@ -12,6 +12,8 @@ les conserver pour leurs critères propres ; ne pas supprimer ces implémentatio
 ou réinterpréter leurs preuves. Le profil commun offre le triage transversal,
 les gates existantes et le compte rendu strict, pas leur remplacement exhaustif.
 Les priorités de roadmap restent à la charge de leurs documents canoniques.
+La cible approuvée le 05/12 est un seul moteur avec des extensions contrôlées :
+voir le [contrat cible](pass-triage-plugins.md) ; l'ABI n'est pas encore implémentée.
 
 | Dépôt | Modes |
 | --- | --- |
