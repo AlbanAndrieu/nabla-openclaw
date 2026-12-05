@@ -21,8 +21,10 @@ case $name in
   security-audit-daily) schedule="0 0 * * *" timeout=1500 ;;
   nabla-compose-infra-referee) schedule="30 0 * * *" timeout=900 session=session:nabla-compose-infra ;;
   # After the referee and the 23:48 pass, before the night window; never with the fastapi-sample pass.
-  # First job on the coding model: gpt-5.3-codex on the Nabla OpenAI keys (owner, 04/12/2026).
-  fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 model=litellm-coder/gpt-5.3-codex ;;
+  # gpt-4.1 (owner, 05/12): no gpt-5.3-codex credit left. Also a deliberate weaker-model run, to keep
+  # the improvement skill working on a model less capable than the passes' Claude (owner wants to
+  # check that compatibility; gpt-4.1 skipped written rules in roadmap passes that day, see below).
+  fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 model=litellm-coder/gpt-4.1 ;;
   # Every 3 h (owner, 05/12): hourly passes cost 22-28 USD/day and drained the 90 USD/7 days key.
   # gpt-5.3-codex (owner, 05/12): gpt-4.1 skipped written rules in three passes that day (NOT_RUN
   # too early, NO_REPLY on red CI, red master test filed as a proposal). LiteLLM falls back
