@@ -303,7 +303,10 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
     `.venv` de chaque dépôt qui a un `uv.lock` à
     `/home/coder/envs/<repo>/.venv`. `uv sync --frozen` n'y applique que
     l'écart avec le lock, au lieu de relier 457 paquets depuis le cache uv
-    (1 min 33 par porte fastapi-sample) ;
+    (1 min 33 par porte fastapi-sample). L'environnement est créé avec
+    `uv venv --relocatable` : ses scripts (`pytest`, `ruff`…) se lancent par
+    `#!/bin/sh` et ne dépendent pas du chemin de la passe qui les a installés.
+    Un environnement qui ne l'est pas est recréé au clone suivant ;
   - `fresh` : un `.venv` neuf par passe, construit depuis le cache uv
     partagé (l'ancien comportement).
 
