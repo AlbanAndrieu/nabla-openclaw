@@ -4,6 +4,8 @@
 # Never prints private keys or the GitHub token; never overwrites an existing key.
 # The dataset cpool/openclaw-devbox and the token file are operator prerequisites.
 set -euo pipefail
+cd "$(dirname "$0")/../.."
+python3 scripts/factory/adapters.py legacy-guard
 
 remote() { ssh -o BatchMode=yes truenas "$@"; }
 

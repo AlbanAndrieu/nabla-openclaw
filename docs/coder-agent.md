@@ -1,5 +1,12 @@
 # Agent `coder` : coder sur les dépôts GitHub du propriétaire depuis TrueNAS
 
+> **Décision 05/12/2026 :** remplacement intégral de la devbox autorisé.
+> Les procédures ci-dessous documentent l'environnement historique (runtime
+> actuel non attesté). Le reprovisionnement est verrouillé par
+> `policies/factory/execution.v1.json` ; voir [adaptateurs et bascule](factory-adapters.md).
+> Ne pas lancer une ancienne recette de déploiement en parallèle de la factory.
+
+
 **Statut : actif**, déployé sur TrueNAS le 10/11
 (`deploy/truenas/devbox/contract.json` en `active`, `just devbox-plan`).
 L'image `0.2.0` (Node pour les sites, `nabla-yubikey`) est codée le 20/11, pas

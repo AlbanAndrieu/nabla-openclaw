@@ -2,8 +2,8 @@
   "version": 1,
   "candidates": [
     {"id": "openclaw-baseline", "role": "reference", "source": "https://github.com/AlbanAndrieu/nabla-openclaw"},
-    {"id": "fabro", "role": "factory", "license": "MIT", "source": "https://github.com/fabro-sh/fabro"},
     {"id": "openhands", "role": "factory", "license": "MIT", "source": "https://github.com/OpenHands/OpenHands"},
+    {"id": "fabro", "role": "factory", "license": "MIT", "source": "https://github.com/fabro-sh/fabro"},
     {"id": "symphony", "role": "orchestrator", "license": "Apache-2.0", "source": "https://github.com/openai/symphony"},
     {"id": "temporal", "role": "fallback-orchestrator", "license": "MIT", "source": "https://github.com/temporalio/temporal"}
   ],

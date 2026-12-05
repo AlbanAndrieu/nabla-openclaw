@@ -8,6 +8,9 @@ set -euo pipefail
 self=$(realpath "$0")
 cd "$(dirname "$self")/../.."
 
+# Bascule factory : ne plus réinstaller la devbox depuis ce checkout.
+python3 scripts/factory/adapters.py legacy-guard
+
 name=${1:-fastapi-sample-daily-improvement}
 session=isolated
 model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1, referee and audit)

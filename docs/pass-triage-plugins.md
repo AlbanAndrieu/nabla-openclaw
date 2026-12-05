@@ -5,7 +5,9 @@ Le [moteur de référence](../scripts/coder/devbox-pass-triage.py)
 ([source stable](https://github.com/AlbanAndrieu/nabla-openclaw/blob/master/scripts/coder/devbox-pass-triage.py))
 implémente le protocole 3 et l'interface v1 en **pilote local opt-in**.
 Le déploiement/activation et la parité complète demeurent NOT_RUN. Le mode
-Devbox, les cinq jobs planifiés et les gates natives restent inchangés.
+Devbox et les cinq jobs planifiés existants ne sont pas modifiés au runtime ;
+le [remplacement intégral](factory-adapters.md) verrouille leur reprovisionnement.
+Les gates natives restent inchangées.
 
 ## Responsabilités
 

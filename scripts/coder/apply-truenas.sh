@@ -6,6 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# Bascule factory : ne plus réinstaller la devbox depuis ce checkout.
+python3 scripts/factory/adapters.py legacy-guard
+
 remote() { ssh -o BatchMode=yes truenas "$@"; }
 gateway_sh() { remote "sudo -n docker exec -i openclaw-gateway sh -c '$1'"; }
 credentials=/home/node/.openclaw/credentials/devbox

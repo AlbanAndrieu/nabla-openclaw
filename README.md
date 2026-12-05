@@ -1,5 +1,11 @@
 # Nabla OpenClaw
 
+> **Développement agentique :** OpenHands est le premier candidat pour la
+> Software Factory auto-hébergée. [Adaptateurs et remplacement de devbox](docs/factory-adapters.md) ;
+> les recettes de provisioning historiques sont verrouillées, la bascule runtime
+> n'est pas déclenchée par ce dépôt.
+
+
 **Statut : source de vérité de la configuration déclarative non secrète
 du Gateway OpenClaw, qui tourne sur TrueNAS depuis le 3 novembre 2026
 (contrat `active_truenas`, `just plan`).**

@@ -14,6 +14,19 @@ factory-evaluation:
 factory-evaluation-receipt $receipt:
     python3 scripts/coder/evaluate-factory.py --receipt "$receipt"
 
+# Préparer les requêtes natives, sans effectuer de requête HTTP ni démarrer de tâche.
+factory-plan:
+    python3 scripts/factory/adapters.py plan
+
+factory-prepare $backend $task $binding:
+    python3 scripts/factory/adapters.py prepare --backend "$backend" --task "$task" --binding "$binding"
+
+factory-reconcile $backend $task $binding $observation:
+    python3 scripts/factory/adapters.py reconcile --backend "$backend" --task "$task" --binding "$binding" --observation "$observation"
+
+factory-cutover-check $receipt:
+    python3 scripts/factory/adapters.py cutover-check --receipt "$receipt"
+
 # TrueNAS heartbeat and morning briefing <- this checkout: collectors, scratch, config and cron job, no restart.
 truenas-apply-heartbeat:
     scripts/heartbeat/apply-truenas.sh

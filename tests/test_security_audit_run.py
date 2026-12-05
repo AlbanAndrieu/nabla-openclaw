@@ -148,7 +148,17 @@ class AuditRun(unittest.TestCase):
         calls = base / "calls"
         env = {**os.environ, "PATH": f"{base}:{os.environ['PATH']}",
                "CALLS": str(calls), "CODER_TELEGRAM_GROUP_ID": "-100123456"}
-        result = subprocess.run(["bash", str(ROOT / "scripts/coder/apply-cron-truenas.sh"),
+        # Le reprovisionnement réel est désormais verrouillé ; exerçons le
+        # chemin historique uniquement dans un checkout de fixture explicite.
+        import shutil
+        legacy = base / "legacy-checkout"
+        for directory in ("scripts/coder", "scripts/factory", "policies"):
+            shutil.copytree(ROOT / directory, legacy / directory)
+        policy_path = legacy / "policies/factory/execution.v1.json"
+        policy = json.loads(policy_path.read_text())
+        policy["legacy_provisioning"] = True
+        policy_path.write_text(json.dumps(policy))
+        result = subprocess.run(["bash", str(legacy / "scripts/coder/apply-cron-truenas.sh"),
                                  "security-audit-daily"], env=env, text=True,
                                 capture_output=True, timeout=10, check=True)
         records = [json.loads(line) for line in calls.read_text().splitlines()]

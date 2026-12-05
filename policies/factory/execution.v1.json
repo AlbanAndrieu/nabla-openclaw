@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "preferred_backend": "openhands",
+  "alternative_backend": "fabro",
+  "activation": "NOT_RUN",
+  "legacy_provisioning": false,
+  "control_plane": "truenas-isolated",
+  "worker_placements": ["truenas-isolated", "workstation-isolated"],
+  "model_policy": "local-only",
+  "repositories": ["fastapi-sample", "nabla-compose", "nabla-site-alban", "nabla-site-bababou", "nabla-yubikey"],
+  "legacy_jobs": {
+    "fastapi-sample-daily-improvement": "isolated-readonly-probe-comparison",
+    "nabla-compose-infra-referee": "readonly-infra-analysis",
+    "security-audit-daily": "readonly-source-audit-private-archive",
+    "nabla-compose-roadmap-pass": "roadmap-pass",
+    "fastapi-sample-roadmap-pass": "roadmap-pass",
+    "nabla-site-alban-roadmap-pass": "roadmap-pass",
+    "nabla-site-bababou-roadmap-pass": "roadmap-pass",
+    "nabla-yubikey-roadmap-pass": "roadmap-pass"
+  },
+  "api_revisions": {
+    "openhands": "5e7f386cc462f7f4b41ed9fe05489cd397580c66",
+    "fabro": "0f2e34c63b9743240e7440964ee9a2dcbebfc438"
+  }
+}

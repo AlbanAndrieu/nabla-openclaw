@@ -95,8 +95,8 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   Telegram **NOT_RUN** ; voir [recette Software Factory](software-factory.md).
 - [ ] **SF-02 — CODED (étude / contrat), pilote NOT_RUN** : roadmap
   validée par le propriétaire le 05/12, framework gratuit, open source,
-  auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : Fabro
-  MIT en premier pilote, OpenHands communautaire MIT en contre-épreuve,
+  auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : OpenHands
+  communautaire MIT en premier pilote, Fabro MIT en contre-épreuve,
   Symphony Apache-2.0 / Temporal MIT seulement si nécessaire. Factory/Droid
   commercial exclu de la cible. **Ne pas réimplémenter un second moteur** ;
   conserver pass-triage/PT-01, preuve de parité et séparation worker /
@@ -111,11 +111,22 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   coûts et régressions. Aucun PASS runtime sans preuve indépendante ; choix
   final après matrice et mesures CPU/RAM/disque. Responsable : mainteneur
   nabla-openclaw, pilote opérateur homelab.
-- [ ] **SF-04 — NOT_RUN** : réception et migration progressive après sélection :
-  shadow mode un dépôt, un seul écrivain, arrêter le cron correspondant avant
-  activation, test de reprise/rollback. Déploiement et catalogue V2 dans
-  nabla-compose, VM/ressources Workstation dans ansible-workstation ; aucun
-  nouveau service ni extension de privilèges avant décision distincte.
+- [ ] **SF-04 — CODED/TESTED (préparation), runtime NOT_RUN** : le 05/12, le
+  propriétaire autorise le remplacement intégral de la devbox, sans shadow
+  mode. [Adaptateurs natifs offline et bascule](factory-adapters.md) : même
+  identité de tâche, requêtes OpenHands/Fabro, réconciliation sans réémission,
+  politique et garde anti-reprovisionnement, inventaire des 8 jobs historiques.
+  Le contrat actuel ne lance aucun appel API ; implémenter admission/transport,
+  bundles natifs, runner et vérificateur indépendant avant réception. Arrêt
+  de tous les anciens cron/écrivains, backup et révocation avant activation,
+  rollback sans coexistence. Responsable : mainteneurs OpenClaw/Compose.
+- [ ] **SF-05 — NOT_RUN** : cible control plane TrueNAS si marge mesurée,
+  workers isolés TrueNAS et/ou Workstation, Ollama Workstation. Déploiement
+  et retrait App devbox/egress + catalogue V2 dans nabla-compose ; ressources
+  et runners Workstation dans ansible-workstation. Helm Talos/Kubara à évaluer
+  sans privilégier l'échelle sur l'isolation ; aucun accès cluster admin.
+  Un seul ordonnanceur natif, parité PT-01 et 13 scénarios effectivement
+  réussis avant activation. Vérifier les trois jobs spécialisés séparément.
 
 ## P1 — moteur pass-triage et extensions par dépôt
 
