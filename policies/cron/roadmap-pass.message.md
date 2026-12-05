@@ -54,6 +54,14 @@ clone neuf est souvent généré : cherche la commande qui le produit.
 Sans correction au bout de 15 min : `⚠️`, l'erreur exacte et ce que tu as
 tenté.
 
+Une ligne `TEST_ROUGE` de l'étape 1 est une porte rouge, même quand ta porte
+hors ligne est verte : ce test est l'item de la passe, avant la réconciliation
+et les propositions. Reproduis-le, corrige-le par un commit, puis relance-le
+jusqu'au vert. Il ne figure jamais dans `Propositions` : il est dans
+`Commits` (corrigé) ou dans les blocages, avec l'erreur exacte et ce que tu as
+tenté (05/12 12:47 : fastapi-sample a réconcilié sa roadmap et proposé de la
+ramener sous 16 000 octets, sans le faire ; le test restait rouge).
+
 « Aucun item traitable » n'est pas une conclusion : quand tous les items sont
 `RUNTIME` ou `DÉCISION`, la part code de l'un d'eux (test de contrat, script
 de réception, validation hors ligne) devient le commit de la passe.

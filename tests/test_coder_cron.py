@@ -225,7 +225,9 @@ class RoadmapPassCron(unittest.TestCase):
                        "La porte hors ligne ne s'arrête jamais", "sans `poll` ni\n  `kill`",
                        "jamais sur « je\n  poursuivrai »",
                        # 29/11 14:48 sandbox-skills miss, 15:00 exec started inside the clone.
-                       "relis-la une fois au même chemin", "Ne passe jamais `workdir`", "tu y es déjà"):
+                       "relis-la une fois au même chemin", "Ne passe jamais `workdir`", "tu y es déjà",
+                       # 05/12 12:47: fastapi-sample listed its red master test as a proposal instead of fixing it.
+                       "Une ligne `TEST_ROUGE` de l'étape 1 est une porte rouge", "Il ne figure jamais dans `Propositions`"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
         # 30/11 17:36: gpt-4.1 copied the internal dir name from this message into its read path.
