@@ -94,6 +94,37 @@ class Parsing(unittest.TestCase):
             self.assertEqual(triage.reconciliation(clone, ["docs/b.md"], now)["status"], "à faire")
             self.assertEqual(triage.reconciliation(clone, ["docs/a.md"], now)["status"], "FAIL")
 
+    def test_roadmap_imposes_the_first_open_item_not_parked(self):
+        # 05/12 14:47: gpt-4.1 picked an item itself, "verified" it and committed nothing.
+        doc = "\n".join([
+            "> Réconciliation mise à jour le 2026-12-05", "## P0 — Priorités",
+            "| ID | Travail | Preuve |", "| --- | --- | --- |",
+            "| **H05** — FastAPI | **Couverture** Cloud ↔ TrueNAS, [runbook](r.md) | GET |",
+            "| **H17** — Compose | Réconciliation Backstage V2 | test |",
+            "| **H02** | Ancien lot | **Fait** le 03/11 |",
+            "| **H21** | FreshRSS → Langfuse | GET |",
+            "## Décisions terminées — ne pas rouvrir", "| ID | Décision | Date |", "| --- | --- | --- |",
+            "| **H01** | Retenu | 01/11 |"])
+        with tempfile.TemporaryDirectory() as d:
+            clone = Path(d)
+            subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+            (clone / "docs/runbooks").mkdir(parents=True)
+            (clone / "docs/roadmap.md").write_text(doc)
+            (clone / "docs/runbooks/2026-12-04-openclaw-roadmap-pass.md").write_text(
+                "| item | classe | blocage | commande |\n|---|---|---|---|\n| H05 | RUNTIME | TrueNAS | `curl` |\n")
+            (clone / "x.py").write_text("# TODO: retry on timeout\n")
+            subprocess.run(["git", "add", "."], cwd=clone, check=True)
+            rm = triage.roadmap(clone, ["docs/roadmap.md", "docs/absent.md"])
+        self.assertEqual([i["id"] for i in rm["open"]], ["H05 — FastAPI", "H17 — Compose", "H21"])
+        self.assertEqual(rm["open"][0]["title"], "Couverture Cloud ↔ TrueNAS, runbook")
+        self.assertEqual((rm["next"]["id"], rm["parked"]), ("H17 — Compose", ["H05"]))
+        self.assertEqual(rm["todo"], ["x.py:1:# TODO: retry on timeout"])
+        st = {"merge": "déjà à jour", "branch": "b", "today": "20261205", "prs": [], "ci": [], "roadmap": rm,
+              "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
+        item = triage.choose_item("fastapi-sample", st, {"status": "PASS", "tests": {}})
+        self.assertIn("ROADMAP : traite l'item `H17 — Compose` (Réconciliation Backstage V2, `docs/roadmap.md`)", item)
+        self.assertIn("une doc seule ne compte pas", item)
+
 
 class Contract(unittest.TestCase):
     def test_every_agent_repository_has_a_gate_and_the_apply_installs_it(self):

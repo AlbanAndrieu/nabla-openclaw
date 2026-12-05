@@ -200,9 +200,11 @@ première source. Un test qui fige cet en-tête (seconde commande) change dans
 le même commit. Commit `docs(roadmap): reconcile with master <sha court>` :
 il justifie la PR, sans remplacer le commit de code.
 
-Puis **liste** les items ouverts (ni `DONE` ni `ACCEPTED`) : identifiant et
-titre des 10 premiers. « Aucun item traitable » sans cette liste est une passe
-ratée. Classe chaque item, par priorité :
+`pass-triage start` liste les items ouverts des tableaux de roadmap (ligne
+`Roadmap`) et son `ITEM : ROADMAP` impose le premier que le dernier runbook
+n'a pas parqué ; sans tableau exploitable, il propose un `TODO`/`FIXME` du
+code. Complète la liste depuis les sources si besoin : « Aucun item traitable »
+sans cette liste est une passe ratée. Classe l'item imposé, puis les suivants :
 
 | Classe | Critère | Action |
 |---|---|---|

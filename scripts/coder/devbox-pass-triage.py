@@ -49,6 +49,11 @@ RED_CI = {"failure", "startup_failure", "timed_out"}
 RED_CHECK = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
 TO_FIX = ("CONFLIT", "CHECK_ROUGE", "BEHIND")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Roadmap tables: an item identifier (H05, BB-02, A1), a row already done, a section that is not backlog.
+ITEM_ID = re.compile(r"\b[A-Z]{1,3}-?\d{1,3}[a-z]?\b")
+DONE_ROW = re.compile(r"(?i)\*\*(?:fait|done|accepted|terminé|réceptionné|retiré)\b|\b(?:DONE|ACCEPTED)\b|✅")
+CLOSED_SECTION = re.compile(r"(?i)termin|réceptionn|historique|décisions|sources|contrat|autorités|jalons|convention|référence|intégrés|état")
+LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MONTHS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 
 
@@ -250,6 +255,44 @@ def reconciliation(clone, sources, now=None):
             "line": lines[0][:160] if lines else "aucun en-tête de réconciliation"}
 
 
+def open_items(text):
+    """Open rows of the roadmap tables: header, done rows and closed sections left out."""
+    items, heading, in_table = [], "", False
+    for line in text.splitlines():
+        if line.startswith("#"):
+            heading, in_table = line, False
+            continue
+        row = line.startswith("|")
+        header, in_table = row and not in_table, row
+        if (not row or header or re.fullmatch(r"\|[\s:|-]+\|", line.strip()) or CLOSED_SECTION.search(heading)
+                or DONE_ROW.search(line)):
+            continue
+        cells = [LINK.sub(r"\1", c).replace("**", "").replace("`", "").strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 3:
+            items.append({"id": cells[0][:50], "title": next((c for c in cells[1:] if len(c) > 3), cells[1])[:90]})
+    return items
+
+
+def item_ids(text):
+    return {i for i in ITEM_ID.findall(text) if not re.fullmatch(r"P\d", i)}  # P0, P1: priorities, not items
+
+
+def roadmap(clone, sources):
+    """Open items by source priority, minus those the last pass runbook parked as RUNTIME or DÉCISION.
+    The identifier may sit in the title column (nabla-compose ranks: `| 1 | H17 — Backstage V2 |`)."""
+    items = [dict(i, source=s) for s in sources if (clone / s).is_file()
+             for i in open_items((clone / s).read_text(encoding="utf-8", errors="replace"))]
+    books = sorted(clone.glob("docs/runbooks/*roadmap*.md"))
+    parked = set()
+    for line in books[-1].read_text(encoding="utf-8", errors="replace").splitlines() if books else []:
+        if line.startswith("|") and re.search(r"RUNTIME|DÉCISION", line):
+            parked |= item_ids(line.split("|")[1])
+    todo = git(clone, "grep", "-nE", r"\b(TODO|FIXME)\b", "--", "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh")[1]
+    return {"open": items, "next": next((i for i in items if not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
+            "parked": sorted(parked), "runbook": str(books[-1].relative_to(clone)) if books else None,
+            "todo": [line[:160] for line in todo.splitlines()[:3]]}
+
+
 def services(root):
     try:
         d = json.loads((root / "status/homelab-health.json").read_text(encoding="utf-8"))
@@ -383,7 +426,17 @@ def choose_item(repo, st, chk):
     if rec["status"] == "FAIL":
         return "ROADMAP : aucune source de roadmap dans le clone : étape 4 en FAIL, note-le au compte rendu."
     first = f"réconcilie d'abord `{rec['sources'][0]}` avec master (étape 4), puis " if rec["status"] == "à faire" else ""
-    return f"ROADMAP : {first}implémente le premier item CODE de {', '.join(rec['sources'])} (étape 4)."
+    rm = st.get("roadmap") or {}
+    if rm.get("next"):
+        target = f"traite l'item `{rm['next']['id']}` ({rm['next']['title']}, `{rm['next']['source']}`)"
+    elif rm.get("todo"):
+        target = f"traite le `TODO` `{rm['todo'][0]}`"
+    else:
+        target = f"implémente le premier item CODE de {', '.join(rec['sources'])}"
+    # 05/12 14:47: gpt-4.1 picked H05 itself, "verified" it and committed nothing.
+    return (f"ROADMAP : {first}{target}. Classe-le (étape 4) : `CODE`, implémente-le ; `RUNTIME` ou `DÉCISION`, "
+            "implémente sa part code (test de contrat, script de réception, validation hors ligne) et parque le "
+            f"reste. Le but est un commit de code (script, test, correctif) : une doc seule ne compte pas. Commit, puis {check_cmd}.")
 
 
 def ci_line(ci, tests=None):
@@ -416,6 +469,7 @@ def triage(repo, root, clone, tdir, phase):
     st["prs"] = None if prs is None else classify_prs(prs, st["branch"])
     st["ci"] = master_ci(clone)
     st["reconciliation"] = reconciliation(clone, REPOS[repo][1])
+    st["roadmap"] = roadmap(clone, REPOS[repo][1])
     st["services"] = services(root)
     save(tdir / "state.json", st)
     phase("porte hors ligne (gate.log)")
@@ -433,6 +487,10 @@ def triage(repo, root, clone, tdir, phase):
         f"CI master : {ci_line(st['ci'], chk.get('tests'))}",
         f"PR ouvertes : {prs_line}",
         f"Réconciliation : {rec['status']} ({rec['line']})",
+        "Roadmap : {} items ouverts ; suivants : {}{}".format(
+            len(st["roadmap"]["open"]), " ; ".join(f"{i['id']} ({i['title'][:40]})" for i in st["roadmap"]["open"][:5]) or "aucun",
+            f" ; parqués dans {st['roadmap']['runbook']} : {', '.join(st['roadmap']['parked'])}" if st["roadmap"]["parked"] else ""),
+        "Cibles code (TODO/FIXME) : " + (" ; ".join(st["roadmap"]["todo"]) or "aucune"),
         f"ITEM : {choose_item(repo, st, chk)}",
         f"Ensuite : étapes 3 et 4 de la skill si le temps le permet, puis `/home/coder/bin/pass-triage report {repo}`.",
     ])}
@@ -503,7 +561,7 @@ def report(repo):
             "Commits : " + (" ; ".join(commits) or "aucun"),
             "PR ouvertes : " + (" ; ".join(f"#{p['number']} {p['state']} → <action>" for p in st["prs"] or []
                                            if p["state"] != "OK") or "<sans objet : retire la ligne>"),
-            "Roadmap : <n> items ouverts ; traités : <identifiants> ; réconciliation "
+            f"Roadmap : {len((st.get('roadmap') or {}).get('open', []))} items ouverts ; traités : <identifiants> ; réconciliation "
             + ("faite" if reconciled else "déjà du jour" if st["reconciliation"]["status"] == "déjà du jour" else "NOT_RUN"),
             "Propositions :", "1. <fichier:ligne> : <amélioration> (<preuve de cette passe>, <effort>)", "2. …", "3. …",
             "Blocages : " + (" ; ".join(blockers + main.get("notes", [])) or "<n> RUNTIME, <n> DÉCISION ; principal : <…>"),
