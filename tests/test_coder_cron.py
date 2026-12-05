@@ -34,12 +34,18 @@ class CoderCron(unittest.TestCase):
         overrides = dict(re.findall(r'\n  ([a-z-]+)\) schedule="[^"]+" timeout=\d+ model=(\S+)', script))
         # 04/12: the daily job runs on the coding model; 05/12: the roadmap passes too (gpt-4.1
         # skipped written rules). The referee and the security audit keep gpt-4.1.
+        # 05/12 13:43: codex without reasoning stopped after the clone; its jobs run with thinking medium.
+        self.assertIn('[[ $model == */gpt-5.3-codex ]] && thinking=medium', script)
+        self.assertIn("${thinking:+--thinking $thinking}", script)
         self.assertEqual(overrides, {NAME: "litellm-coder/gpt-5.3-codex",
                                      **{f"{r}-{ROADMAP}": "litellm-coder/gpt-5.3-codex" for r in REPOS}})
         for ref in overrides.values():
             provider, _, model = ref.partition("/")
             self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
             self.assertIn(model, [m["id"] for m in seed["models"]["providers"][provider]["models"]])
+            # Without `reasoning: true`, OpenClaw sends no reasoning_effort and --thinking does nothing.
+            entry = next(m for m in seed["models"]["providers"][provider]["models"] if m["id"] == model)
+            self.assertTrue(entry.get("reasoning"), model)
         self.assertIn("${model:+--model $model}", script)
 
     def test_message_keeps_the_guardrails(self):
@@ -232,7 +238,7 @@ class RoadmapPassCron(unittest.TestCase):
                        "Une ligne `TEST_ROUGE` de l'étape 1 est une porte rouge", "Il ne figure jamais dans `Propositions`",
                        # 05/12 13:41: gpt-5.3-codex announced three tool calls, made none, then NO_REPLY in 11 s.
                        "un message sans appel d'outil termine ton tour", "N'annonce pas un appel, fais-le",
-                       "`NO_REPLY` exige au moins les appels `read` de la skill"):
+                       "`NO_REPLY` exige, dans ce tour, la lecture de la skill", "jusqu'à sa ligne `gate_exit=`"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
         # 30/11 17:36: gpt-4.1 copied the internal dir name from this message into its read path.

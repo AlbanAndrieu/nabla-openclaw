@@ -72,9 +72,11 @@ de réception, validation hors ligne) devient le commit de la passe.
 Réponds exactement `NO_REPLY`, sans autre texte, quand la passe n'apporte rien
 de nouveau : aucun commit, aucune PR ouverte ni poussée, aucun nouveau
 blocage, aucun échec (porte, CI, push), même déjà signalé. Le briefing du matin compte ces
-passes silencieuses. `NO_REPLY` exige au moins les appels `read` de la skill
-et `exec` du clone de ce tour : sans eux, la passe n'a rien établi ; reprends
-à la première action, jamais `NO_REPLY` ni compte rendu inventé.
+passes silencieuses. `NO_REPLY` exige, dans ce tour, la lecture de la skill,
+le clone et les commandes de l'étape 1 : `CI_ROUGE`, `TEST_ROUGE` et la porte
+jusqu'à sa ligne `gate_exit=`. Sans ces sorties, la passe n'a rien établi :
+lance-les, jamais `NO_REPLY` ni compte rendu inventé (05/12 13:43 :
+gpt-5.3-codex a conclu `NO_REPLY` juste après le clone, `master` rouge).
 Si la skill reste introuvable après la seconde lecture, ou qu'une étape bloque tout, commence par
 `AUTOMATION_FAILED` et dis ce qui a échoué et ce que tu as tenté.
 

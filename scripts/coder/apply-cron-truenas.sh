@@ -72,14 +72,19 @@ REMOTE
   ssh -o BatchMode=yes truenas "$install_cmd" < scripts/coder/security-audit-run.py
 fi
 
+# gpt-5.3-codex without reasoning (05/12 13:43): 71 output tokens for a whole pass, NO_REPLY after
+# the clone without running step 1. LiteLLM maps reasoning_effort for the fallbacks (Claude:
+# adaptive thinking; gpt-4.1: dropped by drop_params).
+thinking=""
+[[ $model == */gpt-5.3-codex ]] && thinking=medium
 # The message goes through stdin: it holds quotes and backticks.
 ssh -o BatchMode=yes truenas "sudo -n docker exec -i openclaw-gateway sh -c 'node openclaw.mjs cron add \
   --declaration-key $name --name $name --agent coder --session $session \
-  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} \
+  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} ${thinking:+--thinking $thinking} \
   --announce --channel telegram --to $group $thread \
   --message \"\$(cat)\"'" < <(if [[ $name == *-roadmap-pass ]]; then
     sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md
   else
     cat "policies/cron/$name.message.md"
   fi)
-echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model})"
+echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model}${thinking:+, thinking $thinking})"
