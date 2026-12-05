@@ -3,8 +3,9 @@
 > Décision du propriétaire (05/12) : gratuit, open source et auto-hébergé.
 > La roadmap est acceptée ; le choix du moteur et le déploiement restent
 > soumis aux preuves. Voir [évaluation et architecture homelab](factory-evaluation.md).
-> Fabro est le premier candidat libre, OpenHands le deuxième ; Symphony et
-> Temporal sont des références/fallbacks. Pas d'orchestrateur maison avant
+> Choix révisé : OpenHands premier candidat libre, Fabro challenger ; Symphony
+> et Temporal références/fallbacks. Remplacement intégral de la devbox
+> autorisé ; [contrat des adaptateurs et bascule](factory-adapters.md). Pas d'orchestrateur maison avant
 > comparaison et pas de Factory/Droid commercial comme cible principale.
 
 ## Constat
@@ -28,31 +29,18 @@ de reprise, ou être supprimée après revue.
 
 ## Architecture cible
 
-```mermaid
-flowchart TD
-    TG[Telegram : conversation opérateur] --> I[Admission authentifiée et périmètre]
-    GH[GitHub : PR / roadmap / CI] --> I
-    C[Cron : échéances] --> I
-    I --> Q[(File durable de tâches et preuves)]
-    Q --> O[Orchestrateur déterministe]
-    O --> P[pass-triage : un moteur commun et extensions]
-    P --> W[Worker de code isolé : devbox]
-    W --> V[Tests indépendants et revue du diff]
-    V -->|Échec ou incomplet| Q
-    V -->|Preuves suffisantes| R[Publication Draft à SHA exact]
-    R --> Q
-    Q --> N[Compte rendu français PR + Telegram]
-    Q --> A[Attente d'autorisation ou réception Workstation]
-    A -->|Retour authentifié| I
-```
-
+Voir [l'architecture hybride](factory-evaluation.md#architecture-révisée-proposition-technique-pas-déployée).
+Le plan de contrôle OpenHands Community est validé sur Talos, privé et
+mono-utilisateur ; workers CPU isolés sur Talos ou Workstation, futur GPU
+Talos pour Ollama via LiteLLM. TrueNAS conserve le Gateway et les services
+partagés. L’activation dépend des mesures et de la recette.
 OpenClaw reste la passerelle conversationnelle, pas le seul orchestrateur.
-La devbox reste un worker sans accès aux secrets, au LAN privé hors lecture
-déjà autorisée, au socket Docker, aux cartes ni au HOME de la Workstation.
-Le contrôleur de publication doit à terme être distinct du worker (GitHub
-App à jetons éphémères, rulesets, une Draft par périmètre, pas de merge).
-Les tests d'acceptation indépendants restent non modifiables par le worker.
-Aucun abonnement supplémentaire, port, secret, accès ou nouvel orchestrateur
+La devbox n'est plus une dépendance cible : abandon/remplacement complet
+possible, en conservant pass-triage, les gates et les autorisations
+minimales. Le contrôleur de publication doit être distinct du worker
+(GitHub App à jetons éphémères, rulesets, une Draft par périmètre, pas de merge).
+Les tests d'acceptation restent non modifiables par le worker.
+Aucun abonnement supplémentaire, port, secret, accès ou nouveau service
 n'est activé par ce document.
 
 ## Alternatives étudiées
@@ -62,7 +50,7 @@ n'est activé par ce document.
 | [OpenClaw sessions et sous-agents](https://docs.openclaw.ai/concepts/session-tool) / [cron](https://docs.openclaw.ai/cli/cron) | Entrées conversationnelles et déclenchement | Conserver. Les capacités et autorisations de sessions sont distinctes ; vérifier la compatibilité avec la version déployée avant toute évolution. |
 | [StrongDM Software Factory](https://factory.strongdm.ai/) / [Attractor](https://github.com/strongdm/attractor) | Spécifications, scénarios indépendants et développement non interactif | Inspiration pour séparer planification, implémentation et validation. Ne pas adopter la suppression de revue humaine dans un homelab de sécurité. Attractor est une spécification, pas un service de production prêt à installer. |
 | [Temporal](https://docs.temporal.io/durable-execution) | Orchestration durable, activités, reprises, signaux | Candidat si le prototype minimal justifie le coût opérationnel. L'idempotence des effets GitHub reste à coder. |
-| [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) | Worker de code programmable derrière API | Comparer au worker OpenClaw ; isoler sur Workstation, aucun accès Docker depuis le Gateway. |
+| [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) | Worker de code programmable derrière API | Premier candidat avec Agent Canvas et Automation ; workers isolés, aucun accès Docker depuis le Gateway. |
 | [Dagger](https://docs.dagger.io/0.20.2/) | Pipelines et environnements de build/test reproductibles | Candidat pour la qualité des gates, pas un remplacement de la file des demandes du propriétaire. Ne pas dupliquer just/CI. |
 
 ## Phase A — correction immédiate dans pass-triage (#57)
@@ -108,7 +96,7 @@ Pas de base sur NFS.
 États : REÇU -> AUTORISÉ -> TRIAGE -> CODE -> TEST -> REVUE -> DRAFT ->
 ATTENTE_RÉCEPTION -> ACCEPTED. État de reprise : À_REPRENDRE, ÉCHEC_OBSERVÉ,
 ATTENTE_DÉCISION ; conserver le statut CODED/TESTED/DEPLOYED/ACCEPTED/NOT_RUN
-de chaque livrable distinctement. Clé d'idempotence dépôt+PR+source+version ;
+de chaque livrable distinctement. Clé d'idempotence dépôt+source+version, PR dans l'empreinte immuable ;
 verrou/par dépôt/PR, bail expirant, contrôle SHA/base avant effet externe.
 La tâche n'est terminée que sur preuve et reçu, pas sur texte final LLM.
 Échéance : détecter un tour fini sans outil, rejouer la phase bornée,
@@ -141,12 +129,12 @@ d'un worker interrompu. Mesurer avant d'augmenter la fréquence ou le budget.
 
 ## Recette et rollback
 
-Après revue et merge humain, vérifier le pin de nabla-compose ; depuis une
-Workstation autorisée, consulter docs/coder-agent.md et appliquer le skill
-et le moteur avec `just truenas-apply-coder` hors passe active. Réappliquer
-les messages versionnés avec `just truenas-apply-coder-cron all` si le plan
-de déploiement est approuvé. Ouvrir un nouveau sujet Telegram (les anciens
-gardent la copie du skill). Vérifier un seul job de test autorisé, le reçu
-de commentaire et le SHA, puis le passage suivant. Rollback : réinstaller le
-pin précédent, ne pas redémarrer pendant une passe et conserver les preuves.
-DEPLOYED / ACCEPTED : NOT_RUN.
+SF-01 est le correctif historique livré en code ; le reprovisionnement legacy
+est désormais verrouillé. La décision du propriétaire autorise le big bang :
+ne pas réappliquer les skills/cron de la devbox pour une transition progressive.
+La recette et la séquence de retrait sont dans [factory-adapters.md](factory-adapters.md#big-bang--retirer-tous-les-chemins-historiques-avant-le-nouveau-writer).
+Les 8 jobs historiques et tout job runtime supplémentaire doivent être
+arrêtés avant l'unique writer de remplacement. Le retrait des sessions,
+accès, App et dépendances se fait seulement après backup/recette ; les autres
+agents/gateway et notifications restent hors périmètre. Aucun déploiement
+ne découle du seul merge. DEPLOYED / ACCEPTED : NOT_RUN.

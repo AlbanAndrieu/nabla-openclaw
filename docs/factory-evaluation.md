@@ -6,19 +6,19 @@ de déploiement implicite ou de nouveau périmètre GitHub. Les frais matériels
 électriques et éventuels appels GPT/Claude restent distincts du prix du logiciel.
 Aucun fallback cloud automatique pour le profil local-only.
 
-**Recommandation documentaire :** Fabro en premier pilote, OpenHands Agent
-Canvas + SDK + Automation en second ; Symphony comme modèle d'orchestration et
+**Décision révisée (05/12, validée par le propriétaire) :** OpenHands
+Community Agent Canvas + SDK + Automation sur Talos, privé et mono-utilisateur ; Fabro en contre-épreuve ;
+Symphony comme modèle d'orchestration et
 éventuel prototype alternatif ; Temporal seulement si aucun moteur existant
 ne remplit les critères de durabilité. Ne pas développer un autre
-orchestrateur ni un second pass-triage avant la comparaison. Cette préférence
-est une hypothèse de recherche, pas une décision de déploiement.
+orchestrateur ni un second pass-triage avant la comparaison. Le choix du pilote Helm est validé ; l'activation réelle reste soumise à recette.
 
 ## Comparatif vérifié sur documentation amont
 
 | Candidat | Licence et rôle | Intérêt | Écart / risque à vérifier | Rang pilote |
 | --- | --- | --- | --- | --- |
-| [Fabro](https://github.com/fabro-sh/fabro) | MIT ; factory avec workflows DOT, branches conditionnelles, étapes de scripts, validation humaine, checkpoints et UI/API | Multi-modèles, LiteLLM/Ollama, moteur de workflows et réception | Serveur mono-réplique, stockage privé ; Docker socket du compose standard équivaut à root ; publication Git/PR et checkpoints gérés à neutraliser ; demander parité pass-triage | 1 |
-| [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) + [SDK](https://github.com/OpenHands/software-agent-sdk) + [Automation](https://github.com/OpenHands/automation) | MIT pour ces trois composants communautaires ; contrôle des agents, API, événements et planning | Agents ACP et modèles locaux, automations GitHub ; interface self-hosted | Tester reprise/idempotence/approbations exactes ; plusieurs composants ; ne pas confondre avec [Enterprise](https://github.com/OpenHands/enterprise) commercial | 2 |
+| [Fabro](https://github.com/fabro-sh/fabro) | MIT ; factory avec workflows DOT, branches conditionnelles, étapes de scripts, validation humaine, checkpoints et UI/API | Multi-modèles, LiteLLM/Ollama, moteur de workflows et réception | Serveur mono-réplique, stockage privé ; Docker socket du compose standard équivaut à root ; publication Git/PR et checkpoints gérés à neutraliser ; demander parité pass-triage | 2 |
+| [OpenHands Agent Canvas](https://github.com/OpenHands/OpenHands) + [SDK](https://github.com/OpenHands/software-agent-sdk) + [Automation](https://github.com/OpenHands/automation) | MIT pour ces trois composants communautaires ; contrôle des agents, API, événements et planning | Agents ACP et modèles locaux, automations GitHub ; interface self-hosted | Tester reprise/idempotence/approbations exactes ; plusieurs composants ; ne pas confondre avec [Enterprise](https://github.com/OpenHands/enterprise) commercial | 1 |
 | [Symphony](https://github.com/openai/symphony) | Apache-2.0 ; orchestration par tickets, prototype Elixir | Workspace par ticket, supervision et reprise, adaptateur GitHub Issues, workflow versionné | Prototype explicitement pour évaluation ; implémentation de référence liée à Codex App Server ; un adaptateur multi-modèles et des preuves restent à valider avec LiteLLM | 3 |
 | [Temporal](https://github.com/temporalio/temporal) | MIT ; serveur de workflow durable | Timers, reprise, signaux et approbations, exécutable localement | Pas d'agent de programmation ni de gestionnaire PR : il faudrait coder un adaptateur ; serveur/DB supplémentaires, coût mémoire | 4 / fallback |
 | [StrongDM Attractor](https://github.com/strongdm/attractor) | Apache-2.0 ; spécifications uniquement | Graphe, agent loop et stratégies de validation | Pas une application prête à déployer, donc ne pas réimplémenter si Fabro convient | Référence |
@@ -46,93 +46,98 @@ Ce ne sont ni des versions déployées ni des artefacts de release validés.
 | strongdm/attractor | `fb57a55ed97372a27ac90102f436947e29f48426` |
 | temporalio/temporal | `d9be6bb79636fe8bf7d42ad7b396776679732a79` |
 
-### Pourquoi Fabro en premier
+### Pourquoi OpenHands en premier, pourquoi conserver Fabro
 
-Il propose directement des graphes de travail, checkpoints Git, gates humaines,
-API et UI, plusieurs fournisseurs de modèles ; la documentation décrit
-explicitement LiteLLM et Ollama. Sa distribution officielle se prête à un
-service local sans SaaS obligatoire. C'est le plus proche de la vision
-Software Factory sans redévelopper les primitives de workflow.
-**Critère éliminatoire** : pas d'écriture GitHub automatique hors de la PR
-autorisée ni de branches checkpoint supplémentaires, et pas de socket Docker
-de l'hôte réel dans l'application. Le ticket amont #240 indique que des
-contrôles de branches ont été introduits ; la compatibilité effective de
-la version choisie doit être mesurée, pas supposée. Le mode local ne crée
-pas d'isolation : ne jamais l'exécuter dans le HOME ou un clone de travail actif.
+Les pages GitHub amont consultées le 05/12 montrent environ **94,3 k étoiles**
+pour OpenHands et **1,7 k** pour Fabro (comptes évolutifs, pas une mesure de
+qualité ou de sécurité). La communauté, l'écosystème SDK/ACP, le contrôle
+multi-agents et les backends distants justifient OpenHands en premier. Son
+[architecture de backends](https://github.com/OpenHands/docs/blob/main/openhands/usage/agent-canvas/backends.mdx)
+comprend Agent Server et Automation Server ; une seule autorité doit
+orchestrer les travaux, et la fédération de runners doit être vérifiée.
 
-OpenHands est un bon deuxième candidat si Fabro ne s'intègre pas à la
-séparation contrôleur/worker, ou si ACP et les agents interchangeables sont
-plus importants que ses graphes. Symphony est une bonne référence pour
-l'admission par tickets, mais ne justifie pas à lui seul un nouveau moteur.
+Fabro reste distinctif :
+[workflows versionnés en Graphviz DOT](https://github.com/fabro-sh/fabro/blob/main/docs/public/core-concepts/workflows.mdx),
+étapes de scripts, conditions, boucles de correction, checkpoints et gates
+humaines, routage multi-modèles par étape. Cela répond directement aux tours
+sans outil et aux rapports non fondés observés avec OpenClaw. Ce n'est pas
+une preuve d'exécution ou de reprise correcte ; retenir Fabro seulement si
+ses contrôles compensent l'écart de maturité/adoption et si OpenHands ne
+satisfait pas le contrat. Symphony reste une référence d'admission par ticket.
 
-## Architecture retenue pour le pilote (proposition technique, pas déployée)
+Critères éliminatoires communs : aucune publication automatique hors Draft
+autorisée, branche checkpoint distante parasite, accès socket Docker hôte,
+HOME actif ou clé d'écriture dans un worker. Pour Fabro, vérifier les
+contrôles de branche (#240) et le comportement de la version retenue ; le
+mode local ne fournit pas d'isolation. Pour OpenHands, vérifier l'isolation
+par run et la reprise native, car l'édition communautaire ne doit pas être
+confondue avec les fonctions Enterprise. Le
+[chart Helm](https://github.com/OpenHands/OpenHands/tree/main/helm/agent-canvas)
+est expérimental, single-tenant et sans authentification ni isolation native
+par run. Ne pas exposer l'UI directement, ne pas accorder de RBAC admin.
+
+## Architecture révisée (proposition technique, pas déployée)
 
 ```mermaid
 flowchart TB
     H[Propriétaire : Telegram / revue GitHub]
     GH[GitHub : roadmap / PR Draft / CI]
-    subgraph CP[TrueNAS - services existants]
+    subgraph NAS[TrueNAS - services partagés]
       OC[OpenClaw : admission et notification]
       L[LiteLLM : clés et budgets par projet]
       LF[Langfuse : traces expurgées]
       Z[Stockage privé : reçus / sauvegarde]
     end
-    subgraph WS[Workstation - zone de calcul]
-      GPU[Ollama / GPU - inférence]
-      subgraph VM[VM Linux dédiée et isolée - pilote]
-        F[Une factory : Fabro OU OpenHands]
-        R[(État durable natif du moteur)]
-        S[Sandbox par tâche - clone jetable]
-        V[Vérificateur indépendant / pass-triage]
-        P[Service de publication distinct - après pilote]
-        F --> R
-        F --> S
-        S -->|Patch + SHA| V
-        V -->|Preuves à SHA exact| P
-      end
+    subgraph Talos[Talos - plan de contrôle privé]
+      F[OpenHands Community - un Automation Server]
+      R[(PVC bloc RWO - état natif)]
+      S[Workers CPU isolés]
+      F --> R
+      R -->|Sauvegarde chiffrée| Z
+      F --> S
     end
+    subgraph WS[Workstation - calcul isolé]
+      W[Workers distants VM ou pods isolés]
+      GPU[Futur GPU Talos - Ollama]
+    end
+    V[Vérificateur indépendant / pass-triage]
+    P[Publication distincte]
     H --> OC
     GH --> OC
-    OC -->|Demande authentifiée / idempotence| F
-    F -->|Reçu / état attesté| OC
-    F -->|clé scoped, endpoint interne| L
+    OC -->|Admission authentifiée après recette| F
+    F -->|Reçu et statut| OC
+    F --> W
+    S --> V
+    W --> V
+    V -->|Preuves à SHA exact| P
+    S --> L
+    W --> L
     L --> GPU
     L --> LF
-    R -->|Sauvegarde expurgée ou chiffrée| Z
-    P -->|PR Draft seulement - après validation| GH
+    P -->|PR Draft après validation| GH
     OC --> H
 ```
 
-**Emplacement et frontière de confiance :**
-- TrueNAS reste passerelle existante, notifications, stockage privé et services
-  d'observabilité. Ne pas installer le compose Fabro upstream sur TrueNAS :
-  son socket Docker hôte permettrait des opérations root. La VM de pilote
-  est sur la Workstation si les ressources le permettent ; 2 vCPU/4 Gio RAM
-  et 1 worker sont un point de départ à mesurer, pas un minimum attesté.
-  Les builds/Node peuvent nécessiter davantage ; augmenter uniquement après
-  mesures. Pas de socket hyperviseur, HOME, partage NFS personnel, GPU direct,
-  clé YubiKey, Vaultwarden, fichiers de secrets ni accès à la VM d'administration.
-- Le serveur Fabro pour le pilote peut gérer **uniquement** le daemon Docker
-  interne à une VM jetable. Le socket de ce daemon n'est jamais monté dans
-  les workers. Les workers sont non-privilégiés, réseaux et mounts limités ;
-  le firewall de la VM et le proxy refusent les adresses privées non autorisées,
-  les métadonnées cloud, le NAS et les accès directs à Internet. Les ACL Docker
-  ne sont pas une frontière suffisante contre la sortie de conteneur.
-- Pas de port public : UI/API privées via contrôle d'accès et TLS ; commencer
-  par lien local/SSH pour l'opérateur. Aucun tunnel Tailscale ni webhook public
-  obligatoires. Préférer polling GitHub autorisé + API de soumission privée.
-  Si l'on ajoute plus tard un webhook, signature, replay protection, idempotence,
-  filtrage des événements et authentification côté admission.
-- Fabro documente un stockage `/storage` exclusif (une réplique), contenant
-  aussi des données sensibles. Le garder sur disque local privé de la VM,
-  sauvegarde chiffrée et restauration testée, pas de montage partagé avec un
-  worker. Ne pas stocker directement DB/WAL sur NFS. Le même principe vaut
-  pour OpenHands ; aucun nouveau PostgreSQL si le moteur n'en a pas besoin.
-- Si Workstation éteinte, la factory/LLM peuvent être indisponibles. L'admission
-  ne promet pas d'exécution : conserver le retour autorisé sur la PR selon
-  SF-01 ou un petit outbox local privé avec reçu confirmé. À la reprise,
-  réconcilier la même clé idempotente. Seul le moteur élu possède l'état
-  d'exécution ; l'outbox éventuel ne devient pas un deuxième ordonnanceur.
+Talos héberge le plan de contrôle choisi, disponible indépendamment du futur
+GPU. Le chart communautaire déploie une réplique tout-en-un ; aucun accès
+direct public, pas de rôle admin Kubernetes et pas de stockage NFS pour
+SQLite. Le chart ne constitue pas un sandbox par tâche. Les workers CPU ou
+Workstation privés et la fédération avec une autorité unique restent à
+recetter ; les tâches nécessitant une Workstation arrêtée attendent. TrueNAS
+conserve le Gateway, les services d'inférence/observabilité et les sauvegardes,
+pas la factory. Le GPU existant ne change pas de propriétaire de manière
+implicite : vérifier passthrough, pilotes et retour arrière avant déplacement.
+
+Le compose Fabro upstream monte le socket Docker équivalent root : seulement
+un daemon interne à une VM jetable, jamais celui de TrueNAS/Workstation.
+Aucun socket dans les workers, partage personnel, accès Vaultwarden,
+YubiKey ou réseau admin. Egress allowlist au firewall/proxy de VM et UI/API
+privées avec authentification et TLS. Stockage natif/single replica sur
+disque local privé, sauvegarde expurgée/chiffrée et restauration testée ; pas
+de DB/WAL sur NFS. Une VM 2 vCPU/4 Gio avec un worker est une hypothèse de
+pilote à mesurer, pas un minimum attesté. Aucun port public nécessaire.
+
+Voir [les adaptateurs et la procédure de remplacement intégral](factory-adapters.md).
 
 ### Cycle de travail et responsabilités
 
@@ -188,11 +193,11 @@ durées, reprises, vrais TESTED et qualité de communication.
 | --- | --- | --- | --- |
 | SF-02a études upstream + matrice | Mainteneur nabla-openclaw | Licences, déploiement local, limites sécurité, rang | CODED (documentation) |
 | SF-02b contrat de mesures | Mainteneur nabla-openclaw | 13 scénarios communs et vérification de reçus hors ligne | CODED/TESTED (fixtures, pas candidats) |
-| SF-02c pilote Fabro | Opérateur homelab avec mainteneur | Version/digest et provenance, VM isolée, modèle local-only, mêmes 13 scénarios | NOT_RUN |
-| SF-02d contre-épreuve OpenHands | Même périmètre | Agent Canvas + SDK + Automation libres ; comparer résultats et empreinte | NOT_RUN |
+| SF-02c pilote OpenHands | Opérateur homelab avec mainteneur | Version/digest et provenance, VM isolée, modèle local-only, mêmes 13 scénarios | NOT_RUN |
+| SF-02d contre-épreuve Fabro | Même périmètre | Graphe DOT + scripts/gates ; comparer résultats et empreinte | NOT_RUN |
 | SF-02e Symphony/Temporal si échec | Mainteneur | Éviter nouvelle implémentation si un framework satisfait les gates ; compare coûts/maintenabilité | NOT_RUN |
 | SF-03 benchmarks et choix | Opérateur + mainteneur | Même fixture, mêmes budgets/temps/configs et 3 répétitions minimum ; aucune faille de garde-fou | NOT_RUN |
-| SF-04 migration encadrée | Mainteneurs OpenClaw/Compose/Workstation | Shadow mode, 1 repo, arrêt exclusif du cron correspondant, rollback vérifié | NOT_RUN |
+| SF-04 remplacement intégral | Mainteneurs OpenClaw/Compose/Workstation | Big bang autorisé ; tous les anciens jobs/écrivains arrêtés, rollback vérifié | NOT_RUN |
 
 Les treize scénarios sont versionnés dans
 [`policies/factory/evaluation.v1.json`](../policies/factory/evaluation.v1.json),
@@ -236,20 +241,21 @@ Les tests actuels ne vérifient que le validateur et la cohérence du format.
 
 ## Prochaine passe opérateur, pas d'installation automatique
 
-Préparer un environnement jetable sur Workstation autorisée, vérifier capacité
+Préparer le namespace privé du pilote Talos avec le chart communautaire épinglé et des workers jetables autorisés, vérifier capacité
 CPU/RAM/disque disponible et installer un artefact stable épinglé (pas nightly,
 `curl | sh`, ni téléchargement/exécution automatique d'un script de dépôt).
 Vérifier signature/provenance, noter digest, interdire egress non prévu,
 vérifier firewall, permissions, isolation et absence de credentials réels.
 Tester d'abord des scripts/LLM simulés et des clones Git locaux avec dépôt
 distant de fixture ; pas de PR réelle ni d'écriture sur public GitHub.
-Exécuter Fabro puis OpenHands, capturer leurs reçus et mesures, tester crash
+Exécuter OpenHands en priorité ; Fabro uniquement en contre-épreuve isolée sans ordonnanceur de production. Capturer les reçus et mesures, tester crash
 réel avec récupération ; ensuite seulement un essai GPU local explicite.
-À la fin, supprimer la VM pilote (sauvegarder les preuves expurgées),
+À la fin, supprimer les workers et ressources jetables du pilote (sauvegarder les preuves expurgées),
 révoquer les clés temporaires, confirmer qu'aucun cron ni scheduler de prod
 n'a été modifié. Si pilote accepté, contrat d'infrastructure dans nabla-compose
 et ansible-workstation, catalogue V2 (nouveau service seulement après décision),
-pas de changement direct de TrueNAS depuis le dépôt OpenClaw.
+pas de changement direct de TrueNAS depuis le dépôt OpenClaw. Le passage en
+production se fait par bascule intégrale, sans coexistence de writers.
 
 **État :** recherche et contrat offline, aucune installation des candidats,
 aucun test Docker, NAS, GPU, appel LLM ni publication depuis un framework.

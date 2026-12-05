@@ -2,17 +2,14 @@
 // Morning briefing collector for the OpenClaw cron agent: homelab state, Gmail
 // inbox (gog, read-only) and Slack, when enabled, over the last 24 h. Prints facts only; the
 // model summarizes the untrusted blocks and copies the infrastructure lines.
-import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { readGoogle } from "./google-workspace.mjs";
 import { STATE, WORKSTATION, coderBudgetLine, coderRunsSeen, collect, listLines } from "./homelab-health.mjs";
 
 const OPENCLAW = join(process.env.HOME ?? ".", ".openclaw");
-const GOG_HOME = join(OPENCLAW, "gogcli");
 const DAY_S = 86_400;
-const MAX_MAILS = 40;
 const MAX_SLACK_LINES = 60;
 const LABELS = { UNREAD: "non lu", IMPORTANT: "important", CATEGORY_PROMOTIONS: "promo",
   CATEGORY_SOCIAL: "réseaux", CATEGORY_UPDATES: "notification", CATEGORY_FORUMS: "forum" };
@@ -90,13 +87,8 @@ export function coderPassLines(entries, now = Date.now()) {
 }
 
 async function gmail() {
-  const env = { HOME: process.env.HOME, PATH: process.env.PATH, GOG_HOME, GOG_KEYRING_BACKEND: "file",
-    GOG_KEYRING_PASSWORD: readFileSync(join(GOG_HOME, "keyring-password"), "utf8").trim() };
-  const { stdout } = await promisify(execFile)(join(OPENCLAW, "tools/gog"),
-    ["gmail", "search", "newer_than:1d in:inbox", "--max", String(MAX_MAILS), "--account", "openclaw",
-      "--json", "--readonly", "--gmail-no-send", "--wrap-untrusted"],
-    { env, timeout: 60_000, maxBuffer: 4 << 20 });
-  return mailLines(JSON.parse(stdout).threads ?? []);
+  const { items, partial } = await readGoogle("gmail");
+  return [...mailLines(items), ...(partial ? ["Résultats partiels : autres emails non collectés."] : [])];
 }
 
 export const slackApi = (token) => async (method, params) => {

@@ -1,4 +1,4 @@
-# Pass-triage commun — déploiement local contrôlé (protocole 2)
+# Pass-triage commun — déploiement local contrôlé (protocole 3)
 
 **Propriétaire du code** : nabla-openclaw. Un seul fichier Python stdlib
 (`scripts/coder/devbox-pass-triage.py`), un registre de profils ; pas de
@@ -13,7 +13,8 @@ ou réinterpréter leurs preuves. Le profil commun offre le triage transversal,
 les gates existantes et le compte rendu strict, pas leur remplacement exhaustif.
 Les priorités de roadmap restent à la charge de leurs documents canoniques.
 La cible approuvée le 05/12 est un seul moteur avec des extensions contrôlées :
-voir le [contrat cible](pass-triage-plugins.md) ; l'ABI n'est pas encore implémentée.
+voir le [contrat](pass-triage-plugins.md) : interface v1 CODED en pilote FastAPI
+opt-in, sans bascule des moteurs historiques ni activation des jobs.
 
 | Dépôt | Modes |
 | --- | --- |

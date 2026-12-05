@@ -14,6 +14,19 @@ factory-evaluation:
 factory-evaluation-receipt $receipt:
     python3 scripts/coder/evaluate-factory.py --receipt "$receipt"
 
+# Préparer les requêtes natives, sans effectuer de requête HTTP ni démarrer de tâche.
+factory-plan:
+    python3 scripts/factory/adapters.py plan
+
+factory-prepare $backend $task $binding:
+    python3 scripts/factory/adapters.py prepare --backend "$backend" --task "$task" --binding "$binding"
+
+factory-reconcile $backend $task $binding $observation:
+    python3 scripts/factory/adapters.py reconcile --backend "$backend" --task "$task" --binding "$binding" --observation "$observation"
+
+factory-cutover-check $receipt:
+    python3 scripts/factory/adapters.py cutover-check --receipt "$receipt"
+
 # TrueNAS heartbeat and morning briefing <- this checkout: collectors, scratch, config and cron job, no restart.
 truenas-apply-heartbeat:
     scripts/heartbeat/apply-truenas.sh
@@ -94,3 +107,15 @@ vercel-finops-refresh:
 # Publish an already-sanitized private report from the workstation.
 truenas-publish-vercel-finops file:
     bash scripts/heartbeat/publish-vercel-finops.sh "{{file}}"
+
+# Owner: private client of the active TrueNAS Gateway. No local Gateway start.
+workstation-openclaw-tunnel:
+    ssh -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -L 127.0.0.1:18789:127.0.0.1:18789 truenas
+
+# Owner/operator only: statuses, never mailbox/calendar contents. Needs existing SSH/sudo.
+workstation-google-check:
+    scripts/workstation/check-google-truenas.sh
+
+# Explicit approved deploy, merged source only: no restart, no cron edits.
+truenas-apply-google-workspace:
+    scripts/heartbeat/apply-google-truenas.sh

@@ -1,5 +1,11 @@
 # Nabla OpenClaw
 
+> **Développement agentique :** OpenHands est le premier candidat pour la
+> Software Factory auto-hébergée. [Adaptateurs et remplacement de devbox](docs/factory-adapters.md) ;
+> les recettes de provisioning historiques sont verrouillées, la bascule runtime
+> n'est pas déclenchée par ce dépôt.
+
+
 **Statut : source de vérité de la configuration déclarative non secrète
 du Gateway OpenClaw, qui tourne sur TrueNAS depuis le 3 novembre 2026
 (contrat `active_truenas`, `just plan`).**
@@ -77,6 +83,13 @@ just truenas-apply-heartbeat
 # Optionnel, sur une Workstation disposant de la CLI Vercel et de ssh truenas :
 just vercel-finops-refresh
 ```
+
+## 📅 Gmail et agenda depuis la Workstation
+
+Le Gateway et le trousseau restent sur TrueNAS. Utiliser le [runbook Google
+Workspace](docs/google-workspace.md) pour le tunnel privé, le profil CLI
+distant et le contrôle indépendant Gmail/Calendar. Ne pas réactiver le
+Gateway Workstation ni transférer les jetons Google.
 
 ## TrueNAS : agent `coder` pour ses dépôts GitHub
 

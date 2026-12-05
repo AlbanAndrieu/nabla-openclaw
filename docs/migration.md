@@ -23,6 +23,10 @@ candidats (`*.candidate.md`, `*.policy.json`) ne sont pas activés ;
 `nabla-compose@4aae658` ; `HEARTBEAT.md` n'en diffère que par le chemin
 cité dans son commentaire (toujours comment-only).
 
+## Accès client après bascule
+
+La Workstation ne relance pas le Gateway historique. Voir le [runbook Gmail et agenda](google-workspace.md) pour le profil distant, le tunnel SSH et la vérification des deux API Google.
+
 ## Workstation : bascule de la source de configuration
 
 Depuis le 30 octobre, le Gateway Workstation est piloté par **ce dépôt**

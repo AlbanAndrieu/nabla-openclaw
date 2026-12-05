@@ -1,12 +1,13 @@
 # Pass-triage — contrat cible des extensions (05/12/2026)
 
-**Décision opérateur :** un moteur principal, pas de moteurs concurrents. Ce
-document est une spécification de migration : l'ABI des extensions n'est pas
-implémentée par le protocole 2. Le code de référence est
-[`scripts/coder/devbox-pass-triage.py`](../scripts/coder/devbox-pass-triage.py)
-([source stable](https://github.com/AlbanAndrieu/nabla-openclaw/blob/master/scripts/coder/devbox-pass-triage.py)), maintenu par nabla-openclaw.
-Le [déploiement local contrôlé](pass-triage-local.md) reste le mode cible
-jusqu'à ce que l'extension soit réceptionnée.
+**Décision opérateur :** un moteur principal, pas de moteurs concurrents.
+Le [moteur de référence](../scripts/coder/devbox-pass-triage.py)
+([source stable](https://github.com/AlbanAndrieu/nabla-openclaw/blob/master/scripts/coder/devbox-pass-triage.py))
+implémente le protocole 3 et l'interface v1 en **pilote local opt-in**.
+Le déploiement/activation et la parité complète demeurent NOT_RUN. Le mode
+Devbox et les cinq jobs planifiés existants ne sont pas modifiés au runtime ;
+le [remplacement intégral](factory-adapters.md) verrouille leur reprovisionnement.
+Les gates natives restent inchangées.
 
 ## Responsabilités
 
@@ -21,59 +22,105 @@ Ne pas recopier le registre/sélecteur/rapport dans chaque dépôt. Un profil
 sans besoin métier particulier réutilise le moteur et ses gates existantes,
 sans extension artificielle. Les hooks/quality gates restent propriété du dépôt.
 
-## Interface à implémenter dans le moteur (proposition v1)
+## Interface v1 — implémentation pilote
 
-- Registre central explicite des extensions approuvées : repository, version
-  d'interface, identifiant d'extension, chemin relatif et provenance révisée
-  (commit/empreinte). Pas d'auto-découverte depuis HOME, pas de pip, curl ou
-  téléchargement/exécution depuis un prompt. L'extension d'un dépôt
-  professionnel n'est pas autorisée par le registre personnel.
-- Extension stdlib, ou adaptateur vers un outil déjà installé, exécutée en
-  sous-processus depuis la racine Git explicite, à délai et taille de sortie
-  bornés ; entrées JSON avec `schema: pass-triage-plugin/v1`, repo, phase,
-  HEAD, base et mode offline. Les entrées sont des faits, jamais un prompt
-  libre ni des secrets. Une extension n'est pas une barrière d'isolation :
-  seuls les artefacts approuvés peuvent être exécutés ; garder le sandbox
-  Devbox et les restrictions existantes. Ne pas exécuter un plugin modifié
-  dans le worktree tant que sa nouvelle version n'a pas été revue.
-- Hooks de faits **proposés** : `collect` (sources et candidats ordonnables),
-  `validate` (contrôles métier), `evidence` (preuves bornées à agréger).
-  Résultats JSON validés : identifiants, état PASS/FAIL/NOT_RUN/BLOCKED,
-  SHA/base, références de preuve expurgées et IDs de commandes autorisées.
-  Pas de commande shell arbitraire issue de JSON, pas d'accès à un secret.
-  Le moteur résout les commandes par le registre et les gates du dépôt.
-- Aucun hook de publication : ni push, merge, CI dispatch, deploy, apply,
-  sudo ou accès matériel/LAN implicite. L'extension ne peut ni remplacer
-  les résultats CI/gate, ni abaisser la priorité d'un défaut bloquant,
-  ni produire directement une icône verte ou du silence.
-- Échec de chargement, version incompatible, timeout, résultat malformé,
-  SHA/base divergent ou contrôle obligatoire absent : fail closed ; preuve
-  NOT_RUN/BLOCKED ou FAIL selon le fait, jamais PASS. Les résultats
-  d'extension sont liés à la provenance de l'adaptateur ainsi qu'au SHA de
-  HEAD, à la base et à la version du moteur. Reprise et compte rendu passent
-  uniquement par les commandes du moteur.
+- Registre central `PLUGINS` dans le moteur : dépôt, identifiant, chemin
+  relatif, SHA-256 des octets approuvés, sources et IDs métier autorisés,
+  contrôles obligatoires par hook. Pas d'auto-découverte depuis HOME, pas
+  d'import de module du worktree, pip, curl ou téléchargement implicite.
+- Sélection explicite : `--plugin fastapi-roadmap-v1` uniquement en mode
+  local sur FastAPI. Les autres profils ne chargent aucune extension.
+  `pass-triage plugins` liste la provenance attendue.
+- Le moteur lit avec Git les blobs réguliers au HEAD exact, sans replace
+  objects ; la source du plugin doit correspondre à l'empreinte approuvée.
+  Un fichier absent, non suivi, modifié ou symbolique est refusé. Il exécute
+  exactement ces octets via Python stdlib (`-I -S -B`), depuis le clone
+  explicite, environnement réduit, HOME temporaire, sans héritage des
+  variables de secrets. **Ce n'est pas un sandbox OS** : seuls les
+  artefacts approuvés sont exécutés. Le premier adaptateur ne fait aucune
+  opération de fichier, réseau ou sous-processus : il traite stdin/JSON.
+- Requête JSON : `schema: pass-triage-plugin/v1`, `plugin`, `repo`,
+  `phase`, `head`, `base`, `mode: offline`, `sources` (contenu des
+  seules sources de roadmap autorisées, lu au HEAD). Limites :
+  code 32 KiB, requête 64 KiB, sortie 8 KiB, 10 s par sous-processus ;
+  groupe de processus arrêté à l'expiration, stderr non publié.
+- Réponse JSON : mêmes identifiants (`schema, plugin, repo, phase, head,
+  base`), `status` (PASS/FAIL/NOT_RUN/BLOCKED), `candidates`, `checks`.
+  Un PASS `collect` doit fournir un seul candidat enregistré avec
+  `id, source, line, command_id` ; le seul ID de commande v1 est
+  `inspect-roadmap` (référence à lire, aucun shell fourni/exécuté).
+  PASS `validate` et `evidence` exigent les contrôles nommés du registre,
+  chacun `id, status, source, line` ; preuve ancrée dans la ligne du
+  candidat. Un état non PASS ne fournit pas de candidats/contrôles.
+  Clés supplémentaires ou dupliquées, SHA/base/version discordants,
+  sources/IDs hors registre, preuve manquante ou sortie tronquée :
+  NOT_RUN, jamais PASS.
+- Le moteur exécute les trois hooks dans le check au SHA courant, conserve
+  le résultat séparé de la gate native, puis applique d'abord les priorités
+  communes (branche, gate, tests rouges, PR, CI, feedback). Le candidat
+  métier intervient après celles-ci. Un item parqué reste en attente.
+  Un plugin absent/invalide bloque la preuve agrégée, la publication et
+  le silence ; un plugin PASS ne transforme jamais une gate/CI rouge en
+  verte. Aucune commande de publication, runtime ou matériel dans l'ABI.
+- Cache Git privé : HEAD + base + identité du plugin (empreinte, schema,
+  protocole et empreinte du moteur), résultats de hooks et contrôle natif.
+  Le même plugin doit être spécifié à chaque appel ; une autre version/ID
+  exige une nouvelle branche de passe. Un changement de HEAD exige check.
+  Le mode sans plugin conserve sa CLI et ses preuves historiques.
+
+## Pilotage FastAPI H05/H17
+
+Le pilote extrait seulement la priorité locale à partir des deux lignes
+primaires P0 de la roadmap, selon AGENTS.md FastAPI. Le portefeuille
+inter-dépôts place H17 devant H05 : arbitrer le reçu exact du préflight H05
+avant de changer l'ordre local. H05 précède H17 tant que la cellule de statut
+de H05 n'est pas exactement ACCEPTED ; une référence historique, une
+mention négative ou un résultat absent ne suffit pas. Le CLI historique
+réutilise le même parseur H05/H17. Le moteur commun exige désormais les
+deux workflows exacts `Python package` et `Production Smoke` au SHA de
+master, à start et report. Il conserve les autres contrôles CI connus :
+un workflow manquant, ignoré ou en échec ne prouve pas une CI verte.
+Pour une Draft existante ou un HEAD modifié, il route L1 selon les
+chemins (documentation seule, UI ou gate générale), puis lance L2 natif
+et L3 natif dans cet ordre. Après une réécriture L2, tout reçu est invalidé
+jusqu'au prochain commit propre ; aucune publication automatique.
+Une Draft vérifiée reste prioritaire sur H05/H17. Les tests hermétiques
+couvrent ces contrats ; le CLI historique reste actif jusqu'à comparaison
+complète des reçus, CI et exécution réelle L1/L2/L3 (NOT_RUN). Les critères
+runtime Cloud/TrueNAS ne sont pas remplacés. Rejouer les sept scénarios
+comparatifs avec les octets Git des deux clones explicitement approuvés :
+
+```bash
+# Depuis la racine du clone OpenClaw, vers un clone FastAPI propre.
+FASTAPI_PARITY_ROOT=/chemin/absolu/fastapi-sample \
+  python3 -m unittest discover -s tests -p test_pass_triage_fastapi_parity.py -v
+```
+
+Le test utilise un origin Git local, faux gh/just, stubs L2/L3 ; il compare
+les décisions et reçus simulés, pas les vraies portes ni le runtime.
 
 ## Point d'entrée commun
 
-Après installation explicite du protocole 2 à un SHA approuvé, depuis la
-racine d'un clone personnel isolé et propre (voir [procédure](pass-triage-local.md)) :
+Après revue/merge et installation explicite du protocole 3 et de l'adaptateur
+FastAPI (voir [procédure](pass-triage-local.md)), depuis la racine d'un
+clone FastAPI personnel isolé et propre :
 
 ```bash
 root="$(git rev-parse --show-toplevel)"
-pass-triage start --root "$root"
-pass-triage check --root "$root"
-pass-triage report --root "$root"
+pass-triage start --root "$root" --plugin fastapi-roadmap-v1
+# Traiter l’ITEM puis committer les changements intentionnels.
+pass-triage check --root "$root" --plugin fastapi-roadmap-v1
+pass-triage report --root "$root" --plugin fastapi-roadmap-v1
 ```
 
 Traiter l'unique ITEM entre start et check ; committer le lot avant check.
-En cas de EN_COURS, relancer la même commande. Les extensions futures ne
-changent pas cette CLI. Les moteurs locaux historiques restent autoritaires
+En cas de EN_COURS, relancer la même commande. Les extensions ne changent pas les trois actions ni leur reprise. Les moteurs locaux historiques restent autoritaires
 pour leurs contrôles supplémentaires jusqu'à réception de leur remplacement.
 
 ## Migration et réception
 
-1. **Nabla-openclaw** : définir puis tester le registre, le schéma et les
-   hooks, versionner l'interface et publier une version révisable du moteur.
+1. **Nabla-openclaw** : registre, schéma, hooks et protocole 3 CODED ;
+   réception au SHA précis dans la PR. Activation réelle NOT_RUN.
 2. **FastAPI, Compose, Bababou** : inventorier les règles des moteurs locaux,
    extraire uniquement les contrôles spécifiques en extensions et faire
    tourner les mêmes fixtures via ancien et nouveau points d'entrée.

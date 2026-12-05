@@ -12,6 +12,15 @@
 
 **État vérifié (11/11 au soir) :** [PR #17](https://github.com/AlbanAndrieu/nabla-openclaw/pull/17) fusionnée et **appliquée sur TrueNAS** ; aucun relevé CPU réel validé, car le plan Hobby n'expose pas le CPU actif à la CLI. Reste : **relevé (export manuel) → activation quotidienne si un relevé automatique devient possible**.
 
+## P0 — Rétablir l'accès Google depuis la Workstation (05/12)
+
+- [ ] **GOOGLE-01 — CODED** : [lecteur Gmail/Calendar et client distant](google-workspace.md).
+  Un seul Gateway TrueNAS, compte `openclaw` en lecture seule, skill main privée,
+  sonde indépendante des deux API et profil Workstation distant séparé ;
+  aucun transfert de jeton, aucun nouveau droit pour les workers.
+  À appliquer après revue et accord, puis recette UI + sonde des deux API.
+  Cause de l'incident actuel **UNVERIFIED** ; déploiement/acceptation **NOT_RUN**.
+
 ## P0 — Audit sécurité quotidien (28/11)
 
 - [ ] Job dédié et archive ZFS privée : CODED ; tests offline ciblés PASS ; activation/recette TrueNAS NOT_RUN. [Procédure et décision Git](security-audit-daily.md).
@@ -95,8 +104,8 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   Telegram **NOT_RUN** ; voir [recette Software Factory](software-factory.md).
 - [ ] **SF-02 — CODED (étude / contrat), pilote NOT_RUN** : roadmap
   validée par le propriétaire le 05/12, framework gratuit, open source,
-  auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : Fabro
-  MIT en premier pilote, OpenHands communautaire MIT en contre-épreuve,
+  auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : OpenHands
+  communautaire MIT en premier pilote, Fabro MIT en contre-épreuve,
   Symphony Apache-2.0 / Temporal MIT seulement si nécessaire. Factory/Droid
   commercial exclu de la cible. **Ne pas réimplémenter un second moteur** ;
   conserver pass-triage/PT-01, preuve de parité et séparation worker /
@@ -111,23 +120,44 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   coûts et régressions. Aucun PASS runtime sans preuve indépendante ; choix
   final après matrice et mesures CPU/RAM/disque. Responsable : mainteneur
   nabla-openclaw, pilote opérateur homelab.
-- [ ] **SF-04 — NOT_RUN** : réception et migration progressive après sélection :
-  shadow mode un dépôt, un seul écrivain, arrêter le cron correspondant avant
-  activation, test de reprise/rollback. Déploiement et catalogue V2 dans
-  nabla-compose, VM/ressources Workstation dans ansible-workstation ; aucun
-  nouveau service ni extension de privilèges avant décision distincte.
+- [ ] **SF-04 — CODED/TESTED (préparation), runtime NOT_RUN** : le 05/12, le
+  propriétaire autorise le remplacement intégral de la devbox, sans shadow
+  mode. [Adaptateurs natifs offline et bascule](factory-adapters.md) : même
+  identité de tâche, requêtes OpenHands/Fabro, réconciliation sans réémission,
+  politique et garde anti-reprovisionnement, inventaire des 8 jobs historiques.
+  Le contrat actuel ne lance aucun appel API ; implémenter admission/transport,
+  bundles natifs, runner et vérificateur indépendant avant réception. Arrêt
+  de tous les anciens cron/écrivains, backup et révocation avant activation,
+  rollback sans coexistence. Responsable : mainteneurs OpenClaw/Compose.
+- [ ] **SF-05 — cible validée 05/12, activation NOT_RUN** : OpenHands Community
+  (chart Helm) sur Talos, une instance privée mono-utilisateur, workers CPU
+  isolés et extension Workstation ; futur nœud Talos GPU pour Ollama.
+  H11 dans nabla-compose : chart, PVC bloc RWO, accès privé, catalogue V2 et
+  retrait de l’App devbox/egress ; W16/W12 dans ansible-workstation : capacité,
+  VM/pods et passage GPU contrôlé. Pas d'Ingress public, pas de RBAC admin,
+  pas de HOME/Job ni socket hôte. Un seul ordonnanceur natif, parité PT-01 et
+  13 scénarios effectivement réussis avant activation ; fédération distante,
+  séparation worker/publication et les trois jobs spécialisés à recetter.
+  Fabro reste une contre-épreuve, sans second ordonnanceur. Aucun élargissement
+  des 5 dépôts autorisés ; Workstation, dotfiles et OpenClaw restent opérateur
+  jusqu'à décision explicite sur leurs droits. Si Workstation indisponible,
+  attendre sans cloud. Le propriétaire autorise le big bang, pas de double
+  cron/writer ni de retrait sans procédure de retour arrière.
 
 ## P1 — moteur pass-triage et extensions par dépôt
 
 - [ ] **PT-01 — interface commune** (décision 05/12) : le moteur
   [principal](../scripts/coder/devbox-pass-triage.py) reste l'unique propriétaire
-  du triage, du cache et du rapport. Implémenter le [contrat d'extensions](pass-triage-plugins.md)
-  avec registre explicite, provenance, schéma JSON et refus des sorties non
-  vérifiées. Préparation protocole 2 dans [#57](https://github.com/AlbanAndrieu/nabla-openclaw/pull/57) ;
-  ABI plugin, parité des huit profils, réception Workstation et trois modèles :
-  **NOT_RUN**. Critère : tests d'interface et de non-régression, parité des
-  moteurs existants, bascule sans affaiblissement des gates ni extension des
-  permissions Devbox. Aucune priorité métier modifiée.
+  du triage, du cache et du rapport. [Contrat d'extensions](pass-triage-plugins.md) :
+  protocole 3, registre explicite, empreinte SHA-256, JSON strict, hooks bornés
+  et pilote H05/H17 FastAPI **CODED** ; tests hermétiques et recette au SHA de
+  la PR. FastAPI : CI obligatoire, routage L1, L2/L3, Draft prioritaire et
+  invalidation du reçu si arbre modifié **CODED** ; contrôles hermétiques à
+  vérifier au SHA de la PR. Parité exhaustive des reçus et recette réelle
+  L1/L2/L3, Compose/Bababou, autres profils, installation Workstation et
+  comparaison trois modèles : **NOT_RUN**.
+  Garder tous les contrôles historiques jusqu'à parité. Aucune activation,
+  priorité métier modifiée ou extension des permissions Devbox.
 
 ## P1 — intégration et bascule progressive
 

@@ -14,6 +14,9 @@ case "${1:-}" in
   *) echo "usage: $0 [--apply]"; exit 2 ;;
 esac
 
+# Seul le préflight en lecture reste disponible.
+if $apply; then python3 scripts/factory/adapters.py legacy-guard; fi
+
 remote() { ssh -o BatchMode=yes truenas "$@"; }
 step() { printf '== %s\n' "$*"; }
 fail() { echo "deploy=blocked reason=$*"; exit 2; }
