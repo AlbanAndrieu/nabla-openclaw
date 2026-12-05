@@ -9,7 +9,7 @@ It grants no host, HOME, deployment or publication permission.
 This repository owns the canonical [engine](scripts/coder/devbox-pass-triage.py)
 and [extension migration contract](docs/pass-triage-plugins.md). Put
 repository-specific facts in reviewed extensions, never in competing engines;
-plugin support is planned, not deployed. Preserve native gates until parity.
+protocol 3 adds an opt-in local pilot; no scheduled activation. Preserve native gates until parity.
 Detailed procedures belong in [the agent PR runbook](docs/agent-pr-workflow.md).
 
 ## Ownership and safety
