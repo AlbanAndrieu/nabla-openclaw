@@ -1,0 +1,239 @@
+"""pass-triage (scripts/coder/devbox-pass-triage.py): the deterministic part of a coder roadmap pass."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/coder/devbox-pass-triage.py"
+SPEC = importlib.util.spec_from_file_location("pass_triage", SCRIPT)
+triage = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(triage)
+NODE = "tests/test_roadmap.py::test_short"
+OLD = {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00"}
+
+FAKE_GH = """#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+d = json.load(open(os.path.join(os.environ["FAKE"], "gh.json")))
+if a[:2] == ["pr", "list"]:
+    head = a[a.index("--head") + 1] if "--head" in a else None
+    print(json.dumps([p for p in d["prs"] if head in (None, p["headRefName"])]))
+elif a[:2] == ["run", "list"]:
+    print(json.dumps(d["runs"]))
+elif a[:2] == ["run", "view"]:
+    sys.stdout.write(d["logs"].get(a[2], ""))
+else:
+    sys.exit(1)
+"""
+FAKE_UV = """#!/bin/sh
+case "$1" in
+  run) exit "$(cat "$FAKE/pytest.code" 2>/dev/null || echo 0)" ;;
+esac
+"""
+FAKE_JUST = """#!/bin/sh
+if [ -f "$FAKE/broken-env" ] && [ -L .venv ]; then echo "error: Failed to spawn: pytest"; exit 2; fi
+sleep "$(cat "$FAKE/gate.sleep" 2>/dev/null || echo 0)"
+cat "$FAKE/gate.out" 2>/dev/null
+exit "$(cat "$FAKE/gate.code" 2>/dev/null || echo 0)"
+"""
+
+
+class Parsing(unittest.TestCase):
+    def test_failed_log_keeps_red_tests_and_error_lines(self):
+        log = "\n".join([
+            f"test\tpytest\t2026-12-05T10:00:00.1234567Z \x1b[31mFAILED\x1b[0m {NODE} - AssertionError: 17537 > 16000",
+            f"test\tpytest\t2026-12-05T10:00:00.1234567Z FAILED {NODE} - AssertionError: 17537 > 16000",
+            "unit\tnode\t2026-12-05T10:00:01.0000000Z not ok 3 - renders the price",
+            "lint\tshellcheck\t2026-12-05T10:00:02.0000000Z ##[error]SC2129: Consider using { cmd1; cmd2; } >> file",
+            'lint\tshellcheck\t2026-12-05T10:00:02.0000000Z echo "Error: only printed"',
+        ])
+        tests, errors = triage.parse_failed_log(log)
+        self.assertEqual(tests, [{"line": f"FAILED {NODE} - AssertionError: 17537 > 16000", "node": NODE},
+                                 {"line": "not ok 3 - renders the price", "node": None}])
+        self.assertEqual(errors, ["##[error]SC2129: Consider using { cmd1; cmd2; } >> file"])
+
+    def test_ci_cause_separates_code_from_owner_actions(self):
+        # 29/11: bash 3.2 mapfile (code), SC2129 in a workflow, Semantic Release without permission.
+        self.assertEqual(triage.ci_cause("Dependabot Updates", ["Error: x"], []), "RUNTIME")
+        self.assertEqual(triage.ci_cause("CI", [], [{"line": f"FAILED {NODE}", "node": NODE}]), "TEST_ROUGE")
+        self.assertEqual(triage.ci_cause("Semantic Release", ["Error: Resource not accessible by integration"], []),
+                         "DÉCISION_PERMISSION")
+        self.assertEqual(triage.ci_cause("Security", ["##[error].github/workflows/deep.yml:12: SC2129"], []),
+                         "DÉCISION_WORKFLOW")
+        self.assertEqual(triage.ci_cause("CI", ["scripts/x.sh: line 3: mapfile: command not found"], []), "CODE")
+
+    def test_open_prs_follow_the_owner_order_and_skip_forks(self):
+        red = [{"name": "test", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/42/job/7"}]
+        prs = [
+            {"number": 1, "title": "fork", "headRefName": "x", "isCrossRepository": True, "mergeable": "CONFLICTING"},
+            {"number": 2, "title": "a", "headRefName": "feat/a", "mergeable": "CONFLICTING", "statusCheckRollup": red},
+            {"number": 3, "title": "b", "headRefName": "feat/b", "mergeable": "MERGEABLE", "statusCheckRollup": red},
+            {"number": 4, "title": "c", "headRefName": "feat/c", "mergeable": "MERGEABLE", "mergeStateStatus": "BEHIND"},
+            {"number": 5, "title": "d", "headRefName": "feat/d", "mergeable": "CONFLICTING"},
+            {"number": 6, "title": "fix 5", "headRefName": "openclaw/fix-pr-5-20261205", "baseRefName": "feat/d"},
+            {"number": 7, "title": "pass", "headRefName": "openclaw/roadmap-pass-20261204", "mergeable": "CONFLICTING"},
+        ]
+        rows = {r["number"]: r for r in triage.classify_prs(prs, "openclaw/roadmap-pass-20261204")}
+        self.assertEqual({n: r["state"] for n, r in rows.items()}, {
+            2: "CONFLIT", 3: "CHECK_ROUGE", 4: "BEHIND", 5: "CORRECTION_EN_ATTENTE", 6: "OK", 7: "OK"})
+        self.assertEqual(rows[3]["run"], "42")
+
+    def test_reconciliation_is_due_unless_the_header_is_dated_today(self):
+        with tempfile.TemporaryDirectory() as d:
+            clone, now = Path(d), time.strptime("2026-12-05", "%Y-%m-%d")
+            (clone / "docs").mkdir()
+            (clone / "docs/b.md").write_text("> Réconciliation mise à jour le 5 décembre 2026 (master abc)\n")
+            self.assertEqual(triage.reconciliation(clone, ["docs/a.md", "docs/b.md"], now)["status"], "déjà du jour")
+            (clone / "docs/b.md").write_text("> Réconciliation mise à jour le 2026-12-04\n")
+            self.assertEqual(triage.reconciliation(clone, ["docs/b.md"], now)["status"], "à faire")
+            self.assertEqual(triage.reconciliation(clone, ["docs/a.md"], now)["status"], "FAIL")
+
+
+class Contract(unittest.TestCase):
+    def test_every_agent_repository_has_a_gate_and_the_apply_installs_it(self):
+        repos = json.loads((ROOT / "deploy/truenas/devbox/contract.json").read_text(encoding="utf-8"))["repositories"]
+        self.assertEqual(sorted(f"AlbanAndrieu/{r}" for r in triage.REPOS), sorted(repos))
+        skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")
+        for repo in triage.REPOS:
+            self.assertIn(f"\n| `{repo}` | `", skill)
+        # 28-29/11: bababou's typecheck skipped `next typegen` (CI builds first): TS2304 PageProps.
+        self.assertIn("npm ci --no-fund && npx next typegen && npm run lint", triage.REPOS["nabla-site-bababou"][0])
+        apply = (ROOT / "scripts/coder/apply-truenas.sh").read_text(encoding="utf-8")
+        self.assertIn("< scripts/coder/devbox-pass-triage.py", apply)
+        self.assertIn("$bin/pass-triage", apply)
+
+
+class Flow(unittest.TestCase):
+    """start, check and report against a local origin, with fake gh, uv, just and clone-repo."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.fake, self.ws, bin_dir = d / "fake", d / "ws", d / "bin"
+        for p in (self.fake, self.ws, bin_dir):
+            p.mkdir()
+        for name, body in {"gh": FAKE_GH, "uv": FAKE_UV, "just": FAKE_JUST,
+                           "clone-repo": '#!/bin/sh\ngit clone -q "$FAKE/origin.git" "$1"\n'}.items():
+            (bin_dir / name).write_text(body)
+            (bin_dir / name).chmod(0o755)
+        (d / "gitconfig").write_text("")
+        self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE": str(self.fake),
+                    "CLONE_REPO": str(bin_dir / "clone-repo"), "PASS_TRIAGE_WAIT": "1",
+                    "PASS_TRIAGE_PROMETHEUS": "http://127.0.0.1:9", "GIT_CONFIG_GLOBAL": str(d / "gitconfig"),
+                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        src = d / "src"
+        src.mkdir()
+        self.git("init", "-q", "-b", "master", cwd=src)
+        (src / "uv.lock").write_text("")
+        (src / "tests").mkdir()
+        (src / "tests/test_roadmap.py").write_text("def test_short():\n    pass\n")
+        (src / "docs").mkdir()
+        (src / "docs/engineering-roadmap.md").write_text(
+            f"> Réconciliation mise à jour le {time.strftime('%Y-%m-%d')} (master 0000000)\n")
+        self.git("add", ".", cwd=src)
+        self.git("commit", "-q", "-m", "init", cwd=src, **OLD)
+        self.git("clone", "-q", "--bare", str(src), str(self.fake / "origin.git"), cwd=d)
+        self.clone = self.ws / "fastapi-sample"
+        self.set(gate_out="12 passed in 1.00s\n", gate_code=0, pytest_code=0)
+        self.gh()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args, cwd, **env):
+        subprocess.run(["git", *args], cwd=cwd, env={**self.env, **env}, check=True, capture_output=True)
+
+    def set(self, **files):
+        for name, value in files.items():
+            (self.fake / name.replace("_", ".")).write_text(str(value))
+
+    def gh(self, prs=(), runs=(), logs=None):
+        (self.fake / "gh.json").write_text(json.dumps({"prs": list(prs), "runs": list(runs), "logs": logs or {}}))
+
+    def triage(self, cmd, cwd=None):
+        r = subprocess.run([sys.executable, str(SCRIPT), cmd, "fastapi-sample"], cwd=cwd or self.ws, env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def commit(self, message):
+        (self.clone / "docs/engineering-roadmap.md").write_text(f"{message}\n")
+        self.git("commit", "-q", "-am", message, cwd=self.clone)
+
+    def test_a_red_master_test_is_the_item_until_fixed_on_the_branch(self):
+        # 05/12 12:47: gpt-4.1 filed this red master test as "Proposition 1" and still wrote ✅.
+        self.gh(runs=[{"workflowName": "CI", "conclusion": "failure", "databaseId": 11, "headSha": "abcdef1234"},
+                      {"workflowName": "Lint", "conclusion": "success", "databaseId": 12, "headSha": "abcdef1234"}],
+                logs={"11": f"test\tpytest\t2026-12-05T10:00:00.1234567Z FAILED {NODE} - AssertionError: too long\n"})
+        self.set(pytest_code=1)
+        out = self.triage("start")
+        branch = f"openclaw/roadmap-pass-{time.strftime('%Y%m%d')}"
+        for line in (f"Branche : {branch} (pas encore de PR)", "Porte : PASS (`uv sync --frozen && just test-local-first`",
+                     f"TEST_ROUGE `{NODE}` : ROUGE sur la branche", f"ITEM : TEST_ROUGE : `{NODE}` échoue sur master",
+                     "jamais dans Propositions", "Réconciliation : déjà du jour"):
+            with self.subTest(line=line):
+                self.assertIn(line, out)
+        self.assertEqual(self.triage("start"), out)  # idempotent: the second call prints the same triage
+        self.assertIn("Porte : PASS", (self.ws / "triage").joinpath("start.json").read_text())
+        report = self.triage("report")
+        self.assertIn("Icône : ⚠️ (aucun commit de code dans cette passe", report)
+        self.assertIn("NO_REPLY : interdit (", report)
+
+        (self.clone / "tests/test_roadmap.py").write_text("def test_short():\n    assert True\n")
+        self.assertIn("ARBRE_NON_COMMITÉ", self.triage("check"))
+        self.git("commit", "-q", "-am", "fix: shorten the roadmap", cwd=self.clone)
+        self.set(pytest_code=0)
+        check = self.triage("check", cwd=self.clone)
+        self.assertIn("Porte : PASS", check)
+        self.assertIn(f"TEST_ROUGE `{NODE}` : VERT sur la branche", check)
+        report = self.triage("report")
+        for line in ("Icône : ✅\n", "AVANT LE COMPTE RENDU : pousse", "✅ fastapi-sample : <ce que la passe",
+                     " fix: shorten the roadmap", f"CI master : rouge : CI (TEST_ROUGE, {NODE} VERT sur la branche, run 11)",
+                     "PR : à créer : ", "NO_REPLY : interdit (1 commit(s) dans cette passe"):
+            with self.subTest(line=line):
+                self.assertIn(line, report)
+        self.git("push", "-q", "-u", "origin", "HEAD", cwd=self.clone)
+        self.assertNotIn("AVANT LE COMPTE RENDU", self.triage("report"))
+
+    def test_a_quiet_pass_may_answer_no_reply_and_a_broken_env_is_rebuilt(self):
+        self.gh(runs=[{"workflowName": "CI", "conclusion": "success", "databaseId": 1, "headSha": "abcdef1234"}])
+        out = self.triage("start")
+        self.assertIn("ITEM : ROADMAP : implémente le premier item CODE de docs/engineering-roadmap.md", out)
+        report = self.triage("report")
+        self.assertIn("NO_REPLY : permis", report)
+        self.assertIn("PR : aucun commit, aucune PR", report)
+        # 05/12 12:34: `Failed to spawn: pytest` from a broken persistent env stopped the pass.
+        self.set(**{"broken-env": 1})
+        (self.clone / ".venv").symlink_to(self.ws)
+        self.commit("docs(roadmap): reconcile with master 0000000")
+        check = self.triage("check")
+        self.assertIn("ENV_CASSÉ : lien .venv retiré, porte relancée une fois", check)
+        self.assertIn("Porte : PASS", check)
+        report = self.triage("report")
+        self.assertIn("Icône : ⚠️ (aucun commit de code dans cette passe)", report)
+        self.assertIn("réconciliation faite", report)
+
+    def test_a_red_gate_comes_first_and_a_running_triage_is_waited_for(self):
+        # 05/12 11:17: gpt-4.1 concluded NOT_RUN after one wait; the gate passed 22 s later.
+        self.set(gate_out="src/x.py:3: error: Name 'y' is not defined\n", gate_code=1, gate_sleep=4)
+        first = subprocess.Popen([sys.executable, str(SCRIPT), "start", "fastapi-sample"], cwd=self.ws, env=self.env,
+                                 stdout=subprocess.PIPE, text=True)
+        while not (self.ws / "triage/start.json").exists():
+            time.sleep(0.1)
+        self.assertIn("EN_COURS : ", self.triage("start"))
+        out, _ = first.communicate(timeout=60)
+        self.assertIn("Porte : FAIL", out)
+        self.assertIn("ERREUR : src/x.py:3: error: Name 'y' is not defined", out)
+        self.assertIn("ITEM : PORTE : la porte hors ligne est rouge", out)
+        self.assertEqual(self.triage("start"), out)
+
+
+if __name__ == "__main__":
+    unittest.main()

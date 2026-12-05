@@ -324,8 +324,17 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   redémarrage). Pour repartir d'un environnement neuf sur un seul dépôt :
   `rm -rf /home/coder/envs/<repo>` dans la devbox.
 
-  Tous suivent la skill `nabla-roadmap-pass` (sources de roadmap et porte hors
-  ligne par dépôt), dans l'ordre fixé le 23/11 : corriger les PR ouvertes
+  Tous suivent la skill `nabla-roadmap-pass`. Depuis le 05/12, `pass-triage`
+  (`scripts/coder/devbox-pass-triage.py`, installé dans la devbox en
+  `/home/coder/bin/pass-triage` par `just truenas-apply-coder`) en fait la
+  partie déterministe : clone, branche de passe, triage des PR ouvertes et de
+  la CI de `master`, porte hors ligne (attendue en relançant la même commande
+  sur `EN_COURS`), tests rouges de `master` rejoués sur la branche, puis un seul
+  item imposé ; `pass-triage report` calcule l'icône et dit si `NO_REPLY` est
+  permis. Le modèle traite l'item et recopie les faits : la skill passe de
+  31 à 18 Ko, et la passe reste faisable par gpt-4.1, qui sautait les règles
+  écrites (05/12 : passe de 106 s sans travail réel, compte rendu faux). Ordre
+  fixé le 23/11 : corriger les PR ouvertes
   (retard sur `master`, conflits, CI rouge) puis la CI de `master` ;
   refactor, performance et stabilité, chacun mesuré avant et après ; puis au
   plus 3 items de roadmap faisables hors ligne. Les trois boucles de
@@ -393,7 +402,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   - **Porte abandonnée** : `exec` rend la main après 2 min au plus
     (`yieldMs` borné à 120 000 ms) et `process poll` après 30 s ou à la
     première sortie. La porte écrit donc dans `gate.log` et la passe l'attend
-    par une commande `until grep gate_exit=` relancée, 6 fois au plus.
+    par une commande `until grep gate_exit=` relancée, 6 fois au plus
+    (remplacée le 05/12 par `pass-triage`, relancé sur `EN_COURS`).
   - **Faux échecs de la devbox** : `jq: command not found` dans les tests de
     nabla-site-alban et de nabla-compose, et des bits `stat.S_IXGRP` perdus,
     car sshd tourne en `umask 077` et ses sessions en héritent. L'image
