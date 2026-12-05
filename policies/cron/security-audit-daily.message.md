@@ -39,18 +39,20 @@ avec process. Aucun rapport sans preuves d'exécution.
    changées, absentes ou non vérifiables. Maintiens les fingerprints,
    unités non vérifiées, candidats et couverture restante. Les observations
    historiques ne deviennent jamais des vulnérabilités confirmées.
-5. Dans le répertoire retourné par prepare (et seulement lui), via exec et
-   umask 077, enregistre les six fichiers attendus : architecture.md,
-   coverage-ledger.json, findings.json, REPORT.md, FINDINGS-DETAIL.md,
-   NEEDS-VALIDATION.md. Ne modifie pas run-metadata.json. Utilise le schéma
+5. Avec ton outil `write`, écris les six fichiers attendus dans le dossier
+   `audit/` de ton espace de session (ton outil `write` ne peut pas écrire
+   ailleurs : n'écris jamais toi-même dans le répertoire de prepare) :
+   architecture.md, coverage-ledger.json, findings.json, REPORT.md,
+   FINDINGS-DETAIL.md, NEEDS-VALIDATION.md. Ne modifie pas run-metadata.json. Utilise le schéma
    upstream pour le ledger, avec preuves method=source et artifact=null.
    Aucun finding indépendant n'est possible ici : findings.json doit être
    [] ; les hypothèses restent candidate avec fingerprint et bloqueur
    unresolved, ou deferred pour le travail non effectué. Documente les
    limites dans REPORT.md dès le début. Pas de données personnelles,
    secrets, reproduction active ni sortie de commande brute.
-6. Appelle `python3 /home/coder/.nabla-security-audit-run.py finish --day JOUR --skill CHEMIN_DU_SKILL`.
-   Les deux validateurs officiels épinglés tournent sur des copies bornées.
+6. Appelle `python3 /home/coder/.nabla-security-audit-run.py finish --day JOUR --skill CHEMIN_DU_SKILL --from audit`
+   depuis la racine de ton espace : il déplace les fichiers de `audit/` dans le
+   répertoire privé. Les deux validateurs officiels épinglés tournent sur des copies bornées.
    Le runner écrit summary.json uniquement en cas de succès, conserve le
    statut incomplete et ne transmet aucune preuve brute. S'il répond
    `AUDIT_FILES_MISSING`, fais les étapes 3 à 5 pour écrire les fichiers de

@@ -149,7 +149,25 @@ def prepare(root, day, target, skill):
             "historical_source_paths": historical, "run_status": "incomplete"}
 
 
-def finish(root, day, skill):
+def take_files(run, source):
+    """Move the audit files the agent wrote in its session into the private run.
+
+    05/12: OpenClaw's write tool is workspace-only, so gpt-4.1 could not write the run
+    directory and gave up twice ("sandbox inaccessible"). It now writes in its workspace.
+    """
+    for name in FILES:
+        src = source / name
+        if (run / name).exists() or not os.path.lexists(src):
+            continue
+        data = read_file(src, private=False)
+        with os.fdopen(os.open(run / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                               0o600), "wb") as f:
+            f.write(data)
+        # Hypotheses must not outlive the session workspace (pruned only after 24 h).
+        src.unlink()
+
+
+def finish(root, day, skill, source=None):
     repo = selected(day)
     run = private_dir(private_dir(private_dir(root) / repo) / f"run-{day.isoformat()}")
     if (run / "summary.json").exists():
@@ -164,6 +182,8 @@ def finish(root, day, skill):
             or git(checkout, "rev-parse", "HEAD") != meta["source_ref"]
             or git(checkout, "status", "--porcelain")):
         raise ValueError("source changed during review")
+    if source is not None:
+        take_files(run, source)
     # 02/12: the agent called finish 26 s after prepare; tell it which files to write.
     missing = [name for name in FILES if not (run / name).is_file()]
     if missing:
@@ -221,6 +241,7 @@ def main():
     parser.add_argument("--day", type=dt.date.fromisoformat, default=today())
     parser.add_argument("--target", type=Path)
     parser.add_argument("--skill", type=Path)
+    parser.add_argument("--from", dest="source", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     # Not Path.home(): sandbox exec sets HOME to its workspace, pruned after 24 h (02/12).
@@ -231,7 +252,7 @@ def main():
         elif args.action == "prepare" and args.target and args.skill:
             result = prepare(root, args.day, args.target, args.skill)
         elif args.action == "finish" and args.skill:
-            result = finish(root, args.day, args.skill)
+            result = finish(root, args.day, args.skill, args.source)
         else:
             parser.error("target and/or skill missing")
         print(json.dumps(result))
