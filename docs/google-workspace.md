@@ -92,32 +92,46 @@ Google). Ne pas contourner l'appairage. L'interface contactera le Gateway
 TrueNAS, et non le service désactivé de la Workstation. Le tunnel échoue si
 le port local est occupé ; identifier son propriétaire sans tuer de processus.
 
-Pour la CLI, profil séparé `truenas`, sans toucher à `~/.openclaw`
-conservé pour rollback. Si ce profil n'existe pas, installer le template :
+### Client CLI propriétaire (pas un worker)
+
+Profil séparé `truenas`, sans toucher à `~/.openclaw` conservé pour le
+rollback. Sur la Workstation vérifiée, une fois le correctif client fusionné :
 
 ```bash
-umask 077
-mkdir -p ~/.openclaw-truenas
-# Ne pas écraser un profil préexistant.
-if [ ! -e ~/.openclaw-truenas/openclaw.json ] && [ ! -L ~/.openclaw-truenas/openclaw.json ]; then
-  (set -o noclobber; cat deploy/workstation/remote-client.json > ~/.openclaw-truenas/openclaw.json)
-fi
-# Dans le shell privé où OPENCLAW_GATEWAY_TOKEN est fourni par le mécanisme
-# de secrets approuvé (ne jamais mettre sa valeur dans la commande).
-openclaw --profile truenas health
+just workstation-openclaw-client setup
+# Le jeton Gateway est fourni dans le shell privé par le mécanisme de
+# secrets approuvé ; jamais en argument, jamais un token OAuth Google.
+just workstation-openclaw-client health
+just workstation-openclaw-client tui
 ```
 
-Vérifier que le profil effectif est bien celui-ci et qu'aucune variable
-d'environnement de chemin/configuration ne redirige l'ancienne instance.
-Ne pas utiliser `--local`, `gateway start` ni un fallback local si la
-commande distante échoue. Utiliser l'UI pour les demandes agentiques
-privées si la CLI ne confirme pas le Gateway ou les permissions.
+- `setup` crée uniquement le profil 0700 / config 0600 si absent. Il refuse
+  une configuration divergente ou un lien ; il ne démarre aucun service.
+- `health` et `tui` vérifient que l'ancien Gateway est arrêté, le pin
+  Node/OpenClaw et le profil exact. Ils ignorent les chemins ou cibles
+  OpenClaw ambiants et les credentials locaux sans rapport. Ils ouvrent
+  un tunnel SSH privé dédié à leur invocation, avec vérification de la
+  clé hôte et refus d'un port occupé, puis ferment uniquement leur tunnel.
+  Ne pas les lancer en parallèle du tunnel manuel pour l'UI.
+- `health` ne publie qu'un code de joignabilité ; cela ne valide pas les API
+  Google. `tui` ouvre une session main distincte sans livraison automatique
+  vers les canaux. L'opérateur peut lire ses résultats en privé.
+- Le retour `gateway_token_not_provided` demande l'injection privée du
+  jeton Gateway existant ; il ne justifie ni une réautorisation Google
+  ni une lecture de secrets par un agent. Si un appairage est demandé,
+  suivre la procédure propriétaire approuvée. Aucun fallback local.
+- Ne pas utiliser `openclaw chat`, `--local` ou `gateway start` :
+  le mode local ne dispose pas du trousseau TrueNAS. L'interface web via
+  le tunnel manuel reste une alternative si le pin CLI est indisponible.
+
+Référence : [OpenClaw TUI](https://docs.openclaw.ai/cli/tui).
 
 ## Recette / rollback
 
 1. Vérifier le Gateway TrueNAS en service et le service Workstation arrêté ;
-   test `workstation-google-check` : Gmail **et** Calendar verified.
-2. Depuis l'UI distante authentifiée, ouvrir une nouvelle session main
+   tester distinctement `workstation-openclaw-client health` et
+   `workstation-google-check` : Gmail **et** Calendar verified.
+2. Depuis l'UI distante authentifiée ou le TUI, ouvrir une session main
    privée afin de charger la skill. Demander « Vérifie l'accès à ma boîte
    OpenClaw et à son agenda » ; le modèle doit réellement appeler le lecteur
    `check`, puis rapporter les deux statuts (aucun contenu).
