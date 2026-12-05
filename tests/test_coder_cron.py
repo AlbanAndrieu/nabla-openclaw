@@ -144,6 +144,8 @@ class RoadmapPassCron(unittest.TestCase):
                        "[.number, .headRefName, .url] | @tsv",
                        # 29/11 15:00: exec from inside the clone, cd failed, gate.log held only gate_exit=2.
                        'cd <repo> 2>/dev/null || test -d .git || exit 1; echo "gate_start=', "cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110",
+                       # 05/12 11:17: fastapi-sample said NOT_RUN after one wait; its gate passed 22 s later.
+                       'echo "GATE_EN_COURS attente $(grep -c "^gate_wait$" ../gate.log)/6', "seulement après\n`attente 6/6`",
                        "cd <repo> && ls -1 docs/*roadmap*.md", "au plus\n15 lignes et 1 500 caractères",
                        "PR : <URL de la PR Draft", "Pas de ligne `Services`",
                        "**Jamais de push sur `master`**", 'case "$b" in openclaw/*) git push -u origin "$b"',

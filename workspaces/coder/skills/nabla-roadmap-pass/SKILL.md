@@ -152,11 +152,15 @@ que `gate_exit=` n'apparaît pas, 6 fois au plus (27/11 : fastapi-sample
 rendait la main sur « je poursuivrai » pendant `uv sync`) :
 
 ```bash
-cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110 sh -c 'until grep -q "^gate_exit=" ../gate.log; do sleep 5; done'; tail -n 3 ../gate.log
+cd <repo> 2>/dev/null || test -d .git || exit 1; timeout 110 sh -c 'until grep -q "^gate_exit=" ../gate.log; do sleep 5; done'; if grep -q "^gate_exit=" ../gate.log; then tail -n 3 ../gate.log; else echo gate_wait >> ../gate.log; echo "GATE_EN_COURS attente $(grep -c "^gate_wait$" ../gate.log)/6 : la porte tourne encore, relance cette même commande"; fi
 ```
 
 `gate_exit=0` vaut `PASS` ; un autre code vaut `FAIL`, avec la ligne d'erreur
-de `../gate.log` ; toujours rien après 6 attentes : `NOT_RUN` (délai).
+de `../gate.log`. `GATE_EN_COURS` n'est ni un échec ni un résultat : relance
+la même commande. `NOT_RUN` (délai) seulement après
+`attente 6/6` (05/12 11:17 : fastapi-sample a conclu `NOT_RUN` après une
+seule attente, sa porte a fini 22 s plus tard avec `gate_exit=0` ; elle dure
+environ 4 min 15 sur la devbox).
 
 Avant ton premier changement, `just offline` affiche `files=0` sur
 nabla-compose : c'est `NOT_RUN`, pas `PASS`.
