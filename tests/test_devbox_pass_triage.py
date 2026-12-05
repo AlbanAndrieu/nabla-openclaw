@@ -239,6 +239,7 @@ class Flow(unittest.TestCase):
         self.assertIn("ITEM : ROADMAP : implémente le premier item CODE de docs/engineering-roadmap.md", out)
         report = self.triage("report")
         self.assertIn("NO_REPLY : permis", report)
+        self.assertIn("PUBLICATION : aucune", report)
         self.assertIn("PR : aucun commit, aucune PR", report)
         # 05/12 12:34: `Failed to spawn: pytest` from a broken persistent env stopped the pass.
         self.set(**{"broken-env": 1})
@@ -250,6 +251,20 @@ class Flow(unittest.TestCase):
         report = self.triage("report")
         self.assertIn("Icône : ⚠️ (aucun commit de code dans cette passe)", report)
         self.assertIn("réconciliation faite", report)
+
+    def test_a_merged_pass_branch_is_never_reused(self):
+        # 05/12 15:19: #494 was squash-merged mid-pass; its branch came back as duplicate PR #497.
+        today = f"openclaw/roadmap-pass-{time.strftime('%Y%m%d')}"
+        work = Path(self.tmp.name) / "old"
+        self.git("clone", "-q", str(self.fake / "origin.git"), str(work), cwd=self.tmp.name)
+        self.git("switch", "-q", "-c", today, cwd=work)
+        (work / "old.txt").write_text("merged\n")
+        self.git("add", "old.txt", cwd=work)
+        self.git("commit", "-q", "-m", "feat: already squash-merged", cwd=work, **OLD)
+        self.git("push", "-q", "origin", today, cwd=work)
+        out = self.triage("start")
+        self.assertRegex(out, rf"Branche : {today}-\d{{4}} \(pas encore de PR\) ; nouvelle branche depuis master")
+        self.assertFalse((self.clone / "old.txt").exists())
 
     def test_a_red_gate_comes_first_and_a_running_triage_is_waited_for(self):
         # 05/12 11:17: gpt-4.1 concluded NOT_RUN after one wait; the gate passed 22 s later.

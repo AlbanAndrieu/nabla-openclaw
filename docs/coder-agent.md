@@ -338,7 +338,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   partie déterministe : clone, branche de passe, triage des PR ouvertes et de
   la CI de `master`, porte hors ligne (attendue en relançant la même commande
   sur `EN_COURS`), tests rouges de `master` rejoués sur la branche, puis un seul
-  item imposé ; `pass-triage report` calcule l'icône et dit si `NO_REPLY` est
+  item imposé, jusqu'à l'item de roadmap (premier ouvert que le dernier
+  runbook n'a pas parqué, sinon un `TODO`) ; `pass-triage report` calcule l'icône et dit si `NO_REPLY` est
   permis. Le modèle traite l'item et recopie les faits : la skill passe de
   31 à 18 Ko, et la passe reste faisable par gpt-4.1, qui sautait les règles
   écrites (05/12 : passe de 106 s sans travail réel, compte rendu faux). Ordre

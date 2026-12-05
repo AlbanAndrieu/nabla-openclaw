@@ -206,7 +206,11 @@ def prepare_branch(clone, today):
     git(clone, "fetch", "-q", "origin", "master")
     if not own:
         branch = f"openclaw/roadmap-pass-{today}"
-        if git(clone, "switch", "-q", branch)[0] and git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
+        # A merged pass PR leaves its branch behind: never stack on it (05/12 15:19: #494 squash-merged
+        # mid-pass, the pass reopened its commits as duplicate PR #497).
+        if git(clone, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}")[0] == 0:
+            branch += time.strftime("-%H%M")
+        if git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
             return {"error": f"impossible de créer {branch}"}
         return {"branch": branch, "pr": None, "merge": "nouvelle branche depuis master"}
     branch = own[0]["headRefName"]
@@ -550,6 +554,8 @@ def report(repo):
     out = [f"Icône : {icon}" + (f" ({' ; '.join(icon_why)})" if icon_why else ""),
            "NO_REPLY : " + (f"interdit ({' ; '.join(reply_why)})" if reply_why
                             else "permis : ta réponse finale est exactement NO_REPLY, sans autre texte")]
+    if not commits and not unpushed:
+        out.append("PUBLICATION : aucune, ni push, ni `gh pr create`, ni `gh pr edit` (aucun commit dans cette passe).")
     if unpushed:
         out.append("AVANT LE COMPTE RENDU : pousse " + " et ".join(f"`cd {repo} && git push -u origin {b}`" for b in unpushed)
                    + ", crée ou mets à jour la PR (`--body-file ../pr-body.md`), puis relance cette commande.")
