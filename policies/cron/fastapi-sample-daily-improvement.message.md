@@ -15,7 +15,8 @@ exécution ratée, même s'il paraît plausible (23/11 : `PASS` inventés en 23 
 
 ## 1. Pas de doublon
 
-Suis la skill `fastapi-sample-dev` (section 1) pour préparer le clone, puis :
+Lis `skills/fastapi-sample-dev/SKILL.md` avec ton outil `read` (il n'existe
+aucun outil de skill dédié), suis sa section 1 pour préparer le clone, puis :
 
 ```bash
 cd fastapi-sample && gh pr list --state open --json headRefName,url --jq '.[] | select(.headRefName | startswith("openclaw/daily-")) | .url'
