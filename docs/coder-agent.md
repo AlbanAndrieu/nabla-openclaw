@@ -20,7 +20,7 @@ jamais exécuter de code dans le conteneur du Gateway.
 
 ```text
 Telegram (groupe forum, 1 sujet = 1 session)
-  └─> Gateway OpenClaw (App openclaw-gateway, agent `coder`, modèle litellm-coder/gpt-4.1)
+  └─> Gateway OpenClaw (App openclaw-gateway, agent `coder`, litellm-coder/gpt-4.1 ; passes : gpt-5.3-codex)
         │   clé LiteLLM : SecretRef `file` (credentials/litellm/coder.key), 90 USD / 7 jours
         └─ sandbox `ssh` (exec, read, write, edit, apply_patch ; ask_user et goals côté Gateway)
              └─> openclaw-devbox:2222 (réseau Docker interne `openclaw-devbox`)
@@ -296,6 +296,15 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   OpenClaw après 10 erreurs consécutives. Depuis le 05/12 (décision du
   propriétaire), chaque passe roadmap tourne toutes les 3 h : 30 passes par
   jour, environ 9 USD.
+
+  **Modèle** : le daily (04/12) et les passes roadmap (05/12, décision du
+  propriétaire) tournent sur `litellm-coder/gpt-5.3-codex` ; l'arbitre et
+  l'audit nocturne gardent `gpt-4.1`, le modèle par défaut de `coder`. Le
+  05/12, gpt-4.1 a ignoré une règle écrite dans trois passes fastapi-sample
+  (`NOT_RUN` trop tôt, `NO_REPLY` sur CI rouge, test rouge de `master` rangé
+  en proposition). LiteLLM (nabla-compose) enchaîne `gpt-5.3-codex` (clé
+  NABLA_FREE), puis `gpt-5.3-codex-plus` (NABLA_PLUS), puis
+  `claude-sonnet-5-5`, puis `gpt-4.1`, sur 429 ou erreur.
 
   **Environnement Python** (`CODER_ENV_MODE`, environnement du sandbox du
   coder) :

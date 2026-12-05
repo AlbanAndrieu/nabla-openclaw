@@ -32,8 +32,10 @@ class CoderCron(unittest.TestCase):
         script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
         seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
         overrides = dict(re.findall(r'\n  ([a-z-]+)\) schedule="[^"]+" timeout=\d+ model=(\S+)', script))
-        # 04/12/2026: the daily job runs on the coding model, the other passes keep gpt-4.1.
-        self.assertEqual(overrides, {NAME: "litellm-coder/gpt-5.3-codex"})
+        # 04/12: the daily job runs on the coding model; 05/12: the roadmap passes too (gpt-4.1
+        # skipped written rules). The referee and the security audit keep gpt-4.1.
+        self.assertEqual(overrides, {NAME: "litellm-coder/gpt-5.3-codex",
+                                     **{f"{r}-{ROADMAP}": "litellm-coder/gpt-5.3-codex" for r in REPOS}})
         for ref in overrides.values():
             provider, _, model = ref.partition("/")
             self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
@@ -208,7 +210,7 @@ class RoadmapPassCron(unittest.TestCase):
         self.assertEqual(sorted(f"AlbanAndrieu/{repo}" for repo in REPOS), sorted(repos))
         for repo in REPOS:
             with self.subTest(repo=repo):
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23/3 \* \* \*" timeout=1440 ;;')
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23/3 \* \* \*" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)
