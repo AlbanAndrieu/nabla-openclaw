@@ -27,7 +27,7 @@ factory-reconcile $backend $task $binding $observation:
 factory-cutover-check $receipt:
     python3 scripts/factory/adapters.py cutover-check --receipt "$receipt"
 
-# TrueNAS heartbeat and morning briefing <- this checkout: collectors, scratch, config and cron job, no restart.
+# TrueNAS heartbeat and morning briefing <- this checkout: collectors, heartbeat job check and scratch, cron job, no restart.
 truenas-apply-heartbeat:
     scripts/heartbeat/apply-truenas.sh
 
