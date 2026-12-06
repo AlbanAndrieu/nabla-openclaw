@@ -35,7 +35,7 @@ Branche `chore/roadmap-pass2-20261206` depuis `6b7589e` (#61 fusionnée), PR #62
 |---|---|---|
 | GOOGLE-01, lecteur et skill `main` de #59 | `DEPLOYED` `6b7589e` (06/12 00:55) | `NABLA_RUNTIME_CHANGE_APPROVED=yes just truenas-apply-google-workspace` : `GOOGLE_WORKSPACE_INSTALLED`, sans redémarrage ni modification de config ou de crons |
 | GOOGLE-01, sonde Gmail | `ACCEPTED` | `just workstation-google-check` : `gmail=verified` |
-| GOOGLE-01, sonde Calendar | `CODED`/`TESTED` (#62), à appliquer après fusion | `google_unverified` : gog v0.33.0 répond `unknown flag --timezone` (stderr expurgé, aucun contenu d'agenda). Sans l'option, JSON conforme (`events`, `nextPageToken`). L'apply refusait aussi de remplacer le lecteur installé : remplacement limité à la version revue `67a7cb42…` |
+| GOOGLE-01, sonde Calendar | `ACCEPTED` (06/12 01:02) : #62 fusionnée (`eedf134`), lecteur remplacé à 01:01 (`8d4c36a4…`), sonde `PASS` | `google_unverified` : gog v0.33.0 répond `unknown flag --timezone` (stderr expurgé, aucun contenu d'agenda). Sans l'option, JSON conforme (`events`, `nextPageToken`). L'apply refusait aussi de remplacer le lecteur installé : remplacement limité à la version revue `67a7cb42…` |
 | SF-03 benchmark | laissé aux sessions factory | il faut un moteur candidat exécuté (OpenHands ou Fabro) et un vérificateur indépendant (nabla-yubikey#10, nabla-compose#529) |
 | Vercel P0-7 à P0-9, jeton Slack | bloqués, inchangés | export manuel du tableau de bord Usage (Hobby) ; jeton à régénérer par le propriétaire |
 | PT-01, audit, amélioration quotidienne | recettes à venir | passes de 08:00, audit du 07/12 00:00 ; amélioration quotidienne déjà `ACCEPTED` (06/12 00:45) |
