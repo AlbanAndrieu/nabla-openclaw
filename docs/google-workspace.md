@@ -93,6 +93,19 @@ Google). Ne pas contourner l'appairage. L'interface contactera le Gateway
 TrueNAS, et non le service désactivé de la Workstation. Le tunnel échoue si
 le port local est occupé ; identifier son propriétaire sans tuer de processus.
 
+Le jeton n'est **pas** celui de `openclaw gateway auth-token --show` sur la
+Workstation : cette commande lit le profil local `~/.openclaw`, donc le jeton
+de l'ancien Gateway (refusé le 06/12). Le Gateway TrueNAS lit le sien dans
+`gateway.env`, chargé en dernier. Le copier dans le presse-papiers sans
+l'afficher :
+
+```bash
+ssh truenas 'sudo -n sed -n "s/^OPENCLAW_GATEWAY_TOKEN=//p" /mnt/cpool/secrets/runtime/openclaw/gateway.env' | tr -d '"\n' | wl-copy
+```
+
+`/readyz` peut répondre 503 sans gêner l'interface : son champ `failing`
+nomme le composant en cause (06/12 : `whatsapp`).
+
 ### Client CLI propriétaire (pas un worker)
 
 Profil séparé `truenas`, sans toucher à `~/.openclaw` conservé pour le
