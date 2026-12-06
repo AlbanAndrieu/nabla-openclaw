@@ -13,7 +13,8 @@ const execute = promisify(execFile);
 const MAX = 40;
 const STATUS = {
   gmail: ["gmail", "search", "newer_than:1d in:inbox"],
-  calendar: ["calendar", "events", "primary", "--days", "7", "--timezone", "Europe/Paris"],
+  // gog v0.33.0 has no --timezone (06/12: "unknown flag", probe google_unverified); --days follows TZ below.
+  calendar: ["calendar", "events", "primary", "--days", "7"],
 };
 const FLAGS = ["--account", "openclaw", "--json", "--readonly", "--gmail-no-send", "--no-input", "--wrap-untrusted"];
 

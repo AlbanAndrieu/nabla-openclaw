@@ -54,7 +54,8 @@ just workstation-google-check
 Ce script exige des sources fusionnées et non modifiées ; il installe
 uniquement le lecteur et la skill du workspace main, en UID 1000, sans
 redémarrage, sans toucher à la config ni aux crons. Si un fichier cible
-diffère, il refuse de l'écraser. En cas d'installation partielle, contrôler
+diffère, il refuse de l'écraser, sauf une version précédente revue dont le
+SHA-256 est épinglé dans le script (06/12 : lecteur de #59). En cas d'installation partielle, contrôler
 le conflit puis relancer ; la réinstallation à l'identique est possible.
 Le briefing actuel reste en place ; quand sa nouvelle version sera
 appliquée par le chemin habituel, elle utilisera le même lecteur Gmail.

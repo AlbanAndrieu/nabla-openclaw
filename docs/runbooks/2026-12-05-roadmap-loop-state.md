@@ -27,6 +27,21 @@ l'audit) : `fix/coder-audit-content-reason-20261206` depuis `1b83dec`.
 | Heartbeat `main` de 22:32 | erreur isolée | `worker task timed out` à 60 s (gpt-4.1-mini), `consecutiveErrors` 1 ; celui de 23:32 est `skipped` (heures calmes après 23:00), contrôle au premier de 07:00 |
 | H12 nabla-compose (#520) | `DEPLOYED`, refus de périmètre `ACCEPTED` pour la clé coder | `/key/info` : 90 USD / 7 j, groupe `code` ; `legal` et `uncensored` en 403, `coder-small` en 200. Transmis à la session IAM pour #530 |
 
+## Passe 2 (06/12, 00:52-)
+
+Branche `chore/roadmap-pass2-20261206` depuis `6b7589e` (#61 fusionnée), PR #62.
+
+| Item | Statut | Preuve ou blocage |
+|---|---|---|
+| GOOGLE-01, lecteur et skill `main` de #59 | `DEPLOYED` `6b7589e` (06/12 00:55) | `NABLA_RUNTIME_CHANGE_APPROVED=yes just truenas-apply-google-workspace` : `GOOGLE_WORKSPACE_INSTALLED`, sans redémarrage ni modification de config ou de crons |
+| GOOGLE-01, sonde Gmail | `ACCEPTED` | `just workstation-google-check` : `gmail=verified` |
+| GOOGLE-01, sonde Calendar | `CODED`/`TESTED` (#62), à appliquer après fusion | `google_unverified` : gog v0.33.0 répond `unknown flag --timezone` (stderr expurgé, aucun contenu d'agenda). Sans l'option, JSON conforme (`events`, `nextPageToken`). L'apply refusait aussi de remplacer le lecteur installé : remplacement limité à la version revue `67a7cb42…` |
+| SF-03 benchmark | laissé aux sessions factory | il faut un moteur candidat exécuté (OpenHands ou Fabro) et un vérificateur indépendant (nabla-yubikey#10, nabla-compose#529) |
+| Vercel P0-7 à P0-9, jeton Slack | bloqués, inchangés | export manuel du tableau de bord Usage (Hobby) ; jeton à régénérer par le propriétaire |
+| PT-01, audit, amélioration quotidienne | recettes à venir | passes de 08:00, audit du 07/12 00:00 ; amélioration quotidienne déjà `ACCEPTED` (06/12 00:45) |
+
+Signal du hook `betterleaks` à 00:57 sur `sed -n 1,70p scripts/heartbeat/google-workspace.mjs` : la sortie était du code source (nom de variable lisant le fichier du trousseau), aucune valeur de secret affichée ; rotation laissée à la décision du propriétaire.
+
 ## Déploiement de maintenance (05/12, 23:53-23:56)
 
 Le propriétaire autorise le déploiement de maintenance de la devbox le 05/12
