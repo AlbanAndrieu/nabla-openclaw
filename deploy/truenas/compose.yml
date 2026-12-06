@@ -5,7 +5,7 @@
 name: openclaw-gateway
 services:
   openclaw-gateway:
-    image: ghcr.io/openclaw/openclaw:2026.10.7@sha256:fb26f0841659dc757f23feec9adeab51f11d76779a409db5d22e191b43841afa
+    image: ghcr.io/openclaw/openclaw:2026.12.3@sha256:616206e47b0fece695b883035b9720ac990a33e17d8df9f9aa9d0fbeaf82b45c
     container_name: openclaw-gateway
     x-nabla:
       id: openclaw-gateway

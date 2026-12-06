@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Applies this checkout's heartbeat and morning briefing to the TrueNAS Gateway,
-# without restart: collectors (including the private Vercel snapshot reader), monitor scratch, heartbeat
-# config, then the morning-briefing cron job (created once, then edited).
+# without restart: collectors (including the private Vercel snapshot reader), heartbeat job check and
+# scratch, dreaming config, then the morning-briefing cron job (created once, then edited).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -17,10 +17,9 @@ for collector in google-workspace homelab-health morning-briefing vercel-finops;
 done
 
 jobs=$(gateway_cli cron list --all --json < /dev/null)
-gateway_cli cron scratch "$(job_field declarationKey heartbeat:main id <<< "$jobs")" --file - < policies/HEARTBEAT.md
-
-heartbeat=$(node -e 'console.log(JSON.stringify(require("./deploy/truenas/openclaw.json").agents.defaults.heartbeat))')
-gateway_cli config set agents.defaults.heartbeat "'$heartbeat'" < /dev/null
+# 2026.12: the heartbeat is the ordinary job heartbeat-main; refuse it if its settings drifted.
+heartbeat=$(node scripts/heartbeat/heartbeat-job.mjs <<< "$jobs")
+gateway_cli cron scratch "$heartbeat" --file - < policies/HEARTBEAT.md
 
 # memory-core's dreaming sweep: at its 03:00 default, 5 of 7 runs (23-27/11) hit the
 # cron setup watchdog in the TrueNAS IO stall. A plugin config edit reloads memory-core only.

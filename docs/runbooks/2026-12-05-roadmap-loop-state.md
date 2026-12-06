@@ -67,3 +67,35 @@ dans Git (`legacy_provisioning=false` sur `master` et sur cette branche) :
 
 Rollback : redéployer `be233ce` de la même façon (le pass-triage de #55 n'est
 plus la référence) ou, pour l'audit seul, revenir au runner de `be233ce`.
+
+## Montée du Gateway en 2026.12.3 (06/12, 01:20-)
+
+Demandée par le propriétaire (« Gateway en 2026.12.3 ») pour le 405 WhatsApp :
+le correctif #209693 (`fetchLatestWaWebVersion()`) est livré à partir de 2026.12.1.
+
+| Élément | Valeur ou preuve |
+|---|---|
+| Image | `ghcr.io/openclaw/openclaw:2026.12.3@sha256:616206e4…b45c`, provenance SLSA BuildKit : run Actions `47449300188` d'openclaw/openclaw, commit `c690870` = tag `v2026.12.3` |
+| Test sur clone | snapshot `cpool/openclaw@pre-openclaw-2026.12.3` (01:29) cloné en `cpool/openclaw-upgrade-test`, `doctor --fix --non-interactive` sans réseau : bases migrées (état partagé schéma 41), heartbeat converti en job `heartbeat-main` (toutes les heures, 07:00-23:00 Europe/Paris, `litellm-main/gpt-4.1-mini`, session isolée, contexte léger, livraison `owner`, `NO_REPLY`, scratch de `policies/HEARTBEAT.md` conservé) ; config : `agents.defaults.heartbeat` retiré, `skill_library` ajouté au `deny` du coder. Sans réseau, le doctor attend ensuite à « plugin metadata completion » (arrêté) : les plugins convergent après la readiness, avec le réseau de production |
+| Livraison du heartbeat | la déduplication propre au heartbeat disparaît ; sans effet ici : le collecteur ne signale que les anomalies nouvelles ou résolues et la réponse `NO_REPLY` reste silencieuse |
+| `/tmp` | la capture des sources de plugin exige 512 Mio libres : le tmpfs du compose fait 1 Gio (le test à 512 Mio échouait pour WhatsApp) |
+
+Dépôt : image et digest (compose, contrat), seed sans `agents.defaults.heartbeat`
+(2026.12 refuse de démarrer avec ce réglage retiré), `skill_library` interdit au coder
+(sinon `scripts/coder/apply-truenas.sh` le retirerait), `just truenas-apply-heartbeat`
+contrôle le job `heartbeat-main` contre `required_settings` au lieu de `config set`.
+Le client CLI de la Workstation et l'ancien Gateway (rollback) restent en 2026.10.7.
+
+Plan de bascule :
+
+1. `just truenas-restart-gateway` (lecture seule) : `free`, aucun job dans les 5 min ;
+2. snapshot frais `cpool/openclaw@pre-2026.12.3-cutover` ;
+3. sous-module TrueNAS `apps/openclaw` détaché sur le SHA de la PR, en `albandrieu`
+   (`cron.sh` ignore les sous-modules : le checkout continue de se mettre à jour) ;
+4. `midclt call -j app.redeploy openclaw-gateway`, puis attente de `healthy` (cold start jusqu'à 10 min) ;
+5. contrôles : `/readyz`, Telegram, WhatsApp (convergence du plugin, reconnexion ou
+   nouvel appairage par le propriétaire), jobs (`cron list`), `sandbox explain --agent coder`,
+   sonde Google, `just truenas-apply-heartbeat`.
+
+Rollback : arrêter l'App, `zfs rollback -r cpool/openclaw@pre-2026.12.3-cutover`
+(un Gateway 2026.10.7 ne lit pas l'état migré), sous-module sur `ee31ccbb`, redéployer.
