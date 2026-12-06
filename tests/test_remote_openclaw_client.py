@@ -52,7 +52,8 @@ class RemoteClientTests(unittest.TestCase):
         with self.assertRaisesRegex(client.Blocked, "remote_profile_missing"):
             client.profile(self.home, setup=False)
         directory = self.home / client.PROFILE
-        directory.mkdir(mode=0o755)
+        directory.mkdir()
+        directory.chmod(0o755)  # mkdir's mode is masked by the umask (0007 leaves no "other" bit)
         with self.assertRaisesRegex(client.Blocked, "unsafe_remote_profile_directory"):
             client.profile(self.home, setup=True)
 
@@ -63,6 +64,7 @@ class RemoteClientTests(unittest.TestCase):
             file.touch()
             file.chmod(0o700)
         install.manifest.write_text(json.dumps({"name": "openclaw", "version": "0.0.0"}))
+        install.manifest.chmod(0o600)  # write_text follows the umask: 0007 would leave it group-writable
         with self.assertRaisesRegex(client.Blocked, "pinned_cli_version_mismatch"):
             client.verified_cli(self.home)
         install.manifest.write_text(json.dumps({"name": "openclaw", "version": client.load_contract().openclaw_version}))
