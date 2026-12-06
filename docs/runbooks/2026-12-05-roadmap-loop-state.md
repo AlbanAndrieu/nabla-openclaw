@@ -92,10 +92,39 @@ Plan de bascule :
 2. snapshot frais `cpool/openclaw@pre-2026.12.3-cutover` ;
 3. sous-module TrueNAS `apps/openclaw` détaché sur le SHA de la PR, en `albandrieu`
    (`cron.sh` ignore les sous-modules : le checkout continue de se mettre à jour) ;
-4. `midclt call -j app.redeploy openclaw-gateway`, puis attente de `healthy` (cold start jusqu'à 10 min) ;
+4. App arrêtée, `openclaw doctor --fix --non-interactive` de l'image 2026.12.3 sur l'état,
+   **avec réseau** et les deux fichiers d'environnement (35 min le 06/12), puis démarrage de l'App ;
 5. contrôles : `/readyz`, Telegram, WhatsApp (convergence du plugin, reconnexion ou
    nouvel appairage par le propriétaire), jobs (`cron list`), `sandbox explain --agent coder`,
    sonde Google, `just truenas-apply-heartbeat`.
 
 Rollback : arrêter l'App, `zfs rollback -r cpool/openclaw@pre-2026.12.3-cutover`
 (un Gateway 2026.10.7 ne lit pas l'état migré), sous-module sur `ee31ccbb`, redéployer.
+
+### Bascule (06/12, 01:55-02:55)
+
+| Étape | Résultat |
+|---|---|
+| Fenêtre | `free`, prochain job `heartbeat-main` dans 37 min (heures calmes) |
+| Snapshots | `cpool/openclaw@pre-2026.12.3-cutover` (01:55, à chaud) et `@pre-2026.12.3-stopped` (01:56, App arrêtée) |
+| Sous-module TrueNAS | `apps/openclaw` détaché sur `d0707aa` (PR #64), en `albandrieu` |
+| Premier démarrage | **échec** : le boot ne migre pas. Sortie 78 en boucle (6 redémarrages en 15 min), « agent database … requires writable startup admission … run openclaw doctor --fix ». App arrêtée à 02:12 |
+| `doctor --fix` en production | 02:12-02:47, réseau et fichiers d'environnement de l'App, `/tmp` 1 Gio : sauvegardes `*.pre-startup-migration-7eef85ff….bak` des quatre bases, heartbeat retiré vers `heartbeat-main`, plugin `whatsapp` mis à jour de 2026.10.7 à 2026.12.3, « Doctor complete » |
+| Démarrage | `healthy` en 70 s (02:50) ; `/readyz` 200, `failing: []` à 02:52 |
+| WhatsApp | **reconnecté sans nouvel appairage** : un 405 au premier essai (02:51:37), reprise 1/12 réussie, écoute à 02:51:41, messages entrants filtrés par l'allowlist comme prévu. `connected`, `linked`, `healthy` |
+| Telegram | `connected`, aucune erreur |
+| Jobs | 12 jobs présents, aucun en cours ; `heartbeat-main` accepté par `heartbeat-job.mjs` sur le JSON réel |
+| Heartbeat | sans plafond d'outils, le job restait sous l'ancienne politique d'expéditeur (avertissement du doctor) : `just truenas-apply-heartbeat` le passe à `exec,process`, `scheduledToolPolicy` `trusted` |
+| Coder | `config validate` OK ; `sandbox explain` : `all/ssh/session`, `elevated=false` ; 2026.12 ajoute `view_image` aux outils du sandbox |
+| Google | `just workstation-google-check` : `PASS` (Gmail et Calendar `verified`) |
+
+Constats du doctor, sans action à cette bascule :
+
+- `security-audit-daily` : 6 erreurs consécutives, déjà connues (recette du correctif le 07/12 à 00:00) ;
+- `nabla-compose-infra-referee` perd `sessions_yield` en run planifié : aucun message de job ne l'utilise ;
+- `channels.slack.appToken`/`botToken` en clair dans `openclaw.json` : migration en SecretRef à décider par le propriétaire ;
+- bind `lan` dans le conteneur : publication limitée à `127.0.0.1:18789` par le compose.
+
+Statut : `DEPLOYED` (`d0707aa`, 02:50). `ACCEPTED` WhatsApp (connexion et réception) ;
+heartbeat de 07:00, briefing de 08:00 et passes de 08:00 restent à observer.
+Les snapshots `pre-*2026.12.3*` sont conservés jusqu'à cette recette ; le clone de test est supprimé.
