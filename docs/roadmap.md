@@ -14,7 +14,7 @@
 
 ## P0 — Rétablir l'accès Google depuis la Workstation (05/12)
 
-- [ ] **GOOGLE-01 — ACCEPTED (API Gmail et Calendar), recette UI NOT_RUN** : [lecteur Gmail/Calendar et client distant](google-workspace.md).
+- [ ] **GOOGLE-01 — ACCEPTED (API Gmail et Calendar, UI Workstation), client CLI NOT_RUN** : [lecteur Gmail/Calendar et client distant](google-workspace.md).
   Un seul Gateway TrueNAS, compte `openclaw` en lecture seule, skill main privée,
   sonde indépendante des deux API et profil Workstation distant séparé ;
   aucun transfert de jeton, aucun nouveau droit pour les workers.
@@ -23,8 +23,11 @@
   connaît pas `--timezone` (« unknown flag »). Correctif (`--days` suit `TZ`) et
   remplacement d'une version revue par son SHA-256 : #62 fusionnée, lecteur
   remplacé le 06/12 à 01:01 depuis `eedf134` (`8d4c36a4…`, identique au dépôt).
-  Sonde `PASS` : Gmail et Calendar `verified` (**ACCEPTED**). Recette UI et
-  client CLI distant (jeton Gateway du propriétaire) **NOT_RUN**.
+  Sonde `PASS` : Gmail et Calendar `verified` (**ACCEPTED**). UI depuis la
+  Workstation **ACCEPTED** le 06/12 vers 01:10 : tunnel `just
+  workstation-openclaw-tunnel`, connexion du propriétaire avec le jeton de
+  `gateway.env` (celui de `openclaw gateway auth-token --show` sur la
+  Workstation est l'ancien, refusé). Client CLI distant **NOT_RUN**.
 
 - [ ] **GOOGLE-02 — CODED** : client CLI propriétaire avec setup de profil
   privé, garde Workstation/ancien Gateway, pin runtime, tunnel par invocation
