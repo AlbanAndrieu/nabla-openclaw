@@ -247,3 +247,7 @@ just litellm-workstation-upstream-auth-check
 **DONE OpenClaw** : nouveau Gateway TrueNAS attesté avec LiteLLM TrueNAS, modèles et clé scoped par agent ; heartbeat natif maîtrisé ; stores/sessions/automations restaurés de façon sécurisée ; rollback Workstation éprouvé ; submodule piné ; absence de doubles owners dans Compose. Tests unitaires seuls = **code prêt**, jamais **migration terminée**.
 
 Voir [runbook de migration](migration.md) et [contrat cible](../deploy/truenas/target-contract.json).
+
+## CRYPTO-01 / H13 — crypto-agilité
+- Tunnel Workstation explicite : maintenir host-key strict et refuser CBC/RC4/3DES, DSA, RSA-SHA1 et KEX SHA1 ; garder FIDO/Ed25519 et négociation hybride selon serveur. Recette réelle du tunnel Google et rollback NOT_RUN.
+- Consommer uniquement compteurs et états expurgés des reçus [Compose H13](https://github.com/AlbanAndrieu/nabla-compose/pull/542) en notification ; alerter sur échec de gate/refus/stale, jamais envoyer clés, empreintes ou rapport brut. Factory Talos sans HOME/agent/clé/accès admin ; aucun nouveau cron ni scanner réseau autonome. Recette et intégration notifications NOT_RUN.
