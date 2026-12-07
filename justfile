@@ -7,6 +7,14 @@ test:
     node --test scripts/heartbeat/*.test.mjs scripts/finops/*.test.mjs
     node --test tests/vercelUsageBudget.test.mjs
 
+# Diagnostic réseau hors ligne (deploy/workstation/netdiag) : image construite tant que le réseau marche.
+netdiag-build:
+    docker build -t nabla-netdiag:0.1.0 deploy/workstation/netdiag
+
+# Image locale seulement : réseau de l'hôte (vraies interfaces), aucune capability, lecture seule.
+netdiag *args:
+    docker run --rm --pull never --network host --cap-drop ALL --security-opt no-new-privileges --read-only -v /run/systemd/resolve:/host/resolve:ro nabla-netdiag:0.1.0 {{args}}
+
 # Comparer les preuves de Software Factory sans lancer ni déployer de worker.
 factory-evaluation:
     python3 scripts/coder/evaluate-factory.py
