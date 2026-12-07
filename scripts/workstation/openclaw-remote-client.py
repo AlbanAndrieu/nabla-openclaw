@@ -99,6 +99,11 @@ def run_client(action: str, target: Path, cli: list[str], inherited: dict[str, s
         start = ["ssh", "-f", "-N", "-T", "-M", "-S", socket,
                  "-o", "ControlPersist=no", "-o", "ExitOnForwardFailure=yes",
                  "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+                 "-o", "Ciphers=-3des-cbc,*-cbc,arcfour*,none",
+                 "-o", "KexAlgorithms=-diffie-hellman-group1-sha1,diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1",
+                 "-o", "MACs=-hmac-md5*,hmac-sha1-96*,umac-64*,none",
+                 "-o", "HostKeyAlgorithms=-ssh-dss*,ssh-rsa,ssh-rsa-cert-v01@openssh.com",
+                 "-o", "PubkeyAcceptedAlgorithms=-ssh-dss*,ssh-rsa,ssh-rsa-cert-v01@openssh.com",
                  "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
                  "-L", FORWARD, "truenas"]
         def quiet(argv: list[str], timeout: int) -> int:
