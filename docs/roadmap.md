@@ -43,8 +43,12 @@
   maintenance autorisé (voir PT-01). Le 06/12 à 00:00, les six fichiers arrivent pour la
   première fois, puis une unité `planned` est refusée sans raison visible : raison renvoyée
   (`AUDIT_CONTENT_INVALID`) et fichiers gardés jusqu'au scellement, **DEPLOYED** à 00:05,
-  recette au run du 07/12 00:00 : **échec** (« worker task timed out » à 623 s, délai
-  interne ~600 s sous le plafond de 1 500 s), à corriger. [Procédure et décision Git](security-audit-daily.md).
+  recette au run du 07/12 00:00 : **échec** (« worker task timed out » à 623 s). Cause :
+  une tâche worker de la Gateway, pas le plafond du job ; à 00-01 h (snapshots récursifs
+  de cpool), les journaux montrent 26 à 31 signes de contention SQLite/IO par heure, contre
+  0 à 21-22 h. Job déplacé à **21:30** (`cron edit`, horaire seul : la garde factory bloque
+  `apply-cron-truenas.sh`), **DEPLOYED** le 07/12 à 20:00 ; recette au run de 21:30.
+  [Procédure et décision Git](security-audit-daily.md).
 - [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat

@@ -132,8 +132,12 @@ Observé le 07/12 à 19:05 (`cron list`, champs d'état seulement) : `heartbeat-
 `morning-briefing` 08:00 `ok` délivré ; les cinq passes roadmap 17:00-17:48 et
 `daily-tech-news-digest` `ok`. **`security-audit-daily` reste en échec** au run de
 recette du 07/12 00:00 (7 erreurs consécutives) : « worker task timed out » après
-623 s, sous le plafond du job (1 500 s). Un délai interne d'environ 600 s coupe
-la tâche : le correctif du 06/12 n'est donc pas réceptionné, item ouvert.
+623 s, sous le plafond du job (1 500 s). Ce n'est pas un réglage : à 00:07-00:10
+les journaux montrent des transactions SQLite tenues 17,8 s, des blocages du
+thread principal et l'archivage des transcripts en échec, pic de contention
+de 00-01 h (snapshots récursifs de cpool). Le job passe à 21:30 (07/12 20:00,
+`openclaw cron edit`, horaire seul ; rollback `--cron "0 0 * * *"`) ; recette au
+run de 21:30, le 07/12 n'étant pas encore réservé (fastapi-sample).
 Les snapshots `pre-*2026.12.3*` sont conservés jusqu'à cette recette ; le clone de test est supprimé.
 
 ## Pilote OpenHands sur Talos (SF-05, 06-07/12)
