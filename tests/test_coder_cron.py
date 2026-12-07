@@ -33,11 +33,13 @@ class CoderCron(unittest.TestCase):
         seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
         overrides = dict(re.findall(r'\n  ([a-z-]+)\) schedule="[^"]+" timeout=\d+ model=(\S+)', script))
         # 04/12: the daily job runs on the coding model; 05/12: the roadmap passes too (gpt-4.1
-        # skipped written rules). The referee and the security audit keep gpt-4.1.
+        # skipped written rules). The referee keeps gpt-4.1; 07/12: the security audit moves to Claude
+        # (on gpt-4.1 its 21:30 run skipped the runner and made up its summary).
         # 05/12 13:43: codex without reasoning stopped after the clone; its jobs run with thinking medium.
         self.assertIn('[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 ]] && thinking=medium', script)
         self.assertIn("${thinking:+--thinking $thinking}", script)
         self.assertEqual(overrides, {NAME: "litellm-coder/gpt-4.1",  # 05/12: no codex credit, weaker-model check
+                                     "security-audit-daily": "litellm-coder/claude-sonnet-5-5",
                                      **{f"{r}-{ROADMAP}": "litellm-coder/claude-sonnet-5-5" for r in REPOS}})
         for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
             provider, _, model = ref.partition("/")
