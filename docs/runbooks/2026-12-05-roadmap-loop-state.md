@@ -137,7 +137,10 @@ les journaux montrent des transactions SQLite tenues 17,8 s, des blocages du
 thread principal et l'archivage des transcripts en échec, pic de contention
 de 00-01 h (snapshots récursifs de cpool). Le job passe à 21:30 (07/12 20:00,
 `openclaw cron edit`, horaire seul ; rollback `--cron "0 0 * * *"`) ; recette au
-run de 21:30, le 07/12 n'étant pas encore réservé (fastapi-sample).
+run de 21:30, le 07/12 n'étant pas encore réservé (fastapi-sample). Observé à 21:30:48 :
+statut `ok`, 22 s, livré, mais aucune écriture sous `/home/coder/security-audit-skill`
+depuis 21:00 : gpt-4.1 n'a pas exécuté le runner et a rendu un résumé inventé (dépôt
+nabla-compose, six unités, `summary.json` scellé). Faux positif, item toujours ouvert.
 Les snapshots `pre-*2026.12.3*` sont conservés jusqu'à cette recette ; le clone de test est supprimé.
 
 ## Pilote OpenHands sur Talos (SF-05, 06-07/12)
