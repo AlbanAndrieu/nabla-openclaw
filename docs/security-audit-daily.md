@@ -1,6 +1,8 @@
 # Audit sécurité quotidien sur la devbox OpenClaw
 
-Le job `security-audit-daily` tourne à 21:30 Europe/Paris, 25 minutes max,
+Le job `security-audit-daily` tourne à 21:30 Europe/Paris, 25 minutes max, sur
+`claude-sonnet-5-5` avec thinking medium (décision du 07/12 : sur gpt-4.1, le run
+de 21:30 n'a pas lancé le runner et a inventé son résumé),
 entre la passe de 20:48 et celle de 23:00, hors fenêtre d'IO TrueNAS. À 00:00
 (snapshots récursifs de cpool), le pic d'IO de 00-01 h faisait expirer une tâche
 worker de la Gateway (échec à 623 s le 07/12). Il alterne chaque jour

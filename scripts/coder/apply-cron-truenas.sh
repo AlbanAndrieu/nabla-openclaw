@@ -13,7 +13,7 @@ python3 scripts/factory/adapters.py legacy-guard
 
 name=${1:-fastapi-sample-daily-improvement}
 session=isolated
-model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1, referee and audit)
+model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1, referee)
 # No setup from 01:00 to 08:00: TrueNAS IO stalls 40-60 % in the nabla-compose
 # night window (01:00-07:30, Mon-Sat) and the 60 s cron setup watchdog of OpenClaw
 # then times out. Roadmap passes run every hour from 08:00 to 23:00, 12 min apart,
@@ -22,7 +22,8 @@ case $name in
   # 21:30, not 00:00 (07/12): the 00:00 recursive cpool snapshots and the 00-01 h IO peak
   # (26-31 slow SQLite/stall logs per hour, 0 at 21-22 h) timed out a Gateway worker at 623 s.
   # Ends by 21:55, before the 23:00 pass.
-  security-audit-daily) schedule="30 21 * * *" timeout=1500 ;;
+  # claude-sonnet-5-5 (owner, 07/12): on gpt-4.1 the 21:30 run skipped the runner and made up its summary.
+  security-audit-daily) schedule="30 21 * * *" timeout=1500 model=litellm-coder/claude-sonnet-5-5 ;;
   # Persistent session (not isolated), primed before the passes: they ask it, by
   # sessions_send, whether a failing probe comes from fastapi-sample or nabla-compose.
   nabla-compose-infra-referee) schedule="30 0 * * *" timeout=900 session=session:nabla-compose-infra ;;
