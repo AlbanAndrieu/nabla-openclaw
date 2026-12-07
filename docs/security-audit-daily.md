@@ -1,7 +1,9 @@
 # Audit sécurité quotidien sur la devbox OpenClaw
 
-Le job `security-audit-daily` tourne à 00:00 Europe/Paris, 25 minutes max,
-avant le référent de 00:30 et hors fenêtre d'IO TrueNAS. Il alterne chaque jour
+Le job `security-audit-daily` tourne à 21:30 Europe/Paris, 25 minutes max,
+entre la passe de 20:48 et celle de 23:00, hors fenêtre d'IO TrueNAS. À 00:00
+(snapshots récursifs de cpool), le pic d'IO de 00-01 h faisait expirer une tâche
+worker de la Gateway (échec à 623 s le 07/12). Il alterne chaque jour
 nabla-compose, fastapi-sample, nabla-site-alban et nabla-site-bababou (un dépôt
 par jour, au plus six unités). Le skill Cloudflare déjà vendored est épinglé
 à c1c8a8c1471069fb0e188eeaff69b8e8db6564a8 ; les huit fichiers nécessaires
