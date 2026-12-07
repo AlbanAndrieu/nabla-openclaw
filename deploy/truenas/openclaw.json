@@ -58,15 +58,6 @@
       "maxConcurrent": 2,
       "modelPolicy": {
         "allow": ["litellm-main/gpt-4.1", "litellm-main/gpt-4.1-mini", "litellm-cron/gpt-4.1-mini", "litellm-coder/gpt-4.1", "litellm-coder/gpt-5.3-codex", "litellm-coder/claude-sonnet-5-5"]
-      },
-      "heartbeat": {
-        "agentId": "main",
-        "every": "1h",
-        "model": "litellm-main/gpt-4.1-mini",
-        "lightContext": true,
-        "isolatedSession": true,
-        "target": "owner",
-        "activeHours": { "start": "07:00", "end": "23:00", "timezone": "Europe/Paris" }
       }
     },
     "ownership": "explicit",
@@ -112,7 +103,7 @@
           "deny": [
             "group:automation", "group:nodes", "group:ui", "group:media", "group:web", "group:memory", "group:plugins",
             "sessions_spawn", "sessions_history", "sessions_search", "subagents", "conversations_send", "conversations_turn",
-            "code_execution", "secrets", "skill_workshop"
+            "code_execution", "secrets", "skill_workshop", "skill_library"
           ],
           "sandbox": {
             "tools": { "allow": ["exec", "process", "read", "ls", "write", "edit", "apply_patch", "session_status",

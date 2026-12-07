@@ -7,6 +7,7 @@
     "scratch": "policies/HEARTBEAT.md",
     "collector": "scripts/heartbeat/homelab-health.mjs",
     "apply": "just truenas-apply-heartbeat",
+    "job": "heartbeat-main",
     "required_settings": {
       "agentId": "main",
       "every": "1h",

@@ -59,14 +59,16 @@ RULES = (
     ("compose_matches_contract", lambda t, hb, cron, root:
         compose_matches(root, t)),
     ("single_gateway_owner", lambda t, hb, cron, root: one_owner(t)),
-    ("heartbeat_applied_as_seeded", lambda t, hb, cron, root:
+    # OpenClaw 2026.12 retires agents.*.heartbeat: Doctor moved it into this ordinary job,
+    # whose settings apply-truenas.sh checks against required_settings.
+    ("heartbeat_is_a_reviewed_job", lambda t, hb, cron, root:
         hb["deployment"] == "applied_truenas"
         and hb["migration_target"] == "truenas_active"
+        and hb["native_heartbeat"]["job"] == "heartbeat-main"
         and repo_file(root, hb["native_heartbeat"]["scratch"])
         and repo_file(root, hb["native_heartbeat"]["collector"])
         and repo_file(root, SEED)
-        and json.loads((root / SEED).read_text(encoding="utf-8"))["agents"]["defaults"]["heartbeat"]
-        == hb["native_heartbeat"]["required_settings"]),
+        and "heartbeat" not in json.loads((root / SEED).read_text(encoding="utf-8"))["agents"]["defaults"]),
     ("only_reviewed_capabilities_enabled", lambda t, hb, cron, root:
         [p["name"] for p in hb["recovered_capabilities"] if p.get("enabled")] == ["homelab_health", "morning_briefing"]
         and all(repo_file(root, p[field]) for p in hb["recovered_capabilities"]

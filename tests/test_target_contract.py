@@ -30,10 +30,15 @@ class Boundary(unittest.TestCase):
         self.assertEqual(refs["litellm-coder"], {"source": "file", "provider": "litellm-coder-key", "id": "value"})
         self.assertTrue(seed["secrets"]["providers"]["litellm-coder-key"]["path"].startswith(
             "/home/node/.openclaw/credentials/"))
-        heartbeat = seed["agents"]["defaults"]["heartbeat"]
+        heartbeat = json.loads((ROOT/"policies/heartbeat-restoration.policy.json").read_text())
+        heartbeat = heartbeat["native_heartbeat"]["required_settings"]
+        # Doctor drops a job model outside the policy: keep it allowed.
         self.assertIn(heartbeat["model"], seed["agents"]["defaults"]["modelPolicy"]["allow"])
         # Main key, cheap model, no session history: a few thousand tokens per hourly run.
         self.assertTrue(heartbeat["isolatedSession"] and heartbeat["lightContext"])
+        # 2026.12 refuses to start on a retired heartbeat setting.
+        self.assertNotIn("heartbeat", seed["agents"]["defaults"])
+        self.assertIn("skill_library", seed["agents"]["entries"]["coder"]["tools"]["deny"])
         # Channel allowlists hold personal identifiers: applied by CLI, never in Git.
         self.assertNotIn("channels", seed)
         self.assertNotIn("bindings", seed)
