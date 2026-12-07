@@ -70,7 +70,12 @@ pourtant inscriptible par coder.
 **État : DEPLOYED. Runs du 03/12 et du 05/12 réservés mais non scellés ;
 celui du 06/12 (nabla-compose) a reçu ses fichiers par `--from`, puis a été
 refusé pour une unité `planned`, sans que l'agent connaisse la raison. Raison
-renvoyée et recopie à chaque finish : CODED/TESTED, recette au run du 07/12.** Prochaines étapes : recette TrueNAS,
+renvoyée et recopie à chaque finish : CODED/TESTED. Le 07/12 à 21:30, gpt-4.1 a répondu
+`ok` sans lancer le runner (faux positif). Run manuel sur claude-sonnet-5-5 à 21:44 :
+`fastapi-sample/run-2026-12-07` scellé en 82 s, validateurs PASS, `incomplete` par conception
+(vérification indépendante NOT_RUN), 6 unités couvertes, 1 candidate, 3 différées,
+0 finding confirmé : premier run complet de la chaîne, ACCEPTED. Horaire de 21:30 sous charge
+réelle : à confirmer au run du 08/12.** Prochaines étapes : recette TrueNAS,
 vérification indépendante en environnement dédié sans egress ni secrets,
 export des findings confirmés vers DefectDojo/SARIF et ingestion des
 synthèses privées par FastAPI Sample, sans exposer les preuves.
