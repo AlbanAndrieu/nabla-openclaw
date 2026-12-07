@@ -172,7 +172,8 @@ class AuditRun(unittest.TestCase):
             audit.finish(self.root, self.day, self.skill)
 
     def test_root_mode_and_symlink_rejected(self):
-        self.root.mkdir(mode=0o755)
+        self.root.mkdir()
+        self.root.chmod(0o755)  # mkdir's mode is masked by the umask (0007 leaves no "other" bit)
         with self.assertRaises(ValueError):
             self.prepare()
         self.root.rmdir()

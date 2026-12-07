@@ -43,7 +43,8 @@
   maintenance autorisé (voir PT-01). Le 06/12 à 00:00, les six fichiers arrivent pour la
   première fois, puis une unité `planned` est refusée sans raison visible : raison renvoyée
   (`AUDIT_CONTENT_INVALID`) et fichiers gardés jusqu'au scellement, **DEPLOYED** à 00:05,
-  recette au run du 07/12 00:00. [Procédure et décision Git](security-audit-daily.md).
+  recette au run du 07/12 00:00 : **échec** (« worker task timed out » à 623 s, délai
+  interne ~600 s sous le plafond de 1 500 s), à corriger. [Procédure et décision Git](security-audit-daily.md).
 - [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat
@@ -149,7 +150,9 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   bundles natifs, runner et vérificateur indépendant avant réception. Arrêt
   de tous les anciens cron/écrivains, backup et révocation avant activation,
   rollback sans coexistence. Responsable : mainteneurs OpenClaw/Compose.
-- [ ] **SF-05 — cible validée 05/12, activation NOT_RUN** : OpenHands Community
+- [ ] **SF-05 — pilote DEPLOYED 07/12, ACCEPTED NOT_RUN** : [OpenHands sur Talos](https://github.com/AlbanAndrieu/nabla-compose/tree/feat/openhands-talos-20261206/kubernetes/openhands)
+  installé (canvas `taloswk01`, worker `taloswk02`, deny-all, sans LLM ni GitHub) ;
+  aucun job déplacé, Gateway seule factory active. Cible : OpenHands Community
   (chart Helm) sur Talos, une instance privée mono-utilisateur, workers CPU
   isolés et extension Workstation ; futur nœud Talos GPU pour Ollama.
   H11 dans nabla-compose : chart, PVC bloc RWO, accès privé, catalogue V2 et

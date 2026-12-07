@@ -125,6 +125,28 @@ Constats du doctor, sans action à cette bascule :
 - `channels.slack.appToken`/`botToken` en clair dans `openclaw.json` : migration en SecretRef à décider par le propriétaire ;
 - bind `lan` dans le conteneur : publication limitée à `127.0.0.1:18789` par le compose.
 
-Statut : `DEPLOYED` (`d0707aa`, 02:50). `ACCEPTED` WhatsApp (connexion et réception) ;
-heartbeat de 07:00, briefing de 08:00 et passes de 08:00 restent à observer.
+Statut : `DEPLOYED` (`d0707aa`, 02:50). `ACCEPTED` WhatsApp (connexion et réception).
+
+Observé le 07/12 à 19:05 (`cron list`, champs d'état seulement) : `heartbeat-main`
+`ok`, 0 erreur, dernier run 18:53 (non délivré : rien à signaler) ;
+`morning-briefing` 08:00 `ok` délivré ; les cinq passes roadmap 17:00-17:48 et
+`daily-tech-news-digest` `ok`. **`security-audit-daily` reste en échec** au run de
+recette du 07/12 00:00 (7 erreurs consécutives) : « worker task timed out » après
+623 s, sous le plafond du job (1 500 s). Un délai interne d'environ 600 s coupe
+la tâche : le correctif du 06/12 n'est donc pas réceptionné, item ouvert.
 Les snapshots `pre-*2026.12.3*` sont conservés jusqu'à cette recette ; le clone de test est supprimé.
+
+## Pilote OpenHands sur Talos (SF-05, 06-07/12)
+
+Demande du propriétaire : continuer la roadmap et migrer vers OpenHands sur le
+Kubernetes Talos du TrueNAS, en y connectant les workers TrueNAS et Workstation.
+Réalisé dans nabla-compose (H11), branche `feat/openhands-talos-20261206` :
+
+- workers TrueNAS `taloswk01`/`taloswk02` démarrés et Ready (Talos 1.13.9) ;
+- canvas OpenHands sur `taloswk01` (volume Talos dédié, PV local Retain), worker
+  agent-server sur `taloswk02`, deny-all vérifié, clés générées sans affichage ;
+- worker Workstation `taloswkws` : nocloud + macvtap `CODED`, apply bloqué par
+  l'état OpenTofu (Garage, session Vaultwarden verrouillée).
+
+Statut : `DEPLOYED` (pilote sans LLM ni GitHub), `ACCEPTED` `NOT_RUN`. Le Gateway
+OpenClaw et ses jobs restent la seule factory active : aucun job déplacé.
