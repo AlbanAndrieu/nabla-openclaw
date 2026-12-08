@@ -147,7 +147,12 @@ moteur ou ordonnanceur. Pilote FastAPI Sample; aucun nouveau job.
 Le lot ajoute `prepare-sast` / `reconcile-sast` à
 `scripts/factory/adapters.py`: la tâche respecte le contrat factory sans champ
 objectif libre et la preuve admet seulement finding ID DefectDojo, dépôt,
-commit exact, SHA-256 du rapport et état confirmé. L'objectif est construit
+commit exact, SHA-256 du rapport et état confirmé, version SARIF 2.1.0 et
+SHA-256 du [schéma OASIS officiel](https://github.com/oasis-tcs/sarif-spec/blob/1742a253eb654bf8a4ed7c60eaef7412b2c23553/sarif-2.1/schema/sarif-schema-2.1.0.json)
+épinglé par Compose. `source_id=sast-dd-<finding_id>` lie l'identité
+de la tâche au finding et au dépôt, indépendamment du backend; le contrôleur
+doit traiter un nouveau contenu pour cette identité comme un conflit à
+réconcilier, notamment après réouverture. L'objectif est construit
 par le code; aucune chaîne issue du SARIF (message, code, chemins, fix) n'est
 injectée dans les instructions. Le contrôleur doit encore vérifier en lecture
 seule la preuve dans DefectDojo, préparer le contexte minimal en sandbox,
@@ -162,3 +167,15 @@ le taux de correctifs réellement vérifiés et les régressions. Modèles cloud
 uniquement après décision distincte et revue confidentialité. Réception avec
 `python3 -m unittest discover -s tests -p test_factory_adapters.py -v`,
 puis scénario complet sur le Talos privé. Runtime et L2/L3 NOT_RUN.
+
+**Cible Renovate du code source.** [OASIS SARIF 2.1.0 Errata 01](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+est privilégié pour résultats et fixes. Priorité aux fixes de règle
+déterministes, sinon IA locale interchangeable via LiteLLM; produire
+`fixes[].artifactChanges[].replacements[]` si représentable, ou un Git diff
+privé lié au SHA. Le plan exige contrôle indépendant du schéma officiel,
+identité stable, chemins/remplacements, tests et scan complet avec même
+corpus; seule une revue suivie du scan post-merge peut conduire à clôture.
+Un seul writer et une tâche active par finding, Draft, budget,
+réconciliation avant création et aucun merge automatique. P1 CODED/TESTED
+sur fixtures pour l'admission durcie; exécution/applicabilité des patches,
+contrôleur, réouverture, comparaison modèles et runtime NOT_RUN.
