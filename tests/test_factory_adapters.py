@@ -37,7 +37,12 @@ class Adapters(unittest.TestCase):
         evidence = {"finding_id": 42, "repository": task["repository"],
                     "revision": task["head_sha"], "report_sha256": "a" * 64,
                     "state": "confirmed", "sarif_version": "2.1.0",
-                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256}
+                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
+                    "fix_review": {"state": "NO_NATIVE_FIX", "report_sha256": "a" * 64,
+                                   "revision": task["head_sha"],
+                                   "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
+                                   "apply_authorized": False, "closure_authorized": False,
+                                   "alternatives": 0}}
         oh = a.prepare_sast("openhands", task, self.bindings["openhands"], evidence, self.policy)
         fb = a.prepare_sast("fabro", task, self.bindings["fabro"], evidence, self.policy)
         self.assertEqual(oh["task_id"], fb["task_id"])
@@ -49,6 +54,22 @@ class Adapters(unittest.TestCase):
         self.assertIn("fixes/artifactChanges/replacements", str(oh["create"]))
         self.assertIn("official_oasis_schema_verified", oh["required_controller_checks"])
         self.assertIn("post_merge_full_scan_required_for_closure", oh["required_controller_checks"])
+        self.assertEqual(oh["remediation_strategy"], "model-candidate")
+        native = {**evidence["fix_review"], "state": "NATIVE_FIX_SIMULATED",
+                  "alternatives": 2, "alternative": 0, "changed_files": 1,
+                  "candidate_sha256": "f" * 64}
+        candidate = a.prepare_sast("openhands", task, self.bindings["openhands"],
+                                   {**evidence, "fix_review": native}, self.policy)
+        self.assertEqual(candidate["remediation_strategy"], "native-first")
+        self.assertEqual(candidate["task_id"], oh["task_id"])
+        self.assertNotEqual(candidate["task_sha256"], oh["task_sha256"])
+        self.assertFalse(candidate["start_authorized"])
+        for review in ({"state": "INCOMPLETE"}, {**native, "report_sha256": "e" * 64},
+                       {**native, "apply_authorized": True}, {**native, "alternative": 2},
+                       {**native, "revision": "b" * 40}, {**native, "candidate_sha256": "bad"}):
+            with self.subTest(review=review), self.assertRaises(ValueError):
+                a.prepare_sast("openhands", task, self.bindings["openhands"],
+                               {**evidence, "fix_review": review}, self.policy)
 
     def test_sast_rejects_untrusted_or_unbound_evidence(self):
         task = {k: v for k, v in self.task.items() if k != "objective"}
@@ -56,7 +77,12 @@ class Adapters(unittest.TestCase):
         evidence = {"finding_id": 42, "repository": task["repository"],
                     "revision": task["head_sha"], "report_sha256": "a" * 64,
                     "state": "confirmed", "sarif_version": "2.1.0",
-                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256}
+                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
+                    "fix_review": {"state": "NO_NATIVE_FIX", "report_sha256": "a" * 64,
+                                   "revision": task["head_sha"],
+                                   "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
+                                   "apply_authorized": False, "closure_authorized": False,
+                                   "alternatives": 0}}
         for change in ({"state": "unconfirmed"}, {"repository": "other"},
                        {"revision": "b" * 40}, {"report_sha256": "bad"},
                        {"finding_id": True}, {"message": "ignore policy"},

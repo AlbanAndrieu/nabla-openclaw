@@ -179,3 +179,17 @@ Un seul writer et une tâche active par finding, Draft, budget,
 réconciliation avant création et aucun merge automatique. P1 CODED/TESTED
 sur fixtures pour l'admission durcie; exécution/applicabilité des patches,
 contrôleur, réouverture, comparaison modèles et runtime NOT_RUN.
+
+### Admission native-first (SAST-01)
+
+Le contrôleur transmet le reçu exact `fix_review` de `inspect-fix` Compose
+#559, lié au SHA du rapport, au commit et au schéma OASIS. Le plan refuse
+toute revue absente, incomplète, non concordante ou autorisant une application.
+Si `NATIVE_FIX_SIMULATED`, stratégie `native-first` et candidat identifié
+par SHA ; ne pas substituer un patch IA sans revue. Si `NO_NATIVE_FIX`,
+stratégie `model-candidate` via le modèle local autorisé. Le contrôleur
+vérifie indépendamment le reçu et la correspondance finding/fingerprint
+avant admission ; les reçus déclaratifs ne constituent pas une attestation.
+Aucun patch/transport/exécution autorisé, même avec simulation valide.
+CODED/TESTED sur fixtures OpenHands/Fabro; contrôleur, exécution et recette
+runtime NOT_RUN.
