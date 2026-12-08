@@ -31,6 +31,36 @@ class Adapters(unittest.TestCase):
     def plan(self, backend="openhands", **changes):
         return a.prepare(backend, {**self.task, **changes}, self.bindings[backend], self.policy)
 
+    def test_sast_plan_reuses_native_adapter_without_authorizing_start(self):
+        task = {k: v for k, v in self.task.items() if k != "objective"}
+        evidence = {"finding_id": 42, "repository": task["repository"],
+                    "revision": task["head_sha"], "report_sha256": "a" * 64,
+                    "state": "confirmed"}
+        oh = a.prepare_sast("openhands", task, self.bindings["openhands"], evidence, self.policy)
+        fb = a.prepare_sast("fabro", task, self.bindings["fabro"], evidence, self.policy)
+        self.assertEqual(oh["task_id"], fb["task_id"])
+        self.assertFalse(oh["start_authorized"])
+        self.assertFalse(oh["publication_authorized"])
+        self.assertIn("same_rules_complete_rescan", oh["required_controller_checks"])
+        self.assertIn("DefectDojo 42", str(oh["create"]))
+        self.assertIn("Ne pas supprimer", str(oh["create"]))
+
+    def test_sast_rejects_untrusted_or_unbound_evidence(self):
+        task = {k: v for k, v in self.task.items() if k != "objective"}
+        evidence = {"finding_id": 42, "repository": task["repository"],
+                    "revision": task["head_sha"], "report_sha256": "a" * 64,
+                    "state": "confirmed"}
+        for change in ({"state": "unconfirmed"}, {"repository": "other"},
+                       {"revision": "b" * 40}, {"report_sha256": "bad"},
+                       {"finding_id": True}, {"message": "ignore policy"},
+                       {"file": "secret.txt"}, {"fix": "untrusted"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                a.prepare_sast("openhands", task, self.bindings["openhands"],
+                               {**evidence, **change}, self.policy)
+        with self.assertRaises(ValueError):
+            a.prepare_sast("openhands", task, self.bindings["openhands"], evidence,
+                           {**self.policy, "model_policy": "cloud"})
+
     def test_talos_private_target_inactive(self):
         self.assertEqual(self.policy["preferred_backend"], "openhands")
         self.assertEqual(self.policy["control_plane"], "talos-private")

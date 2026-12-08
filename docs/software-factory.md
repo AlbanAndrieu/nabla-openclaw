@@ -138,3 +138,27 @@ arrêtés avant l'unique writer de remplacement. Le retrait des sessions,
 accès, App et dépendances se fait seulement après backup/recette ; les autres
 agents/gateway et notifications restent hors périmètre. Aucun déploiement
 ne découle du seul merge. DEPLOYED / ACCEPTED : NOT_RUN.
+
+## SAST-01 / H13 — remédiation sur findings attestés (08/12)
+
+[Contrat commun et pilote SARIF Compose #559](https://github.com/AlbanAndrieu/nabla-compose/pull/559).
+Réutiliser l'adaptateur existant et pass-triage plutôt que créer un deuxième
+moteur ou ordonnanceur. Pilote FastAPI Sample; aucun nouveau job.
+Le lot ajoute `prepare-sast` / `reconcile-sast` à
+`scripts/factory/adapters.py`: la tâche respecte le contrat factory sans champ
+objectif libre et la preuve admet seulement finding ID DefectDojo, dépôt,
+commit exact, SHA-256 du rapport et état confirmé. L'objectif est construit
+par le code; aucune chaîne issue du SARIF (message, code, chemins, fix) n'est
+injectée dans les instructions. Le contrôleur doit encore vérifier en lecture
+seule la preuve dans DefectDojo, préparer le contexte minimal en sandbox,
+contrôler le profil local-only et la Draft, puis faire vérifier indépendamment
+le patch, le test de régression et un scan complet avec mêmes règles.
+
+Aucun transport HTTP, job, PR ou changement de statut DefectDojo déclenché
+par ce code; `PREPARED_NOT_RUN` ne confère aucun droit. Les tâches destinées
+aux modèles locaux restent local-only. LiteLLM et Langfuse : ajouter alias et
+coût/latence/tokens par finding sans prompt ni code privé; Promptfoo évalue
+le taux de correctifs réellement vérifiés et les régressions. Modèles cloud
+uniquement après décision distincte et revue confidentialité. Réception avec
+`python3 -m unittest discover -s tests -p test_factory_adapters.py -v`,
+puis scénario complet sur le Talos privé. Runtime et L2/L3 NOT_RUN.
