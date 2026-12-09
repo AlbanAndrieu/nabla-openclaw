@@ -174,6 +174,12 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   attendre sans cloud. Le propriétaire autorise le big bang, pas de double
   cron/writer ni de retrait sans procédure de retour arrière.
 
+- [ ] **NET-01 — diagnostic réseau hors ligne, DEPLOYED 07/12 (Workstation), ACCEPTED partiel** :
+  [devbox `netdiag`](netdiag-offline.md), image locale et modèle Ollama du GPU, sans DNS ni
+  TrueNAS. Réseau sain et panne Pi-hole rejouée diagnostiqués correctement ; panne réelle
+  (câble, R7000, Freebox) NOT_RUN. Reste : un essai câble débranché, choix d'un modèle plus
+  grand si la RTX 2060 le permet.
+
 ## P1 — moteur pass-triage et extensions par dépôt
 
 - [ ] **PT-01 — interface commune** (décision 05/12) : le moteur
