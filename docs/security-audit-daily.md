@@ -1,7 +1,11 @@
 # Audit sécurité quotidien sur la devbox OpenClaw
 
-Le job `security-audit-daily` tourne à 00:00 Europe/Paris, 25 minutes max,
-avant le référent de 00:30 et hors fenêtre d'IO TrueNAS. Il alterne chaque jour
+Le job `security-audit-daily` tourne à 21:30 Europe/Paris, 25 minutes max, sur
+`claude-sonnet-5-5` avec thinking medium (décision du 07/12 : sur gpt-4.1, le run
+de 21:30 n'a pas lancé le runner et a inventé son résumé),
+entre la passe de 20:48 et celle de 23:00, hors fenêtre d'IO TrueNAS. À 00:00
+(snapshots récursifs de cpool), le pic d'IO de 00-01 h faisait expirer une tâche
+worker de la Gateway (échec à 623 s le 07/12). Il alterne chaque jour
 nabla-compose, fastapi-sample, nabla-site-alban et nabla-site-bababou (un dépôt
 par jour, au plus six unités). Le skill Cloudflare déjà vendored est épinglé
 à c1c8a8c1471069fb0e188eeaff69b8e8db6564a8 ; les huit fichiers nécessaires
@@ -66,7 +70,13 @@ pourtant inscriptible par coder.
 **État : DEPLOYED. Runs du 03/12 et du 05/12 réservés mais non scellés ;
 celui du 06/12 (nabla-compose) a reçu ses fichiers par `--from`, puis a été
 refusé pour une unité `planned`, sans que l'agent connaisse la raison. Raison
-renvoyée et recopie à chaque finish : CODED/TESTED, recette au run du 07/12.** Prochaines étapes : recette TrueNAS,
+renvoyée et recopie à chaque finish : CODED/TESTED. Le 07/12 à 21:30, gpt-4.1 a répondu
+`ok` sans lancer le runner (faux positif). Run manuel sur claude-sonnet-5-5 à 21:44 :
+`fastapi-sample/run-2026-12-07` scellé en 82 s, validateurs PASS, `incomplete` par conception
+(vérification indépendante NOT_RUN), 6 unités couvertes, 1 candidate, 3 différées,
+0 finding confirmé : premier run complet de la chaîne, ACCEPTED. Horaire de 21:30 ACCEPTED :
+run planifié du 08/12 (claude-sonnet-5-5, 159 s) scellé, `nabla-site-alban/run-2026-12-08`,
+validateurs PASS, 6 unités couvertes, 1 candidate, 0 finding confirmé.** Prochaines étapes : recette TrueNAS,
 vérification indépendante en environnement dédié sans egress ni secrets,
 export des findings confirmés vers DefectDojo/SARIF et ingestion des
 synthèses privées par FastAPI Sample, sans exposer les preuves.

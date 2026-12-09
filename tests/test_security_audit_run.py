@@ -218,7 +218,8 @@ class AuditRun(unittest.TestCase):
 
     def test_cron_is_private_and_registered(self):
         script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text()
-        self.assertIn('security-audit-daily) schedule="0 0 * * *" timeout=1500', script)
+        self.assertIn('security-audit-daily) schedule="30 21 * * *" timeout=1500 '
+                      'model=litellm-coder/claude-sonnet-5-5 ;;', script)
         self.assertIn("for job in security-audit-daily", script)
         self.assertIn("docker exec -i -u 1001:1001 openclaw-devbox", script)
         # 02/12: HOME is the sandbox workspace, so Path.home() lost every run after 24 h.
