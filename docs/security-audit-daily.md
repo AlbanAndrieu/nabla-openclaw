@@ -74,8 +74,9 @@ renvoyée et recopie à chaque finish : CODED/TESTED. Le 07/12 à 21:30, gpt-4.1
 `ok` sans lancer le runner (faux positif). Run manuel sur claude-sonnet-5-5 à 21:44 :
 `fastapi-sample/run-2026-12-07` scellé en 82 s, validateurs PASS, `incomplete` par conception
 (vérification indépendante NOT_RUN), 6 unités couvertes, 1 candidate, 3 différées,
-0 finding confirmé : premier run complet de la chaîne, ACCEPTED. Horaire de 21:30 sous charge
-réelle : à confirmer au run du 08/12.** Prochaines étapes : recette TrueNAS,
+0 finding confirmé : premier run complet de la chaîne, ACCEPTED. Horaire de 21:30 ACCEPTED :
+run planifié du 08/12 (claude-sonnet-5-5, 159 s) scellé, `nabla-site-alban/run-2026-12-08`,
+validateurs PASS, 6 unités couvertes, 1 candidate, 0 finding confirmé.** Prochaines étapes : recette TrueNAS,
 vérification indépendante en environnement dédié sans egress ni secrets,
 export des findings confirmés vers DefectDojo/SARIF et ingestion des
 synthèses privées par FastAPI Sample, sans exposer les preuves.
