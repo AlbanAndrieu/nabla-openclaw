@@ -525,10 +525,10 @@ def prepare_branch(clone, today):
         return {"error": "PR_GUARD_BASE_MISSING"}
     own = [p for p in prs if not p.get("isCrossRepository") and p.get("isDraft") is True
            and p.get("baseRefName") == "master" and p.get("headRefName", "").startswith("openclaw/roadmap-pass-")]
-    # Une PR Ready du propriétaire attend sa fusion : ni la reprendre, ni bloquer la passe.
-    # Seule une autre Draft (un rédacteur en cours) impose l'arbitrage.
-    drafts = [p for p in prs if p.get("isDraft") is not False]
-    if len(own) > 1 or (drafts and not own):
+    # Les PR des autres rédacteurs (Draft ou Ready) ne bloquent plus la passe (#565, #566,
+    # #567 bloquaient nabla-compose du 08 au 11/12) : elle travaille dans sa propre Draft,
+    # ne répare pas leurs PR et la publication refuse tout fichier qu'elles modifient.
+    if len(own) > 1:
         # Do not silently drop another writer's work or open a nested PR.
         rows = classify_prs(prs, "")
         priority = {state: n for n, state in enumerate(TO_FIX)}
@@ -549,7 +549,7 @@ def prepare_branch(clone, today):
         if git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
             return {"error": "BRANCHE_INDISPONIBLE"}
         return {"branch": branch, "pr": None, "pr_number": None, "start_head": base,
-                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": drafts}
+                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": []}
     pr = own[0]
     branch = pr["headRefName"]
     if not safe_branch(branch) or not valid_sha(pr.get("headRefOid")):
@@ -566,7 +566,7 @@ def prepare_branch(clone, today):
     if git(clone, "merge-base", "--is-ancestor", base, before)[0]:
         return {"error": f"PR_GUARD_BASE_STALE : cd {clone.name} && gh pr view {int(pr['number'])} --json headRefOid,baseRefOid,mergeable ; synchronisation par le propriétaire, aucun merge ou force-push"}
     return {"branch": branch, "pr": pr["url"], "pr_number": pr["number"], "start_head": before,
-            "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": prs}
+            "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": [pr]}
 
 
 def master_ci(clone, base_branch="master", required=()):
@@ -1119,8 +1119,15 @@ def report(repo, context=None):
     if current and (len(current) != 1 or not current[0].get("isDraft") or current[0].get("headRefOid") != remote_head
                     or current[0].get("baseRefName") != base_branch):
         reasons.append("PR HEAD/base/Draft non vérifié")
-    if not current and any(p.get("isDraft") is not False for p in prs):
-        reasons.append("PR concurrente : ne pas ouvrir de doublon")
+    if any(p.get("headRefName") != branch for p in prs) and changed:
+        files = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json", "headRefName,files")
+        if not isinstance(files, list) or len(files) >= 100:
+            reasons.append("PR concurrentes : fichiers non vérifiés")
+        else:
+            overlap = sorted({f.get("path") for p in files if p.get("headRefName") != branch
+                              for f in p.get("files") or []} & set(changed))
+            if overlap:
+                reasons.append("PR concurrente sur les mêmes fichiers : " + ", ".join(overlap[:5]))
     local_ahead = sha is not None and remote_head != sha and sha != st["start_head"]
     if local_ahead and remote_head and git(clone, "merge-base", "--is-ancestor", remote_head, sha)[0]:
         reasons.append("push non fast-forward")

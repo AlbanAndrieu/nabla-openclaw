@@ -126,8 +126,19 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.git(self.clone,'branch','--show-current'),'master')
         self.assertIn('NO_REPLY : interdit',self.run_triage('report'))
 
-    def test_unknown_compatible_pr_never_creates_micro_pr(self):
-        self.data(prs=[self.pr('feat/other')])
+    def test_other_writer_draft_never_shared_and_files_never_overlap(self):
+        # 11/12 : les Drafts #566/#567 du propriétaire ne bloquent plus nabla-compose.
+        self.data(prs=[self.pr('feat/other',files=[{'path':'app.js'}])])
+        out=self.run_triage('start'); self.assertNotIn('PR_SELECTION',out); self.assertNotIn('#367',out)
+        self.assertTrue(self.git(self.clone,'branch','--show-current').startswith('openclaw/roadmap-pass-'))
+        self.commit(); self.run_triage('check')
+        out=self.run_triage('report'); self.assertIn('PR concurrente sur les mêmes fichiers : app.js',out)
+        self.assertNotIn('PUBLICATION_AUTORISÉE',out)
+        self.data(prs=[self.pr('feat/other',files=[{'path':'docs/other.md'}])])
+        out=self.run_triage('report'); self.assertNotIn('PR concurrente',out)
+
+    def test_two_pass_drafts_still_need_arbitration(self):
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261201'),dict(self.pr('openclaw/roadmap-pass-20261202'),number=368)])
         self.assertIn('PR_SELECTION',self.run_triage('start'))
         self.assertEqual(self.git(self.clone,'branch','--show-current'),'master')
 
