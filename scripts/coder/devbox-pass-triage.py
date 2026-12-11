@@ -638,6 +638,9 @@ def open_items(text):
             continue
         cells = [LINK.sub(r"\1", c).replace("**", "").replace("`", "").strip() for c in line.strip().strip("|").split("|")]
         if len(cells) >= 3:
+            # Tableau trié par priorité (`| P0 | 3 — lot |`, nabla-yubikey) : le lot identifie la ligne.
+            if re.match(r"\*{0,2}P\d\b", cells[0]) and len(cells) >= 4:
+                cells = cells[1:]
             items.append({"id": cells[0][:50], "title": next((c for c in cells[1:] if len(c) > 3), cells[1])[:90], "line": number})
     return items
 
@@ -656,10 +659,10 @@ def roadmap(clone, sources):
     for line in books[-1].read_text(encoding="utf-8", errors="replace").splitlines() if books else []:
         if line.startswith("|") and re.search(r"RUNTIME|DÉCISION", line):
             cell = line.split("|")[1].replace("**", "").replace("`", "").strip()
-            # Un rang numérique (`| 10 |`, roadmap nabla-openclaw) se parque par égalité exacte.
-            parked |= item_ids(cell) | ({cell} if cell.isdigit() else set())
+            # Un rang ou un lot sans identifiant H05 (`| 10 |`, `| 0b |`) se parque par égalité exacte.
+            parked |= item_ids(cell) | ({cell} if re.fullmatch(r"\d{1,3}[a-z]?", cell) else set())
     todo = git(clone, "grep", "-nE", r"\b(TODO|FIXME)\b", "--", "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh")[1]
-    return {"open": items, "next": next((i for i in items if i["id"] not in parked and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
+    return {"open": items, "next": next((i for i in items if i["id"].split(" — ")[0] not in parked and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
             "parked": sorted(parked), "runbook": str(books[-1].relative_to(clone)) if books else None,
             "todo": [line[:160] for line in todo.splitlines()[:3]]}
 
