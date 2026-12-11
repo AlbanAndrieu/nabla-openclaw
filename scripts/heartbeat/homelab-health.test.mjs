@@ -165,6 +165,8 @@ test("coder runs: the latest ok run of a coder job that ran no tool is flagged",
     // 28/11: a pass with nothing new answers NO_REPLY, so a hollow one is silent on Telegram.
     run("silent", 3, 9_000, 120, { summary: "NO_REPLY" }),
     run("quiet", 3, 600_000, 7_000, { summary: "NO_REPLY", usage: { input_tokens: 9_000, output_tokens: 7_000, cache_read_tokens: 400_000 } }),
+    // 10/12 08:12 : passe bloquée en 35 s, mais outils exécutés (cache relu) : pas creuse.
+    run("blocked", 3, 35_000, 1_443, { usage: { input_tokens: 14, output_tokens: 1_443, cache_read_tokens: 97_904 } }),
   ];
   const flagged = hollowCoderRuns(entries);
   assert.deepEqual(flagged.map(([key, sev]) => [key, sev]),
