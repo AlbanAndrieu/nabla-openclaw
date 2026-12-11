@@ -525,7 +525,10 @@ def prepare_branch(clone, today):
         return {"error": "PR_GUARD_BASE_MISSING"}
     own = [p for p in prs if not p.get("isCrossRepository") and p.get("isDraft") is True
            and p.get("baseRefName") == "master" and p.get("headRefName", "").startswith("openclaw/roadmap-pass-")]
-    if len(own) > 1 or (prs and not own):
+    # Les PR des autres rédacteurs (Draft ou Ready) ne bloquent plus la passe (#565, #566,
+    # #567 bloquaient nabla-compose du 08 au 11/12) : elle travaille dans sa propre Draft,
+    # ne répare pas leurs PR et la publication refuse tout fichier qu'elles modifient.
+    if len(own) > 1:
         # Do not silently drop another writer's work or open a nested PR.
         rows = classify_prs(prs, "")
         priority = {state: n for n, state in enumerate(TO_FIX)}
@@ -546,7 +549,7 @@ def prepare_branch(clone, today):
         if git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
             return {"error": "BRANCHE_INDISPONIBLE"}
         return {"branch": branch, "pr": None, "pr_number": None, "start_head": base,
-                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": prs}
+                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": []}
     pr = own[0]
     branch = pr["headRefName"]
     if not safe_branch(branch) or not valid_sha(pr.get("headRefOid")):
@@ -563,7 +566,7 @@ def prepare_branch(clone, today):
     if git(clone, "merge-base", "--is-ancestor", base, before)[0]:
         return {"error": f"PR_GUARD_BASE_STALE : cd {clone.name} && gh pr view {int(pr['number'])} --json headRefOid,baseRefOid,mergeable ; synchronisation par le propriétaire, aucun merge ou force-push"}
     return {"branch": branch, "pr": pr["url"], "pr_number": pr["number"], "start_head": before,
-            "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": prs}
+            "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": [pr]}
 
 
 def master_ci(clone, base_branch="master", required=()):
@@ -881,14 +884,18 @@ def choose_item(repo, st, chk):
                 return f"PORTE_{label} : {chk.get(key, 'NOT_RUN')} ; lire le journal, corriger la cause, commit, puis {check_cmd}"
         if st.get("pr_number"):
             return f"PR_GATE #{st['pr_number']} : cd {repo} && gh pr checks {int(st['pr_number'])} ; vérifier la Draft et corriger ses contrôles, puis {check_cmd}"
-    for c in st.get("ci") or []:
+    # La Draft courante porte déjà des commits dont la porte locale passe : la CI master
+    # rouge ou non vérifiée attend la fusion du propriétaire. La passe continue la roadmap
+    # dans la même Draft au lieu de reconstater le même échec (bababou #311, 10-11/12).
+    draft_proven = bool(st.get("pr_number")) and chk.get("status") == "PASS" and chk.get("sha") != chk.get("base")
+    for c in [] if draft_proven else st.get("ci") or []:
         if c["cause"] == "CODE":
             return f"CI_ROUGE : cd {repo} && gh run view {int(c['run'])} --log-failed ; corriger, commit, puis {check_cmd}"
-    if fastapi_pilot(st):
+    if fastapi_pilot(st) and not draft_proven:
         red = next((c for c in st.get("ci") or [] if c["cause"] != "NON_VÉRIFIÉ"), None)
         if red:
             return f"CI_ROUGE : cd {repo} && gh run view {int(red['run'])} --log-failed ; analyser la cause ; aucune action runtime automatique"
-    if st.get("ci") is None or any(c["cause"] == "NON_VÉRIFIÉ" for c in st.get("ci") or []):
+    if not draft_proven and (st.get("ci") is None or any(c["cause"] == "NON_VÉRIFIÉ" for c in st.get("ci") or [])):
         return f"CI_NON_VÉRIFIÉE : cd {repo} && gh run list --branch master --commit {st['base']} ; ne pas conclure verte"
     rec = st["reconciliation"]
     if rec["status"] == "FAIL":
@@ -913,7 +920,13 @@ def choose_item(repo, st, chk):
     else:
         target = rm.get("next")
     if target:
-        focus = f"traite l'item `{target['id']}` ({target['title']}, `{target['source']}`) ; lire {repo}/{target['source']}"
+        # Sans cette consigne, H05 de fastapi-sample (recette Cloud ↔ TrueNAS du propriétaire)
+        # a été réimposé à chaque passe du 10-11/12 sans travail possible.
+        book = rm.get("runbook") or "docs/runbooks/<date>-openclaw-roadmap-pass.md"
+        focus = (f"traite l'item `{target['id']}` ({target['title']}, `{target['source']}`) ; lire {repo}/{target['source']} ; "
+                 f"si la part code est faite et que le reste est une recette ou une décision du propriétaire, "
+                 f"parquer l'item par une ligne `| {target['id']} | RUNTIME ou DÉCISION | blocage | réception |` dans {book}, "
+                 f"commit et {check_cmd} ; la passe suivante prendra l'item suivant")
     elif rm.get("todo"):
         focus = f"TODO : {rm['todo'][0]}"
     elif rm.get("open") and rm.get("parked"):
@@ -1106,8 +1119,15 @@ def report(repo, context=None):
     if current and (len(current) != 1 or not current[0].get("isDraft") or current[0].get("headRefOid") != remote_head
                     or current[0].get("baseRefName") != base_branch):
         reasons.append("PR HEAD/base/Draft non vérifié")
-    if not current and prs:
-        reasons.append("PR concurrente : ne pas ouvrir de doublon")
+    if any(p.get("headRefName") != branch for p in prs) and changed:
+        files = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json", "headRefName,files")
+        if not isinstance(files, list) or len(files) >= 100:
+            reasons.append("PR concurrentes : fichiers non vérifiés")
+        else:
+            overlap = sorted({f.get("path") for p in files if p.get("headRefName") != branch
+                              for f in p.get("files") or []} & set(changed))
+            if overlap:
+                reasons.append("PR concurrente sur les mêmes fichiers : " + ", ".join(overlap[:5]))
     local_ahead = sha is not None and remote_head != sha and sha != st["start_head"]
     if local_ahead and remote_head and git(clone, "merge-base", "--is-ancestor", remote_head, sha)[0]:
         reasons.append("push non fast-forward")

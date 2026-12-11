@@ -100,8 +100,10 @@ export function hollowCoderRuns(entries) {
     // A single model call never reads its own prompt back from cache: on 24/11 the
     // daily job invented a SHA and a PR in one call (65 s, 795 tokens, no cache read),
     // while every run with tool round trips reads 30k-600k cached tokens.
-    .filter((run) => run.durationMs < HOLLOW_RUN.minMs || run.usage?.output_tokens < HOLLOW_RUN.minOutputTokens
-      || (Number.isFinite(run.usage?.input_tokens) && !run.usage.cache_read_tokens))
+    // La durée ne compte qu'à défaut d'usage : le 10-11/12, des passes bloquées par
+    // pass-triage duraient 25-35 s avec 76k-125k tokens relus du cache (outils exécutés).
+    .filter((run) => run.usage?.output_tokens < HOLLOW_RUN.minOutputTokens
+      || (Number.isFinite(run.usage?.input_tokens) ? !run.usage.cache_read_tokens : run.durationMs < HOLLOW_RUN.minMs))
     .map((run) => [`coderruns:${run.jobId}`, "warn", `Run coder ${run.jobName ?? run.jobId} « ok » en `
       + `${Number.isFinite(run.durationMs) ? Math.round(run.durationMs / 1000) : "?"} s, `
       + `${run.usage?.output_tokens ?? "?"} tokens de sortie : aucun outil exécuté, compte rendu non fondé`]);

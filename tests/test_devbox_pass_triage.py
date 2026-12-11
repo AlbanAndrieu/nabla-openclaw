@@ -125,6 +125,9 @@ class Parsing(unittest.TestCase):
         item = triage.choose_item("fastapi-sample", st, {"status": "PASS", "tests": {}})
         self.assertIn("ROADMAP : traite l'item `H17 — Compose` (Réconciliation Backstage V2, `docs/roadmap.md`)", item)
         self.assertIn("une doc seule ne compte pas", item)
+        # 10-11/12 : H05 réimposé sans travail possible ; la consigne de parcage nomme le runbook lu.
+        self.assertIn("`| H17 — Compose | RUNTIME ou DÉCISION |", item)
+        self.assertIn("docs/runbooks/2026-12-04-openclaw-roadmap-pass.md", item)
 
 
     def test_retour_durable_prioritaire_et_non_autorisant(self):

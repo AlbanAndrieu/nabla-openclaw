@@ -126,10 +126,27 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.git(self.clone,'branch','--show-current'),'master')
         self.assertIn('NO_REPLY : interdit',self.run_triage('report'))
 
-    def test_unknown_compatible_pr_never_creates_micro_pr(self):
-        self.data(prs=[self.pr('feat/other')])
+    def test_other_writer_draft_never_shared_and_files_never_overlap(self):
+        # 11/12 : les Drafts #566/#567 du propriétaire ne bloquent plus nabla-compose.
+        self.data(prs=[self.pr('feat/other',files=[{'path':'app.js'}])])
+        out=self.run_triage('start'); self.assertNotIn('PR_SELECTION',out); self.assertNotIn('#367',out)
+        self.assertTrue(self.git(self.clone,'branch','--show-current').startswith('openclaw/roadmap-pass-'))
+        self.commit(); self.run_triage('check')
+        out=self.run_triage('report'); self.assertIn('PR concurrente sur les mêmes fichiers : app.js',out)
+        self.assertNotIn('PUBLICATION_AUTORISÉE',out)
+        self.data(prs=[self.pr('feat/other',files=[{'path':'docs/other.md'}])])
+        out=self.run_triage('report'); self.assertNotIn('PR concurrente',out)
+
+    def test_two_pass_drafts_still_need_arbitration(self):
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261201'),dict(self.pr('openclaw/roadmap-pass-20261202'),number=368)])
         self.assertIn('PR_SELECTION',self.run_triage('start'))
         self.assertEqual(self.git(self.clone,'branch','--show-current'),'master')
+
+    def test_owner_ready_pr_does_not_block_a_new_branch(self):
+        # 10-11/12 : la #565 Ready du propriétaire bloquait toutes les passes nabla-compose.
+        self.data(prs=[self.pr('feat/ctem', isDraft=False, statusCheckRollup=[{'conclusion':'FAILURE'}])])
+        out=self.run_triage('start'); self.assertNotIn('PR_SELECTION',out); self.assertNotIn('#367',out)
+        self.assertTrue(self.git(self.clone,'branch','--show-current').startswith('openclaw/roadmap-pass-'))
 
     def test_dirty_untracked_is_not_a_proof(self):
         self.run_triage('start'); (self.clone/'untracked.txt').write_text('x')
@@ -167,6 +184,19 @@ class Flow(unittest.TestCase):
         self.data(runs=[self.ci(sha='0'*40)])
         self.assertIn('CI_NON_VÉRIFIÉE',self.run_triage('start'))
         out=self.run_triage('report'); self.assertIn('CI master rouge ou non vérifiée',out); self.assertIn('NO_REPLY : interdit',out)
+
+    def test_proven_draft_continues_roadmap_despite_master_ci(self):
+        # bababou #311 : le correctif de la CI master attend la fusion ; la passe avance.
+        branch='openclaw/roadmap-pass-20261210'
+        self.git(self.src,'switch','-qc',branch); (self.src/'app.js').write_text('const x = 3;\n')
+        self.git(self.src,'commit','-qam','fix: ci'); head=self.git(self.src,'rev-parse','HEAD')
+        self.git(self.src,'push','-q',str(self.fake/'origin.git'),f'HEAD:refs/heads/{branch}')
+        for runs in ([self.ci('failure')],[self.ci(sha='0'*40)]):
+            with self.subTest(runs=runs[0]['conclusion']):
+                self.data(prs=[self.pr(branch,sha=head)],runs=runs,logs={'1':'error: build failed'})
+                out=self.run_triage('start'); self.assertIn('ITEM : ROADMAP',out)
+                out=self.run_triage('report'); self.assertIn('CI master',out); self.assertNotIn('CI master : verte',out)
+        # Sans Draft prouvée, test_unknown_or_skipped_ci_not_green garde CI_NON_VÉRIFIÉE imposée.
 
     def test_site_offline_pass_is_not_l3(self):
         self.site(); self.run_triage('start'); self.commit(); self.set(publish_code=1)
