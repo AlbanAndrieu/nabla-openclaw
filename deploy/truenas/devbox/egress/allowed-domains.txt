@@ -9,6 +9,12 @@ pypi.org
 files.pythonhosted.org
 # npm: npm ci for nabla-site-alban/-bababou (metadata and tarballs, same host).
 registry.npmjs.org
+# Go toolchain and modules: pre-commit golang hooks (checkmake in nabla-site-*).
+# go.dev/dl redirects to dl.google.com; 11/12 the proxy refused go.dev, blocking every publication.
+go.dev
+dl.google.com
+proxy.golang.org
+sum.golang.org
 # FastAPI Sample on FastAPI Cloud: public read-only health (/livez, /v2/version, /api/ui/services).
 fastapi-sample.fastapicloud.dev
 # Public sites (Vercel), exact names only: read-only checks of what is in production.
