@@ -1,0 +1,107 @@
+"""SF-04 tranche 1 : lecture OpenHands contre un faux serveur local, jamais de POST."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import json
+from pathlib import Path
+import threading
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+a = load("factory_adapters", "scripts/factory/adapters.py")
+o = load("factory_observe", "scripts/factory/openhands_observe.py")
+
+
+class Fake(BaseHTTPRequestHandler):
+    reply = (404, None)
+    seen = []
+
+    def do_GET(self):  # noqa: N802
+        Fake.seen.append((self.command, self.path, self.headers.get("X-Session-API-Key")))
+        code, body = Fake.reply
+        self.send_response(code)
+        self.end_headers()
+        if body is not None:
+            self.wfile.write(json.dumps(body).encode())
+
+    def do_POST(self):  # noqa: N802
+        Fake.seen.append(("POST", self.path, None))
+        self.send_response(500)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class Observe(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        policy = a.read_json(a.POLICY)
+        task = {"version": 1, "repository": "nabla-yubikey", "base_sha": "1" * 40, "head_sha": "2" * 40,
+                "branch": "factory/fixture", "pr": 9, "source_id": "fixture-001",
+                "objective": "Corriger le filtre des commentaires", "max_seconds": 300, "max_iterations": 10}
+        binding = {"agent_profile_id": "11111111-2222-4333-8444-555555555555",
+                   "api_revision": policy["api_revisions"]["openhands"]}
+        self.plan = a.prepare("openhands", task, binding, policy)
+        self.cid = self.plan["create"]["json"]["conversation_id"]
+        Fake.seen = []
+
+    def run_case(self, code, body=None, key="k"):
+        Fake.reply = (code, body)
+        observation, reason = o.observe(self.plan, self.url, key, timeout=2)
+        return observation, reason, a.reconcile(self.plan, observation)["status"]
+
+    def test_tags_are_accepted_by_openhands_1_67(self):
+        self.assertTrue(all(k.isalnum() and k.islower() for k in self.plan["create"]["json"]["tags"]))
+
+    def test_found_conversation_reconciles_as_matched(self):
+        tags = self.plan["create"]["json"]["tags"]
+        _, reason, status = self.run_case(200, {"id": self.cid, "tags": tags, "execution_status": "idle"})
+        self.assertEqual((reason, status), ("TROUVEE", "MATCHED_NATIVE_RUN"))
+        self.assertEqual(Fake.seen, [("GET", f"/api/conversations/{self.cid}", "k")])
+
+    def test_confirmed_404_is_absent_and_never_creates(self):
+        _, reason, status = self.run_case(404)
+        self.assertEqual((reason, status), ("ABSENT_404", "ABSENT_REVIEW_REQUIRED"))
+        self.assertNotIn("POST", [m for m, *_ in Fake.seen])
+
+    def test_auth_errors_and_foreign_tags_stay_incomplete(self):
+        for code, body in ((401, None), (403, None), (500, None), (200, {"id": self.cid, "tags": {}})):
+            with self.subTest(code=code):
+                observation, _, status = self.run_case(code, body)
+                self.assertEqual((observation["complete"], status), (False, "UNVERIFIED_INCOMPLETE"))
+
+    def test_missing_key_and_closed_port_stay_incomplete(self):
+        self.assertEqual(self.run_case(404, key="")[1], "CLE_ABSENTE")
+        self.assertEqual(Fake.seen, [])
+        closed = o.observe(self.plan, "http://127.0.0.1:19", "k", timeout=1)
+        self.assertEqual((closed[0]["complete"], closed[1]), (False, "TRANSPORT_INCOMPLET"))
+
+    def test_only_a_loopback_url_and_a_prepared_plan_are_accepted(self):
+        for url in ("http://10.0.0.1:8000", "https://127.0.0.1:8000", "http://127.0.0.1:8000/x", "http://localhost:8000"):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "URL_NON_LOCALE"):
+                o.observe(self.plan, url, "k")
+        with self.assertRaisesRegex(ValueError, "PLAN_INVALIDE"):
+            o.observe({**self.plan, "lookup": {"method": "GET", "path": "/api/conversations/../x"}}, self.url, "k")
+
+
+if __name__ == "__main__":
+    unittest.main()

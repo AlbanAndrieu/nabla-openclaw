@@ -32,7 +32,16 @@ processus de polling, ou moteur pass-triage propre à chaque framework.
 politique `policies/factory/execution.v1.json`, quatre commandes en lecture,
 validation stricte de tâche, requête native de création non démarrée, corrélation
 et réconciliation d'observations expurgées, garde anti-reprovisionnement et
-contrat de bascule. **Non implémenté :** transport HTTP authentifié, admission
+contrat de bascule. **SF-04 tranche 1 (11/12) :** transport OpenHands en
+lecture seule, `scripts/factory/openhands_observe.py` (`just
+factory-observe-openhands`). Il fait un seul `GET /api/conversations/{uuid}` via
+un port-forward local (`http://127.0.0.1:<port>`), avec la clé
+`OPENHANDS_SESSION_API_KEY` du shell privé. Il produit l'observation de
+`reconcile` : 200 et 404 sont des lectures complètes ; 401/403, timeout, 5xx et
+tags étrangers restent `complete=false`. Relevé de l'agent-server 1.67.0 déployé :
+les clés de `tags` doivent être en minuscules alphanumériques. Les labels
+deviennent `nablataskid` et `nablatasksha256`. **Non implémenté :** création
+(`POST`) et démarrage, transport Fabro, admission
 Telegram, provisionnement des clones, bundles Automation/Fabro, verrou natif,
 publication GitHub, intégration effective de pass-triage au vérificateur.
 Ces composants sont requis avant activation ; un JSON ne confère aucun droit.
