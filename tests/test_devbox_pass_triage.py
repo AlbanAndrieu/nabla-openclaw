@@ -128,6 +128,18 @@ class Parsing(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
             numeric = triage.roadmap(clone, ["docs/roadmap.md"])
         self.assertEqual((numeric["next"]["id"], numeric["parked"]), ("1", ["10"]))
+        # nabla-yubikey : `| P0 | 0b — lot |`, la priorité n'identifie pas la ligne.
+        with tempfile.TemporaryDirectory() as d:
+            clone = Path(d)
+            (clone / "docs/runbooks").mkdir(parents=True)
+            (clone / "docs/roadmap.md").write_text("## File\n| Priorité | Lot | Livrable | Gate |\n|---|---|---|---|\n"
+                                                   "| **P0 — maintenant** | 0 — Vaultwarden | sous-clé | à faire |\n"
+                                                   "| **P0 — maintenant** | 0b — paire | liste | en cours |\n| P0 | 2 — lecture | sondes | copié |\n")
+            (clone / "docs/runbooks/2026-12-11-roadmap-pass.md").write_text("| item | classe |\n|---|---|\n| 0 | RUNTIME |\n| 0b | DÉCISION |\n")
+            subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+            lots = triage.roadmap(clone, ["docs/roadmap.md"])
+        self.assertEqual([i["id"] for i in lots["open"]], ["0 — Vaultwarden", "0b — paire", "2 — lecture"])
+        self.assertEqual((lots["next"]["id"], lots["parked"]), ("2 — lecture", ["0", "0b"]))
         self.assertEqual(rm["todo"], ["x.py:1:# TODO: retry on timeout"])
         st = {"merge": "déjà à jour", "branch": "b", "today": "20261205", "prs": [], "ci": [], "roadmap": rm,
               "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
