@@ -46,7 +46,9 @@ export function analyzeUsage(document, { quotaHours = CPU_QUOTA_HOURS, asOf = nu
 
   // FOCUS API JSONL can be converted to {charges: [...]} ; CLI JSON is
   // advertised with {services: [...]}. Do not aggregate breakdown again.
-  const entries = Array.isArray(document.services) ? document.services
+  // CLI 69 (11/12) : {allowances: [{name: "Active CPU", used, unit: "hours"}]}.
+  const entries = Array.isArray(document.allowances) ? document.allowances
+    : Array.isArray(document.services) ? document.services
     : Array.isArray(document.charges) ? document.charges
     : Array.isArray(document.grandTotal?.services) ? document.grandTotal.services : [];
   let total = 0;
@@ -64,7 +66,7 @@ export function analyzeUsage(document, { quotaHours = CPU_QUOTA_HOURS, asOf = nu
     // `amount`, `cost` and `total` can be currency. Never treat
     // monetary amounts as CPU hours even if the SKU name contains CPU.
     const value = entry.quantity ?? entry.usageQuantity ?? entry.UsageQuantity
-      ?? entry.usageValue ?? measure?.quantity ?? measure?.value
+      ?? entry.usageValue ?? entry.used ?? measure?.quantity ?? measure?.value
       ?? (typeof entry.usage !== "object" ? entry.usage : null);
     const cpu = hours(value, u);
     if (cpu === null) { unmeasured++; continue; }
