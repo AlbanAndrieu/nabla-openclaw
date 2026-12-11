@@ -210,10 +210,10 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
 
 | Ordre | Action | Gate de fermeture |
 | --- | --- | --- |
-| 6 | Retirer de l'index Compose les 4 fichiers sandbox, déjà importés à la racine de ce dépôt (chemins `apps/openclaw/*` conservés : plus de déplacement vers `apps/openclaw-sandbox/`) | Parité octet vérifiée (hors source de `catalog-info.yaml`) ; checkout TrueNAS avec `git submodule update --init apps/openclaw` ; aucun redéploiement implicite ; `git ls-files -- apps/openclaw` vide avant gitlink |
-| 7 | Ajouter le submodule piné `nabla-openclaw` **directement** à `nabla-compose/apps/openclaw` | SHA déterministe testé ; `git submodule status` vérifié ; aucune dépendance runtime à `~/.openclaw` |
-| 8 | Déployer un Gateway TrueNAS parallèle **sans automations/heartbeat/connecteurs actifs** | Readiness privé, persistance/permissions, audit réseau, aucune double exécution |
-| 9 | Basculer manuellement **cron**, puis **main** et le heartbeat léger, un à un | Une instance exécute chaque cron ; coût/observabilité, smoke autorisé, rollback Workstation testé |
+| 6 | ✅ **Fait** (01/11, nabla-compose #314 ; vérifié le 11/12 : `apps/openclaw` est un sous-module) — Retirer de l'index Compose les 4 fichiers sandbox, déjà importés à la racine de ce dépôt (chemins `apps/openclaw/*` conservés : plus de déplacement vers `apps/openclaw-sandbox/`) | Parité octet vérifiée (hors source de `catalog-info.yaml`) ; checkout TrueNAS avec `git submodule update --init apps/openclaw` ; aucun redéploiement implicite ; `git ls-files -- apps/openclaw` vide avant gitlink |
+| 7 | ✅ **Fait** (pin suivi par nabla-compose, `83ef215` au 11/12) — Ajouter le submodule piné `nabla-openclaw` **directement** à `nabla-compose/apps/openclaw` | SHA déterministe testé ; `git submodule status` vérifié ; aucune dépendance runtime à `~/.openclaw` |
+| 8 | ✅ **Fait** (03/11 : App TrueNAS `openclaw-gateway`, `/readyz` 200) — Déployer un Gateway TrueNAS parallèle **sans automations/heartbeat/connecteurs actifs** | Readiness privé, persistance/permissions, audit réseau, aucune double exécution |
+| 9 | ✅ **Fait** (03/11 sans Discord ; `openclaw-gateway.service` Workstation `disabled` au 11/12) — Basculer manuellement **cron**, puis **main** et le heartbeat léger, un à un | Une instance exécute chaque cron ; coût/observabilité, smoke autorisé, rollback Workstation testé |
 | 10 | Déprécier les anciens chemins et scripts Workstation dans Compose | Parité totale, documentation à jour, retrait après vérification des consommateurs |
 
 **État au 1er novembre (soir)** :
