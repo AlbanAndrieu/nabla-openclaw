@@ -159,6 +159,11 @@ class Parsing(unittest.TestCase):
         journal = ("## Portefeuille priorisé — 21 novembre 2026\n| ID | Livrable | État |\n|---|---|---|\n| W11 | Nettoyage | relevé |\n"
                    "## 9 novembre 2026 — stockage\n| Disque | Usure | Heures |\n|---|---|---|\n| sda | 66 % | 35 700 h |\n")
         self.assertEqual([i["id"] for i in triage.open_items(journal)], ["W11"])
+        # Cases à cocher (nabla-openclaw) : la case fait foi, même si l'intitulé dit ACCEPTED.
+        boxes = ("## P0 — Google\n- [ ] **GOOGLE-01 — ACCEPTED (API), client NOT_RUN** : [doc](g.md).\n"
+                 "- [x] **GOOGLE-00 — fait**\n- [ ] Régénérer le jeton Slack\n"
+                 "## Historique\n- [ ] **OLD-01 — section close**\n")
+        self.assertEqual([i["id"] for i in triage.open_items(boxes)], ["GOOGLE-01", "Régénérer le jeton Slack"])
         self.assertEqual(rm["todo"], ["x.py:1:# TODO: retry on timeout"])
         st = {"merge": "déjà à jour", "branch": "b", "today": "20261205", "prs": [], "ci": [], "roadmap": rm,
               "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
