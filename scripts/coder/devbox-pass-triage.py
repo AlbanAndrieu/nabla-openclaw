@@ -669,7 +669,10 @@ def roadmap(clone, sources):
             # par son intitulé : préfixe exact d'au moins 12 caractères.
             if len(cell) >= 12 and not item_ids(cell):
                 titles.add(cell)
-    todo = git(clone, "grep", "-nE", r"\b(TODO|FIXME)\b", "--", "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh")[1]
+    # Marqueur de commentaire, hors chaînes et hors tests : un TODO cité dans une regex,
+    # un message ou une fixture n'est pas une tâche.
+    todo = git(clone, "grep", "-nE", r"(^|[^\"'])(#|//|/\*)\s*(TODO|FIXME)\b", "--",
+               "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh", ":!tests/", ":!**/tests/")[1]
     return {"open": items, "next": next((i for i in items if i["id"].split(" — ")[0] not in parked
                      and not any(i["id"][:50].startswith(t[:50]) or t.startswith(i["id"][:50]) for t in titles)
                      and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
