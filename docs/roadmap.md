@@ -54,7 +54,7 @@
   (modèle coder par défaut, dépôt erroné nabla-compose au lieu de fastapi-sample, « run
   scellé » inexistant). Non réceptionné ; modèle du job à décider par le propriétaire.
   [Procédure et décision Git](security-audit-daily.md).
-- [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés.
+- [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés. **Décision du 11/12 :** l'environnement dédié est OpenHands sur Talos (SF-05), un worker sans egress ni secrets ; dépend de l'admission et du transport SF-04.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat
 
