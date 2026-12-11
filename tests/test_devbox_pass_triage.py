@@ -114,6 +114,9 @@ class Parsing(unittest.TestCase):
             (clone / "docs/runbooks/2026-12-04-openclaw-roadmap-pass.md").write_text(
                 "| item | classe | blocage | commande |\n|---|---|---|---|\n| H05 | RUNTIME | TrueNAS | `curl` |\n")
             (clone / "x.py").write_text("# TODO: retry on timeout\n")
+            (clone / "y.py").write_text('focus = f"TODO : {x}"\nfixture = "# TODO: dans une chaîne"\n')
+            (clone / "tests").mkdir()
+            (clone / "tests/test_x.py").write_text("# TODO: fixture de test\n")
             subprocess.run(["git", "add", "."], cwd=clone, check=True)
             rm = triage.roadmap(clone, ["docs/roadmap.md", "docs/absent.md"])
         self.assertEqual([i["id"] for i in rm["open"]], ["H05 — FastAPI", "H17 — Compose", "H21"])
