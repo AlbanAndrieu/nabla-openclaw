@@ -82,7 +82,7 @@ RED_CHECK = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
 TO_FIX = ("CONFLIT", "CHECK_ROUGE", "BEHIND")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Roadmap tables: an item identifier (H05, BB-02, A1), a row already done, a section that is not backlog.
-ITEM_ID = re.compile(r"\b[A-Z]{1,3}-?\d{1,3}[a-z]?\b")
+ITEM_ID = re.compile(r"\b[A-Z]{1,8}-?\d{1,3}[a-z]?\b")  # H05, SF-02, GOOGLE-01
 DONE_ROW = re.compile(r"(?i)\*\*(?:fait|done|accepted|terminé|réceptionné|retiré)\b|\b(?:DONE|ACCEPTED)\b|✅")
 CLOSED_SECTION = re.compile(r"(?i)termin|réceptionn|historique|décisions|sources|contrat|autorités|jalons|convention|référence|intégrés|état")
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
@@ -628,11 +628,22 @@ def reconciliation(clone, sources, now=None):
 
 
 def open_items(text):
-    """Open rows of the roadmap tables: header, done rows and closed sections left out."""
+    """Open rows of the roadmap tables and unchecked boxes: header, done rows and closed sections left out."""
     items, heading, in_table = [], "", False
     for number, line in enumerate(text.splitlines(), 1):
         if line.startswith("#"):
             heading, in_table = line, False
+            continue
+        # Case non cochée (`- [ ] **SF-02 — étude** : …`, nabla-openclaw) : un item comme une ligne de tableau.
+        box = re.match(r"- \[ \] (.+)", line)
+        # La case fait foi : « ACCEPTED partiel » dans une case non cochée reste ouvert.
+        if box and not (CLOSED_SECTION.search(heading) or JOURNAL_SECTION.match(heading)):
+            text = LINK.sub(r"\1", box.group(1)).replace("`", "")
+            bold = re.match(r"\*\*(.+?)\*\*", text)
+            head = (bold.group(1) if bold else text).replace("**", "")
+            code = re.split(r"\s+[—:]\s+", head, maxsplit=1)[0]
+            items.append({"id": code[:50], "title": text.replace("**", "")[:90], "line": number})
+            in_table = False
             continue
         row = line.startswith("|")
         header, in_table = row and not in_table, row
