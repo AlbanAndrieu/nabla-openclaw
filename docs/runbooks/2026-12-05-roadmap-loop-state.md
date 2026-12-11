@@ -157,3 +157,9 @@ Réalisé dans nabla-compose (H11), branche `feat/openhands-talos-20261206` :
 
 Statut : `DEPLOYED` (pilote sans LLM ni GitHub), `ACCEPTED` `NOT_RUN`. Le Gateway
 OpenClaw et ses jobs restent la seule factory active : aucun job déplacé.
+
+## Passe locale du 11/12
+
+| item | classe | blocage | réception |
+|---|---|---|---|
+| 10 | DÉCISION | étape 10 vit dans nabla-compose (autre rédacteur) : 2e lot de retrait des scripts `scripts/workstation/` après audit des consommateurs ([runbook opérateur](../operator-pending.md#5-étape-10--retirer-les-scripts-workstation-de-compose)) | lot de retrait choisi par le propriétaire dans nabla-compose |
