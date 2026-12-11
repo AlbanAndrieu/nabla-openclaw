@@ -655,9 +655,11 @@ def roadmap(clone, sources):
     parked = set()
     for line in books[-1].read_text(encoding="utf-8", errors="replace").splitlines() if books else []:
         if line.startswith("|") and re.search(r"RUNTIME|DÉCISION", line):
-            parked |= item_ids(line.split("|")[1])
+            cell = line.split("|")[1].replace("**", "").replace("`", "").strip()
+            # Un rang numérique (`| 10 |`, roadmap nabla-openclaw) se parque par égalité exacte.
+            parked |= item_ids(cell) | ({cell} if cell.isdigit() else set())
     todo = git(clone, "grep", "-nE", r"\b(TODO|FIXME)\b", "--", "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh")[1]
-    return {"open": items, "next": next((i for i in items if not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
+    return {"open": items, "next": next((i for i in items if i["id"] not in parked and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
             "parked": sorted(parked), "runbook": str(books[-1].relative_to(clone)) if books else None,
             "todo": [line[:160] for line in todo.splitlines()[:3]]}
 

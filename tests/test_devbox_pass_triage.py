@@ -119,6 +119,15 @@ class Parsing(unittest.TestCase):
         self.assertEqual([i["id"] for i in rm["open"]], ["H05 — FastAPI", "H17 — Compose", "H21"])
         self.assertEqual(rm["open"][0]["title"], "Couverture Cloud ↔ TrueNAS, runbook")
         self.assertEqual((rm["next"]["id"], rm["parked"]), ("H17 — Compose", ["H05"]))
+        # 11/12 : un rang numérique se parque aussi, sans masquer les rangs voisins.
+        with tempfile.TemporaryDirectory() as d:
+            clone = Path(d)
+            (clone / "docs/runbooks").mkdir(parents=True)
+            (clone / "docs/roadmap.md").write_text("## P1\n| Ordre | Action | Gate |\n|---|---|---|\n| 10 | Retirer | lot |\n| 1 | Autre | test |\n")
+            (clone / "docs/runbooks/2026-12-11-roadmap-loop-state.md").write_text("| item | classe |\n|---|---|\n| 10 | DÉCISION |\n")
+            subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+            numeric = triage.roadmap(clone, ["docs/roadmap.md"])
+        self.assertEqual((numeric["next"]["id"], numeric["parked"]), ("1", ["10"]))
         self.assertEqual(rm["todo"], ["x.py:1:# TODO: retry on timeout"])
         st = {"merge": "déjà à jour", "branch": "b", "today": "20261205", "prs": [], "ci": [], "roadmap": rm,
               "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
