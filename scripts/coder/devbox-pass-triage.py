@@ -655,15 +655,21 @@ def roadmap(clone, sources):
     items = [dict(i, source=s) for s in sources if (clone / s).is_file()
              for i in open_items((clone / s).read_text(encoding="utf-8", errors="replace"))]
     books = sorted(clone.glob("docs/runbooks/*roadmap*.md"))
-    parked = set()
+    parked, titles = set(), set()
     for line in books[-1].read_text(encoding="utf-8", errors="replace").splitlines() if books else []:
         if line.startswith("|") and re.search(r"RUNTIME|DÉCISION", line):
             cell = line.split("|")[1].replace("**", "").replace("`", "").strip()
             # Un rang ou un lot sans identifiant H05 (`| 10 |`, `| 0b |`) se parque par égalité exacte.
             parked |= item_ids(cell) | ({cell} if re.fullmatch(r"\d{1,3}[a-z]?", cell) else set())
+            # Un item sans code (`| Stockage : sortir … |`, ansible-workstation) se parque
+            # par son intitulé : préfixe exact d'au moins 12 caractères.
+            if len(cell) >= 12 and not item_ids(cell):
+                titles.add(cell)
     todo = git(clone, "grep", "-nE", r"\b(TODO|FIXME)\b", "--", "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh")[1]
-    return {"open": items, "next": next((i for i in items if i["id"].split(" — ")[0] not in parked and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
-            "parked": sorted(parked), "runbook": str(books[-1].relative_to(clone)) if books else None,
+    return {"open": items, "next": next((i for i in items if i["id"].split(" — ")[0] not in parked
+                     and not any(i["id"][:50].startswith(t[:50]) or t.startswith(i["id"][:50]) for t in titles)
+                     and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
+            "parked": sorted(parked | {t[:50] for t in titles}), "runbook": str(books[-1].relative_to(clone)) if books else None,
             "todo": [line[:160] for line in todo.splitlines()[:3]]}
 
 

@@ -140,6 +140,18 @@ class Parsing(unittest.TestCase):
             lots = triage.roadmap(clone, ["docs/roadmap.md"])
         self.assertEqual([i["id"] for i in lots["open"]], ["0 — Vaultwarden", "0b — paire", "2 — lecture"])
         self.assertEqual((lots["next"]["id"], lots["parked"]), ("2 — lecture", ["0", "0b"]))
+        # ansible-workstation : item sans code, mis de côté par son intitulé exact.
+        with tempfile.TemporaryDirectory() as d:
+            clone = Path(d)
+            (clone / "docs/runbooks").mkdir(parents=True)
+            (clone / "docs/roadmap.md").write_text("## Suivi\n| Chantier | Gate | État |\n|---|---|---|\n"
+                                                   "| Stockage : sortir les écritures du SSD | archive | étapes 6-7 |\n"
+                                                   "| Stockage NFS | plan | à faire |\n")
+            (clone / "docs/runbooks/2026-12-11-roadmap-pass.md").write_text(
+                "| item | classe |\n|---|---|\n| Stockage : sortir les écritures du SSD | DÉCISION |\n")
+            subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+            prose = triage.roadmap(clone, ["docs/roadmap.md"])
+        self.assertEqual(prose["next"]["id"], "Stockage NFS")
         self.assertEqual(rm["todo"], ["x.py:1:# TODO: retry on timeout"])
         st = {"merge": "déjà à jour", "branch": "b", "today": "20261205", "prs": [], "ci": [], "roadmap": rm,
               "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
