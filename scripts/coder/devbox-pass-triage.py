@@ -87,6 +87,9 @@ DONE_ROW = re.compile(r"(?i)\*\*(?:fait|done|accepted|terminé|réceptionné|ret
 CLOSED_SECTION = re.compile(r"(?i)termin|réceptionn|historique|décisions|sources|contrat|autorités|jalons|convention|référence|intégrés|état")
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MONTHS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
+# Section de journal daté (`## 9 novembre 2026 — stockage`) : relevés et propositions, pas une file
+# de travail. Une section « Portefeuille priorisé — 21 novembre 2026 » reste ouverte.
+JOURNAL_SECTION = re.compile(r"#+\s+\d{1,2}(?:er)?\s+(?:" + "|".join(MONTHS) + r")\s+20\d\d\b", re.I)
 
 
 # Explicit reviewed pilot: no discovery, installation, or default activation.
@@ -634,6 +637,7 @@ def open_items(text):
         row = line.startswith("|")
         header, in_table = row and not in_table, row
         if (not row or header or re.fullmatch(r"\|[\s:|-]+\|", line.strip()) or CLOSED_SECTION.search(heading)
+                or JOURNAL_SECTION.match(heading)
                 or DONE_ROW.search(line)):
             continue
         cells = [LINK.sub(r"\1", c).replace("**", "").replace("`", "").strip() for c in line.strip().strip("|").split("|")]
