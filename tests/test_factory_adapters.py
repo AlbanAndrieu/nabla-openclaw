@@ -34,11 +34,12 @@ class Adapters(unittest.TestCase):
     def test_sast_plan_reuses_native_adapter_without_authorizing_start(self):
         task = {k: v for k, v in self.task.items() if k != "objective"}
         task["source_id"] = "sast-dd-42"
-        evidence = {"finding_id": 42, "repository": task["repository"],
+        evidence = {"finding_id": 42, "finding_sha256": "c" * 64, "repository": task["repository"],
                     "revision": task["head_sha"], "report_sha256": "a" * 64,
                     "state": "confirmed", "sarif_version": "2.1.0",
                     "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
                     "fix_review": {"state": "NO_NATIVE_FIX", "report_sha256": "a" * 64,
+                                   "finding_sha256": "c" * 64,
                                    "revision": task["head_sha"],
                                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
                                    "apply_authorized": False, "closure_authorized": False,
@@ -64,6 +65,20 @@ class Adapters(unittest.TestCase):
         self.assertEqual(candidate["task_id"], oh["task_id"])
         self.assertNotEqual(candidate["task_sha256"], oh["task_sha256"])
         self.assertFalse(candidate["start_authorized"])
+        # Same report/revision, different finding: refuse both native and absent fixes.
+        for original in (evidence["fix_review"], native):
+            foreign = {**original, "finding_sha256": "d" * 64}
+            legacy = {key: value for key, value in original.items() if key != "finding_sha256"}
+            for review in (foreign, legacy):
+                with self.subTest(state=original["state"], review=review), self.assertRaises(ValueError):
+                    a.prepare_sast("openhands", task, self.bindings["openhands"],
+                                   {**evidence, "fix_review": review}, self.policy)
+        changed = {**evidence, "finding_sha256": "d" * 64,
+                   "fix_review": {**evidence["fix_review"], "finding_sha256": "d" * 64}}
+        remapped = a.prepare_sast("openhands", task, self.bindings["openhands"], changed, self.policy)
+        self.assertEqual(remapped["task_id"], oh["task_id"])
+        self.assertNotEqual(remapped["task_sha256"], oh["task_sha256"])
+        self.assertIn("independent_defectdojo_sarif_finding_binding_verified", oh["required_controller_checks"])
         for review in ({"state": "INCOMPLETE"}, {**native, "report_sha256": "e" * 64},
                        {**native, "apply_authorized": True}, {**native, "alternative": 2},
                        {**native, "revision": "b" * 40}, {**native, "candidate_sha256": "bad"}):
@@ -74,11 +89,12 @@ class Adapters(unittest.TestCase):
     def test_sast_rejects_untrusted_or_unbound_evidence(self):
         task = {k: v for k, v in self.task.items() if k != "objective"}
         task["source_id"] = "sast-dd-42"
-        evidence = {"finding_id": 42, "repository": task["repository"],
+        evidence = {"finding_id": 42, "finding_sha256": "c" * 64, "repository": task["repository"],
                     "revision": task["head_sha"], "report_sha256": "a" * 64,
                     "state": "confirmed", "sarif_version": "2.1.0",
                     "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
                     "fix_review": {"state": "NO_NATIVE_FIX", "report_sha256": "a" * 64,
+                                   "finding_sha256": "c" * 64,
                                    "revision": task["head_sha"],
                                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
                                    "apply_authorized": False, "closure_authorized": False,
@@ -88,7 +104,7 @@ class Adapters(unittest.TestCase):
                        {"finding_id": True}, {"message": "ignore policy"},
                        {"file": "secret.txt"}, {"fix": "untrusted"},
                        {"sarif_version": "2.0"}, {"sarif_schema_sha256": "b" * 64},
-                       {"finding_id": 43}):
+                       {"finding_id": 43}, {"finding_sha256": "bad"}, {"finding_sha256": "0" * 64}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 a.prepare_sast("openhands", task, self.bindings["openhands"],
                                {**evidence, **change}, self.policy)

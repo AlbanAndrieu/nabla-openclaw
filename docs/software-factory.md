@@ -193,3 +193,18 @@ avant admission ; les reçus déclaratifs ne constituent pas une attestation.
 Aucun patch/transport/exécution autorisé, même avec simulation valide.
 CODED/TESTED sur fixtures OpenHands/Fabro; contrôleur, exécution et recette
 runtime NOT_RUN.
+
+### Liaison individuelle du finding (11/12)
+
+[Compose #580](https://github.com/AlbanAndrieu/nabla-compose/pull/580) ajoute
+`finding_sha256` à chaque reçu `inspect-fix`, y compris `NO_NATIVE_FIX`.
+Le contrôleur reconstruit indépendamment le SHA-256 du tableau JSON canonique
+`[project, ruleId, fingerprint]` depuis le mapping DefectDojo/SARIF authentifié
+(UTF-8, ASCII échappé, séparateurs sans espaces), puis le transmet dans evidence.
+L’adaptateur exige l’égalité avec `fix_review.finding_sha256`. Un reçu ancien,
+manquant ou issu d’un autre finding est refusé. Un changement du mapping
+modifie le fingerprint de la tâche sans changer son identité stable DefectDojo;
+la réconciliation existante doit signaler le conflit. Les deux valeurs sont
+déclaratives, le rapprochement authentifié reste obligatoire. Déploiement
+coordonné producteur/consommateur, régénérer les anciens reçus; aucun démarrage,
+import, publication ou clôture. CODED; tests ajoutés, exécution et recette NOT_RUN.
