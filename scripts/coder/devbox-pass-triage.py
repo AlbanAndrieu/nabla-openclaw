@@ -1061,7 +1061,8 @@ def triage(repo, root, clone, tdir, phase):
     return {"text": "\n".join([
         f"TRIAGE {repo} {time.strftime('%F %R')}",
         f"Branche : {st['branch']} ({st['pr'] or 'pas encore de PR'}) ; {st['merge']}",
-        f"Skill : skills/{REPOS[repo].skill}/SKILL.md ; politique : {repo}/AGENTS.md",
+        f"Skill : skills/{REPOS[repo].skill}/SKILL.md puis {repo}/.agents/skills/{repo}-dev/SKILL.md ; "
+        f"politique : {repo}/AGENTS.md",
         f"Services : {svc['health']} ; alertes firing : {alerts} ; budget : {svc['budget']}",
         chk["text"],
         f"CI master : {ci_line(st['ci'], chk.get('tests'))}",
