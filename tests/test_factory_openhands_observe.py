@@ -143,6 +143,13 @@ class Observe(unittest.TestCase):
             o.observe(self.plan, "http://127.0.0.1:99999", "k")
         self.assertEqual(Fake.seen, [])
 
+    def test_plan_that_would_start_is_refused(self):
+        body = self.plan["create"]["json"]
+        started = {**body, "initial_message": {**body["initial_message"], "run": True}}
+        with self.assertRaisesRegex(ValueError, "PLAN_INVALIDE"):
+            o.observe({**self.plan, "create": {**self.plan["create"], "json": started}}, self.url, "k")
+        self.assertEqual(Fake.seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()

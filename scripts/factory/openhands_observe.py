@@ -61,7 +61,9 @@ def observe(plan, base_url, api_key, timeout=10):
     if (lookup.get("method") != "GET" or not CONVERSATION.fullmatch(path)
             or path != "/api/conversations/" + body["conversation_id"]
             or lookup.get("match") != expected_tags or body.get("tags") != expected_tags
-            or body.get("run") is not False or plan.get("start_authorized") is not False
+            # prepare() porte le non-démarrage dans initial_message.run.
+            or (body.get("initial_message") or {}).get("run") is not False
+            or plan.get("start_authorized") is not False
             or plan.get("publication_authorized") is not False):
         raise ValueError("PLAN_INVALIDE")
     url = LOCAL_URL.fullmatch(base_url)
