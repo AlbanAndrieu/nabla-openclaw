@@ -75,3 +75,13 @@ test("strict mode fails when Vercel team reaches WATCH", () => {
   const result=run(["--input","ignored","--strict"], {read:()=>data(2.2),now});
   assert.equal(result,1);
 });
+
+test("CLI 69 allowances export is measured, not NOT_MEASURED", () => {
+  // Forme réelle relevée le 11/12 (valeurs synthétiques).
+  const r = evaluate(JSON.stringify({plan:"hobby",period:{from:"2026-11-12T00:00:00Z",to:"2026-12-12T00:00:00Z"},
+    context:"team",limitIncrease:null,allowances:[
+      {name:"Active CPU",product:"Fluid",metric:"active_cpu",used:1.5,included:4,limit:4,unit:"hours",percentUsed:37.5,period:"30d",overage:"blocked"},
+      {name:"Provisioned Memory",product:"Fluid",metric:"memory",used:10,included:360,limit:360,unit:"GB Hrs",percentUsed:2.8,period:"30d",overage:"blocked"}]}));
+  assert.equal(r.cpuMeasured, true);
+  assert.equal(r.cpuHours, 1.5);
+});

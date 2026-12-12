@@ -38,7 +38,7 @@
 
 ## P0 — Audit sécurité quotidien (28/11)
 
-- [ ] Job dédié et archive ZFS privée : **DEPLOYED** (cron 00:00 déclaré), mais aucun run scellé :
+- [x] Job dédié et archive ZFS privée : ✅ **ACCEPTED** (11/12 : runs scellés chaque nuit à 21:30 sur claude-sonnet-5-5 du 08/12 au 11/12, `manifest.json` et `summary.json` présents, rotation des dépôts). Historique :
   les 03/12 et 05/12, gpt-4.1 réserve le run puis abandonne (« sandbox inaccessible »), car
   l'outil `write` ne sort pas de l'espace de session. `finish --from audit` (écriture dans
   l'espace, recopie par le runner) **DEPLOYED** le 05/12 à 23:53 par le déploiement de
@@ -54,7 +54,7 @@
   (modèle coder par défaut, dépôt erroné nabla-compose au lieu de fastapi-sample, « run
   scellé » inexistant). Non réceptionné ; modèle du job à décider par le propriétaire.
   [Procédure et décision Git](security-audit-daily.md).
-- [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés.
+- [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM ; jamais de findings non vérifiés. **Décision du 11/12 :** l'environnement dédié est OpenHands sur Talos (SF-05), un worker sans egress ni secrets ; dépend de l'admission et du transport SF-04.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat
 
@@ -132,7 +132,7 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   avec un identifiant durable. Commentaires et documentation en français.
   Réception devbox, lecture effective des commentaires GitHub et réception
   Telegram **NOT_RUN** ; voir [recette Software Factory](software-factory.md).
-- [ ] **SF-02 — CODED (étude / contrat), pilote NOT_RUN** : roadmap
+- [x] **SF-02 — ✅ Fait** (11/12 : étude et contrat clos ; le pilote est suivi par SF-05, OpenHands sur Talos). Historique : **CODED (étude / contrat), pilote NOT_RUN** : roadmap
   validée par le propriétaire le 05/12, framework gratuit, open source,
   auto-hébergé. [Comparatif et architecture](factory-evaluation.md) : OpenHands
   communautaire MIT en premier pilote, Fabro MIT en contre-épreuve,
@@ -194,6 +194,11 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   vérifier au SHA de la PR. Parité exhaustive des reçus et recette réelle
   L1/L2/L3, Compose/Bababou, autres profils, installation Workstation et
   comparaison trois modèles : **NOT_RUN**.
+  **11/12 :** mode local en service sur six dépôts (nabla-openclaw, nabla-yubikey,
+  ansible-workstation, dotfiles en clone isolé, nabla-compose, fastapi-sample) avec
+  porte et L3 au SHA ; le moteur lit désormais les cases à cocher (#76), parque
+  les items sans code (#74) et ignore les journaux datés. Restent la parité
+  exhaustive des reçus et la comparaison trois modèles.
   **Relevé du 05/12 au soir :** #56 à #58 étaient fusionnées mais non déployées,
   car `legacy_provisioning=false` (SF-04) fait refuser `apply-truenas.sh` et
   `apply-cron-truenas.sh`. Sur autorisation du propriétaire (05/12, 23:50), un
