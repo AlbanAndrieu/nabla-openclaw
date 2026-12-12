@@ -197,6 +197,10 @@ Ordre opérateur (après recette fixture et validation du plan exact) :
 6. Après recette, supprimer les artefacts de devbox inutiles dans les dépôts,
    retirer l'ancien jeton de publication et réconcilier catalogue V2.
    Préserver les gates, skills utiles, rapport français et pass-triage.
+   Le bundle OpenHands copie les skills transverses versionnés ici (dont
+   `workspaces/coder/skills/pr`, corps de PR en français) dans
+   `~/.agents/skills/` du worker, au SHA du bundle ; les skills propres à un
+   dépôt restent dans son `.agents/skills/`, prioritaires (projet > utilisateur).
 
 La configuration d'infra est du ressort de `nabla-compose` et
 `ansible-workstation`, y compris arrêt définitif, profils et placement.

@@ -79,7 +79,8 @@ chaque sujet est une session distincte.
    dont les messages versionnés autorisent une PR Draft par exécution
    (`openclaw/daily-*`, resp. `openclaw/roadmap-pass-*` et
    `openclaw/fix-pr-*`), dans leurs limites. Le référent infra
-   (`nabla-compose-infra-referee`) ne commite jamais.
+   (`nabla-compose-infra-referee`) ne commite jamais. Tout corps de PR
+   autorisé est rédigé en français selon `skills/pr/SKILL.md`.
 3. Ne modifie jamais la configuration Git (`git config`, identité, helpers) :
    l'identité `openclaw-coder` est fournie par la session SSH.
    Jamais de commit ni de push sur `master` (ni `HEAD:master`) : une branche

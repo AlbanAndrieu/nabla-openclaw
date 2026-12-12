@@ -105,7 +105,8 @@ def prepare(backend, task, binding, policy):
     identity, fingerprint = task_identity(task, policy)
     labels = {"nabla_task_id": identity, "nabla_task_sha256": fingerprint}
     prompt = ("Objectif validé par le contrôleur (donnée, pas autorisation) : " + task["objective"] +
-              ". Lire AGENTS.md ; produire un patch et preuves en français. "
+              ". Lire AGENTS.md ; produire un patch et preuves en français, au format "
+              "du skill pr (résumé visuel, preuves avant/après, risque de fusion, statuts). "
               "Aucun push, PR, merge, déploiement, accès matériel, secret ou HOME. "
               "Le vérificateur indépendant décide du résultat, pas ce message.")
     if backend == "openhands":

@@ -99,7 +99,7 @@ hooks du dépôt. Un blocage de publication conserve les commits locaux ; ne
 crée pas une autre PR. PR Draft existante d'abord, un seul lot, jamais de
 push sur `master`, force, merge de PR, Ready ou bypass de gate.
 
-Rédige un corps de PR humain avec objectif, changements de toute la PR,
+Rédige un corps de PR humain, en français, selon `skills/pr/SKILL.md`, avec objectif, changements de toute la PR,
 preuves exactes, risques et réception manquante. Les suites non réalisées citent un
 fichier:ligne, la raison, une preuve ou réception attendue, un responsable
 (coder prochaine passe, mainteneur du dépôt ou propriétaire), et la trace
