@@ -32,6 +32,10 @@ factory-prepare $backend $task $binding:
 factory-reconcile $backend $task $binding $observation:
     python3 scripts/factory/adapters.py reconcile --backend "$backend" --task "$task" --binding "$binding" --observation "$observation"
 
+# SF-04 tranche 1 : GET seul via un port-forward local ; clé dans OPENHANDS_SESSION_API_KEY.
+factory-observe-openhands $plan $base_url:
+    python3 scripts/factory/openhands_observe.py --plan "$plan" --base-url "$base_url"
+
 factory-cutover-check $receipt:
     python3 scripts/factory/adapters.py cutover-check --receipt "$receipt"
 

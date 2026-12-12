@@ -32,7 +32,16 @@ processus de polling, ou moteur pass-triage propre à chaque framework.
 politique `policies/factory/execution.v1.json`, quatre commandes en lecture,
 validation stricte de tâche, requête native de création non démarrée, corrélation
 et réconciliation d'observations expurgées, garde anti-reprovisionnement et
-contrat de bascule. **Non implémenté :** transport HTTP authentifié, admission
+contrat de bascule. **SF-04 tranche 1 (11/12) :** transport OpenHands en
+lecture seule, `scripts/factory/openhands_observe.py` (`just
+factory-observe-openhands`). Il fait un seul `GET /api/conversations/{uuid}` via
+un port-forward local (`http://127.0.0.1:<port>`), avec la clé
+`OPENHANDS_SESSION_API_KEY` du shell privé. Il produit l'observation de
+`reconcile` : 200 et 404 sont des lectures complètes ; 401/403, timeout, 5xx et
+tags étrangers restent `complete=false`. Relevé de l'agent-server 1.67.0 déployé :
+les clés de `tags` doivent être en minuscules alphanumériques. Les labels
+deviennent `nablataskid` et `nablatasksha256`. **Non implémenté :** création
+(`POST`) et démarrage, transport Fabro, admission
 Telegram, provisionnement des clones, bundles Automation/Fabro, verrou natif,
 publication GitHub, intégration effective de pass-triage au vérificateur.
 Ces composants sont requis avant activation ; un JSON ne confère aucun droit.
@@ -118,6 +127,75 @@ appel cloud ou GPU n'a lieu dans ces outils. Aucun `curl`, `ssh`, secret,
 service, subprocess worker ni écriture de tâche n'est déclenché par le CLI.
 La sortie `PREPARED_NOT_RUN` et les vérifications de forme ne confèrent jamais
 une autorisation de démarrage/publication.
+
+## SF-04 — convergence des primitives (12/12)
+
+Le transport lecture utilise désormais `http.client` de CPython (PSF,
+[documentation](https://docs.python.org/3/library/http.client.html)).
+Connexion directe à 127.0.0.1, aucune redirection, proxy d'environnement,
+retry ni POST. La taille JSON est bornée, les clés dupliquées et constantes
+non finies sont refusées. Le chemin GET, les tags et l'UUID du plan sont
+rapprochés ; seul HTTP 200 exploitable ou 404 direct donne une lecture
+complète. Les conflits valides restent des conflits ; une erreur de
+transport ou une réponse non conforme reste incomplète. Le timeout socket
+n'est pas une échéance globale : le contrôleur doit encore imposer un budget
+de temps externe. Un 404 ne prouve ni l'autorisation de créer ni l'identité
+du service derrière le port-forward.
+
+### Réemploi avant développement
+
+| But commun | Projet mature / standard | Décision |
+| --- | --- | --- |
+| HTTP borné, sans proxy implicite ni redirection | CPython http.client ; [Requests](https://github.com/psf/requests) (Apache-2.0) | Standard library pour le CLI offline sans dépendance ; évaluer Requests seulement si les clients convergent vers TLS/auth plus complexes. |
+| Contrats JSON, validation SARIF | [python-jsonschema](https://github.com/python-jsonschema/jsonschema), JSON Schema et OASIS SARIF | Réutiliser le validateur et le schéma versionné ; conserver les contrôles métier de liaison et le refus de clés dupliquées avant validation. |
+| Admission et séparation des droits | [OPA](https://github.com/open-policy-agent/opa) (Apache-2.0, CNCF graduated), RBAC/PSA/NetworkPolicy Kubernetes | Réemployer les contrôles Kubernetes existants ; OPA seulement si un besoin inter-services mesuré justifie la dépendance. |
+| Exclusion de writers et reprise | [Kubernetes Lease](https://kubernetes.io/docs/concepts/architecture/leases/) et mécanismes natifs OpenHands | Évaluer Lease pour contrôleur unique avec RBAC minimal et fencing côté publication ; ne pas assimiler un lease expiré à une protection contre un ancien writer. |
+| Exécution isolée | Kubernetes Jobs, OpenHands Agent Server, pass-triage existant | Pas de scheduler ou moteur de triage supplémentaire ; recette des workers avant activation. |
+
+Le transport HTTP et la lecture JSON bornée ont le même objectif que les
+primitives privées en cours de mutualisation dans
+[Compose #581](https://github.com/AlbanAndrieu/nabla-compose/pull/581).
+Ne pas créer de paquet inter-dépôts avant parité des contrats et analyse de
+leur ownership. La PR SARIF #79 conserve la responsabilité des modifications
+de `adapters.py` liées aux findings. Ni le POST ni les verrous runtime ne
+sont implémentés ici. Pas de preuve d'adoption majoritaire chiffrée pour
+chaque outil ; les standards et composants déjà présents ont priorité.
+
+## SF-04 — tranche 2 : création vide, réservation et réconciliation
+
+**Interdiction de transmettre directement le plan historique** : le
+[bug amont OpenHands SDK #3940](https://github.com/OpenHands/software-agent-sdk/issues/3940)
+documente un démarrage automatique malgré initial_message.run=false (1.29.0,
+incident confirmé puis fermé sans correctif prévu). La révision installée
+1.67.0 et le SHA SDK épinglé n'ont pas été vérifiés pour ce comportement.
+Il faut dériver un POST sans objectif, avec initial_message=null, et
+tester sur fixture réelle que rien ne démarre. Ne jamais se fier au flag
+run seul. L'injection du message et le lancement restent deux opérations
+distinctes à autoriser et recetter.
+
+`scripts/factory/openhands_create.py` prépare l'enveloppe vide à partir du
+plan canonique et fournit un contrôleur injectable non raccordé : admission
+de confiance, réservation par dépôt, GET/reconcile, une tentative POST
+vide au plus, puis GET/reconcile. Le marqueur local privé (0700/0600,
+O_EXCL et fsync fichier/répertoire) persiste après refus de lecture,
+timeout, crash ou réponse ambiguë. Aucun effacement ni retry automatique.
+C'est une primitive de sécurité pour le pilote mono-contrôleur, pas une
+file d'attente, un lease distribué ou un verrou de publication. Disque
+local uniquement, jamais NFS. Une réservation nécessite revue et
+réconciliation avant sa libération ; la procédure de libération n'est pas
+implémentée, et l'activation n'est pas autorisée.
+
+Les callbacks doivent être fournis exclusivement par le futur contrôleur
+authentifié, qui régénère le plan depuis la tâche et le binding revus,
+vérifie l'origine, les SHAs, le profil sans outil privilégié, le clone
+isolé et le writer exclusif. Aucun booléen du demandeur ne vaut preuve.
+Ni transport POST actif, ni admission Telegram, ni envoi de message, ni
+déploiement. Aucun nouveau scheduler ni service. Les 8 tests unitaires
+hermétiques (fixtures et mocks) couvrent les refus, l'enveloppe vide, le
+marqueur durable et l'absence de retry. Intégration avec adapters/reconcile,
+test de collision concurrente réel, preuve d'absence de démarrage et
+gates L2/L3 : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
+les primitives natives Kubernetes et fencing avant tout writer.
 
 ## Placement Talos / TrueNAS / Workstation
 

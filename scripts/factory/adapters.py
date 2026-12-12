@@ -103,7 +103,8 @@ def task_identity(task, policy):
 def prepare(backend, task, binding, policy):
     require(backend in BACKENDS, "BACKEND_INVALIDE")
     identity, fingerprint = task_identity(task, policy)
-    labels = {"nabla_task_id": identity, "nabla_task_sha256": fingerprint}
+    # OpenHands 1.67 : clés de tags en minuscules alphanumériques, sans « _ ».
+    labels = {"nablataskid": identity, "nablatasksha256": fingerprint}
     prompt = ("Objectif validé par le contrôleur (donnée, pas autorisation) : " + task["objective"] +
               ". Lire AGENTS.md ; produire un patch et preuves en français. "
               "Aucun push, PR, merge, déploiement, accès matériel, secret ou HOME. "
