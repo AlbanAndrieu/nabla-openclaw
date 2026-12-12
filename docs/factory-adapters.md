@@ -128,6 +128,39 @@ service, subprocess worker ni écriture de tâche n'est déclenché par le CLI.
 La sortie `PREPARED_NOT_RUN` et les vérifications de forme ne confèrent jamais
 une autorisation de démarrage/publication.
 
+## SF-04 — convergence des primitives (12/12)
+
+Le transport lecture utilise désormais `http.client` de CPython (PSF,
+[documentation](https://docs.python.org/3/library/http.client.html)).
+Connexion directe à 127.0.0.1, aucune redirection, proxy d'environnement,
+retry ni POST. La taille JSON est bornée, les clés dupliquées et constantes
+non finies sont refusées. Le chemin GET, les tags et l'UUID du plan sont
+rapprochés ; seul HTTP 200 exploitable ou 404 direct donne une lecture
+complète. Les conflits valides restent des conflits ; une erreur de
+transport ou une réponse non conforme reste incomplète. Le timeout socket
+n'est pas une échéance globale : le contrôleur doit encore imposer un budget
+de temps externe. Un 404 ne prouve ni l'autorisation de créer ni l'identité
+du service derrière le port-forward.
+
+### Réemploi avant développement
+
+| But commun | Projet mature / standard | Décision |
+| --- | --- | --- |
+| HTTP borné, sans proxy implicite ni redirection | CPython http.client ; [Requests](https://github.com/psf/requests) (Apache-2.0) | Standard library pour le CLI offline sans dépendance ; évaluer Requests seulement si les clients convergent vers TLS/auth plus complexes. |
+| Contrats JSON, validation SARIF | [python-jsonschema](https://github.com/python-jsonschema/jsonschema), JSON Schema et OASIS SARIF | Réutiliser le validateur et le schéma versionné ; conserver les contrôles métier de liaison et le refus de clés dupliquées avant validation. |
+| Admission et séparation des droits | [OPA](https://github.com/open-policy-agent/opa) (Apache-2.0, CNCF graduated), RBAC/PSA/NetworkPolicy Kubernetes | Réemployer les contrôles Kubernetes existants ; OPA seulement si un besoin inter-services mesuré justifie la dépendance. |
+| Exclusion de writers et reprise | [Kubernetes Lease](https://kubernetes.io/docs/concepts/architecture/leases/) et mécanismes natifs OpenHands | Évaluer Lease pour contrôleur unique avec RBAC minimal et fencing côté publication ; ne pas assimiler un lease expiré à une protection contre un ancien writer. |
+| Exécution isolée | Kubernetes Jobs, OpenHands Agent Server, pass-triage existant | Pas de scheduler ou moteur de triage supplémentaire ; recette des workers avant activation. |
+
+Le transport HTTP et la lecture JSON bornée ont le même objectif que les
+primitives privées en cours de mutualisation dans
+[Compose #581](https://github.com/AlbanAndrieu/nabla-compose/pull/581).
+Ne pas créer de paquet inter-dépôts avant parité des contrats et analyse de
+leur ownership. La PR SARIF #79 conserve la responsabilité des modifications
+de `adapters.py` liées aux findings. Ni le POST ni les verrous runtime ne
+sont implémentés ici. Pas de preuve d'adoption majoritaire chiffrée pour
+chaque outil ; les standards et composants déjà présents ont priorité.
+
 ## Placement Talos / TrueNAS / Workstation
 
 - Talos : chart communautaire Agent Canvas épinglé, une instance sur un nœud

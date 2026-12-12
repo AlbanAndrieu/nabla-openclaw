@@ -2,9 +2,11 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
+import os
 from pathlib import Path
 import threading
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,9 +30,11 @@ class Fake(BaseHTTPRequestHandler):
         Fake.seen.append((self.command, self.path, self.headers.get("X-Session-API-Key")))
         code, body = Fake.reply
         self.send_response(code)
+        if code == 302:
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/redirected")
         self.end_headers()
         if body is not None:
-            self.wfile.write(json.dumps(body).encode())
+            self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
 
     def do_POST(self):  # noqa: N802
         Fake.seen.append(("POST", self.path, None))
@@ -101,6 +105,43 @@ class Observe(unittest.TestCase):
                 o.observe(self.plan, url, "k")
         with self.assertRaisesRegex(ValueError, "PLAN_INVALIDE"):
             o.observe({**self.plan, "lookup": {"method": "GET", "path": "/api/conversations/../x"}}, self.url, "k")
+
+
+    def test_redirect_never_followed(self):
+        observation, reason, status = self.run_case(302)
+        self.assertEqual((observation["complete"], reason, status), (False, "HTTP_302", "UNVERIFIED_INCOMPLETE"))
+        self.assertEqual(len(Fake.seen), 1)
+
+    def test_environment_proxy_ignored(self):
+        with patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:1", "http_proxy": "http://127.0.0.1:1",
+                                     "NO_PROXY": "", "no_proxy": ""}):
+            self.assertEqual(self.run_case(404)[1], "ABSENT_404")
+        self.assertEqual(len(Fake.seen), 1)
+
+    def test_non_200_success_and_malformed_json_incomplete(self):
+        for code, body in ((201, None), (204, None), (200, b'{"a":1,"a":2}'),
+                           (200, b'{"a":NaN}'), (200, b" " * (o.MAX_RESPONSE + 1))):
+            with self.subTest(code=code):
+                self.assertEqual(self.run_case(code, body)[2], "UNVERIFIED_INCOMPLETE")
+
+    def test_unexpected_identity_and_invalid_status(self):
+        tags = self.plan["create"]["json"]["tags"]
+        for body in ({"id": "foreign", "tags": tags, "execution_status": "idle"},
+                     {"id": self.cid, "tags": tags, "execution_status": None}):
+            self.assertEqual(self.run_case(200, body)[2], "UNVERIFIED_INCOMPLETE")
+
+    def test_valid_foreign_tags_are_conflict_not_absence(self):
+        tags = {**self.plan["create"]["json"]["tags"], o.TASK_TAG: "f" * 64}
+        self.assertEqual(self.run_case(200, {"id": self.cid, "tags": tags,
+                                             "execution_status": "idle"})[2], "CONFLICT_IDENTITY")
+
+    def test_lookup_must_match_prepared_conversation(self):
+        lookup = {**self.plan["lookup"], "path": "/api/conversations/22222222-2222-4333-8444-555555555555"}
+        with self.assertRaisesRegex(ValueError, "PLAN_INVALIDE"):
+            o.observe({**self.plan, "lookup": lookup}, self.url, "k")
+        with self.assertRaisesRegex(ValueError, "URL_NON_LOCALE"):
+            o.observe(self.plan, "http://127.0.0.1:99999", "k")
+        self.assertEqual(Fake.seen, [])
 
 
 if __name__ == "__main__":
