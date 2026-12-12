@@ -29,6 +29,7 @@ FILES = (mod.CONTRACT, mod.SEED, mod.GATEWAY_COMPOSE, mod.REQUIREMENTS, mod.ALLO
          "workspaces/coder/skills/nabla-infra-referee/SKILL.md",
          "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md",
          "workspaces/coder/skills/nabla-site-dev/SKILL.md",
+         "workspaces/coder/skills/pr/SKILL.md",
          "workspaces/coder/skills/nabla-yubikey-dev/SKILL.md")
 
 
