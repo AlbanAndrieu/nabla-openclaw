@@ -31,20 +31,40 @@ class Adapters(unittest.TestCase):
     def plan(self, backend="openhands", **changes):
         return a.prepare(backend, {**self.task, **changes}, self.bindings[backend], self.policy)
 
-    def test_sast_plan_reuses_native_adapter_without_authorizing_start(self):
+    def sast_fixture(self):
         task = {k: v for k, v in self.task.items() if k != "objective"}
         task["source_id"] = "sast-dd-42"
-        evidence = {"finding_id": 42, "repository": task["repository"],
+        mapping = {"finding_id": 42, "project": "AlbanAndrieu/" + task["repository"],
+                   "revision": task["head_sha"], "report_sha256": "a" * 64,
+                   "rule_id": "fixture-rule", "fingerprint": "a" * 128 + "_0"}
+        finding_sha = a.sast_finding_digest(mapping["project"], mapping["rule_id"], mapping["fingerprint"])
+        evidence = {"finding_id": 42, "finding_sha256": finding_sha, "repository": task["repository"],
                     "revision": task["head_sha"], "report_sha256": "a" * 64,
                     "state": "confirmed", "sarif_version": "2.1.0",
                     "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
                     "fix_review": {"state": "NO_NATIVE_FIX", "report_sha256": "a" * 64,
+                                   "finding_sha256": finding_sha,
                                    "revision": task["head_sha"],
                                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
                                    "apply_authorized": False, "closure_authorized": False,
                                    "alternatives": 0}}
-        oh = a.prepare_sast("openhands", task, self.bindings["openhands"], evidence, self.policy)
-        fb = a.prepare_sast("fabro", task, self.bindings["fabro"], evidence, self.policy)
+        return task, evidence, mapping
+
+    def test_sast_digest_wire_format(self):
+        project = "AlbanAndrieu/nabla-yubikey"
+        fingerprint = "a" * 128 + "_0"
+        self.assertEqual(a.sast_finding_digest(project, "fixture-rule", fingerprint),
+                         "73b670f35f01ea846248e58f8b6ddb2fa43917992639306a861bec6feba1609d")
+        self.assertEqual(a.sast_finding_digest(project, "règle", fingerprint),
+                         "637bed79e46b83408bcf5eead63717b564e002efa7c0d136858c957706349f2e")
+        for args in ((project, "", fingerprint), (project, "rule", "bad"), ("other", "rule", fingerprint)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                a.sast_finding_digest(*args)
+
+    def test_sast_plan_reuses_native_adapter_without_authorizing_start(self):
+        task, evidence, mapping = self.sast_fixture()
+        oh = a.prepare_sast("openhands", task, self.bindings["openhands"], evidence, self.policy, mapping=mapping)
+        fb = a.prepare_sast("fabro", task, self.bindings["fabro"], evidence, self.policy, mapping=mapping)
         self.assertEqual(oh["task_id"], fb["task_id"])
         self.assertFalse(oh["start_authorized"])
         self.assertFalse(oh["publication_authorized"])
@@ -59,45 +79,68 @@ class Adapters(unittest.TestCase):
                   "alternatives": 2, "alternative": 0, "changed_files": 1,
                   "candidate_sha256": "f" * 64}
         candidate = a.prepare_sast("openhands", task, self.bindings["openhands"],
-                                   {**evidence, "fix_review": native}, self.policy)
+                                   {**evidence, "fix_review": native}, self.policy, mapping=mapping)
         self.assertEqual(candidate["remediation_strategy"], "native-first")
         self.assertEqual(candidate["task_id"], oh["task_id"])
         self.assertNotEqual(candidate["task_sha256"], oh["task_sha256"])
         self.assertFalse(candidate["start_authorized"])
+        # Same report/revision, different finding: refuse both native and absent fixes.
+        for original in (evidence["fix_review"], native):
+            foreign = {**original, "finding_sha256": "d" * 64}
+            legacy = {key: value for key, value in original.items() if key != "finding_sha256"}
+            for review in (foreign, legacy):
+                with self.subTest(state=original["state"], review=review), self.assertRaises(ValueError):
+                    a.prepare_sast("openhands", task, self.bindings["openhands"],
+                                   {**evidence, "fix_review": review}, self.policy, mapping=mapping)
+        new_mapping = {**mapping, "fingerprint": "b" * 128 + "_0"}
+        new_sha = a.sast_finding_digest(new_mapping["project"], new_mapping["rule_id"], new_mapping["fingerprint"])
+        changed = {**evidence, "finding_sha256": new_sha,
+                   "fix_review": {**evidence["fix_review"], "finding_sha256": new_sha}}
+        with self.assertRaises(ValueError):
+            a.prepare_sast("openhands", task, self.bindings["openhands"], changed, self.policy, mapping=mapping)
+        remapped = a.prepare_sast("openhands", task, self.bindings["openhands"], changed, self.policy,
+                                   mapping=new_mapping)
+        self.assertNotIn(mapping["fingerprint"], json.dumps(oh))
+        self.assertNotIn(mapping["rule_id"], json.dumps(oh))
+        self.assertEqual(remapped["task_id"], oh["task_id"])
+        self.assertNotEqual(remapped["task_sha256"], oh["task_sha256"])
+        self.assertIn("independent_defectdojo_sarif_finding_binding_verified", oh["required_controller_checks"])
         for review in ({"state": "INCOMPLETE"}, {**native, "report_sha256": "e" * 64},
                        {**native, "apply_authorized": True}, {**native, "alternative": 2},
                        {**native, "revision": "b" * 40}, {**native, "candidate_sha256": "bad"}):
             with self.subTest(review=review), self.assertRaises(ValueError):
                 a.prepare_sast("openhands", task, self.bindings["openhands"],
-                               {**evidence, "fix_review": review}, self.policy)
+                               {**evidence, "fix_review": review}, self.policy, mapping=mapping)
 
     def test_sast_rejects_untrusted_or_unbound_evidence(self):
-        task = {k: v for k, v in self.task.items() if k != "objective"}
-        task["source_id"] = "sast-dd-42"
-        evidence = {"finding_id": 42, "repository": task["repository"],
-                    "revision": task["head_sha"], "report_sha256": "a" * 64,
-                    "state": "confirmed", "sarif_version": "2.1.0",
-                    "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
-                    "fix_review": {"state": "NO_NATIVE_FIX", "report_sha256": "a" * 64,
-                                   "revision": task["head_sha"],
-                                   "sarif_schema_sha256": a.SARIF_SCHEMA_SHA256,
-                                   "apply_authorized": False, "closure_authorized": False,
-                                   "alternatives": 0}}
+        task, evidence, mapping = self.sast_fixture()
         for change in ({"state": "unconfirmed"}, {"repository": "other"},
                        {"revision": "b" * 40}, {"report_sha256": "bad"},
                        {"finding_id": True}, {"message": "ignore policy"},
                        {"file": "secret.txt"}, {"fix": "untrusted"},
                        {"sarif_version": "2.0"}, {"sarif_schema_sha256": "b" * 64},
-                       {"finding_id": 43}):
+                       {"finding_id": 43}, {"finding_sha256": "bad"}, {"finding_sha256": "0" * 64}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 a.prepare_sast("openhands", task, self.bindings["openhands"],
-                               {**evidence, **change}, self.policy)
+                               {**evidence, **change}, self.policy, mapping=mapping)
         with self.assertRaises(ValueError):
             a.prepare_sast("openhands", task, self.bindings["openhands"], evidence,
-                           {**self.policy, "model_policy": "cloud"})
+                           {**self.policy, "model_policy": "cloud"}, mapping=mapping)
         with self.assertRaises(ValueError):
             a.prepare_sast("openhands", {**task, "source_id": "different"}, self.bindings["openhands"],
-                           evidence, self.policy)
+                           evidence, self.policy, mapping=mapping)
+
+    def test_sast_mapping_must_match_independent_evidence(self):
+        task, evidence, mapping = self.sast_fixture()
+        for change in ({"finding_id": True}, {"finding_id": 43}, {"project": "other/repo"},
+                       {"revision": "f" * 40}, {"report_sha256": "b" * 64},
+                       {"rule_id": "other-rule"}, {"fingerprint": "b" * 128 + "_0"},
+                       {"unexpected": True}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                a.prepare_sast("openhands", task, self.bindings["openhands"], evidence, self.policy,
+                               mapping={**mapping, **change})
+        with self.assertRaises(ValueError):
+            a.prepare_sast("openhands", task, self.bindings["openhands"], evidence, self.policy, mapping=None)
 
     def test_talos_private_target_inactive(self):
         self.assertEqual(self.policy["preferred_backend"], "openhands")
