@@ -38,29 +38,17 @@ TrueNAS, pfSense, Vaultwarden, Docker ni réseau privé.
 cd nabla-compose && git switch -c openclaw/<sujet-court> origin/master
 ```
 
-## 3. Vérifications (du plus ciblé au plus large)
+## 3. Vérifications et règles du dépôt
 
-```bash
-cd nabla-compose && export AGENT_EXECUTION_MODE=offline
-cd nabla-compose && uv sync --frozen
-cd nabla-compose && uv run pytest -q <tests/fichier_le_plus_proche>.py
-cd nabla-compose && just offline                    # L1 syntaxique, sans dépendance
-```
-
-`mise`, Docker et les outils de scan ne sont pas dans la devbox : `just
-quality`, `just pre-push` et toute recette `*-apply`, `truenas-*` ou
-`*-tunnel*` donnent `NOT_RUN` avec leur raison, jamais un `PASS`. Ne lance
-jamais une recette qui se connecte à un hôte, même en `check`.
+Elles vivent dans le dépôt, lues par tout exécutant (devbox, OpenHands,
+workstation) : lire `nabla-compose/.agents/skills/nabla-compose-dev/SKILL.md` dans le
+clone, puis l'appliquer. Ici ne restent que les spécificités de la devbox :
+tout ce qui sort de l'allowlist du proxy est `NOT_RUN` avec sa raison.
+Si ce fichier manque dans le clone, le signaler (`NOT_RUN`) et s'en tenir
+à `AGENTS.md` du dépôt.
 
 ## 4. Publier (uniquement sur demande explicite du propriétaire)
 
 Même procédure que la skill `fastapi-sample-dev` (section 4), dans
 `nabla-compose/`. Le corps de la PR liste les commandes de réception à
 lancer sur la Workstation pour ce qui est resté `NOT_RUN`.
-
-## Interdits propres à ce dépôt
-
-- Lire, créer ou modifier un `.env`, `.env.secrets` ou fichier sous
-  `/mnt/cpool/secrets/` ; un secret ne passe jamais dans un diff ou un message.
-- Affaiblir une protection (authentification, exposition publique, pare-feu,
-  ruleset, gate) ou supprimer une donnée persistante.
