@@ -161,6 +161,42 @@ de `adapters.py` liées aux findings. Ni le POST ni les verrous runtime ne
 sont implémentés ici. Pas de preuve d'adoption majoritaire chiffrée pour
 chaque outil ; les standards et composants déjà présents ont priorité.
 
+## SF-04 — tranche 2 : création vide, réservation et réconciliation
+
+**Interdiction de transmettre directement le plan historique** : le
+[bug amont OpenHands SDK #3940](https://github.com/OpenHands/software-agent-sdk/issues/3940)
+documente un démarrage automatique malgré initial_message.run=false (1.29.0,
+incident confirmé puis fermé sans correctif prévu). La révision installée
+1.67.0 et le SHA SDK épinglé n'ont pas été vérifiés pour ce comportement.
+Il faut dériver un POST sans objectif, avec initial_message=null, et
+tester sur fixture réelle que rien ne démarre. Ne jamais se fier au flag
+run seul. L'injection du message et le lancement restent deux opérations
+distinctes à autoriser et recetter.
+
+`scripts/factory/openhands_create.py` prépare l'enveloppe vide à partir du
+plan canonique et fournit un contrôleur injectable non raccordé : admission
+de confiance, réservation par dépôt, GET/reconcile, une tentative POST
+vide au plus, puis GET/reconcile. Le marqueur local privé (0700/0600,
+O_EXCL et fsync fichier/répertoire) persiste après refus de lecture,
+timeout, crash ou réponse ambiguë. Aucun effacement ni retry automatique.
+C'est une primitive de sécurité pour le pilote mono-contrôleur, pas une
+file d'attente, un lease distribué ou un verrou de publication. Disque
+local uniquement, jamais NFS. Une réservation nécessite revue et
+réconciliation avant sa libération ; la procédure de libération n'est pas
+implémentée, et l'activation n'est pas autorisée.
+
+Les callbacks doivent être fournis exclusivement par le futur contrôleur
+authentifié, qui régénère le plan depuis la tâche et le binding revus,
+vérifie l'origine, les SHAs, le profil sans outil privilégié, le clone
+isolé et le writer exclusif. Aucun booléen du demandeur ne vaut preuve.
+Ni transport POST actif, ni admission Telegram, ni envoi de message, ni
+déploiement. Aucun nouveau scheduler ni service. Les 8 tests unitaires
+hermétiques (fixtures et mocks) couvrent les refus, l'enveloppe vide, le
+marqueur durable et l'absence de retry. Intégration avec adapters/reconcile,
+test de collision concurrente réel, preuve d'absence de démarrage et
+gates L2/L3 : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
+les primitives natives Kubernetes et fencing avant tout writer.
+
 ## Placement Talos / TrueNAS / Workstation
 
 - Talos : chart communautaire Agent Canvas épinglé, une instance sur un nœud
