@@ -143,11 +143,37 @@ def prepare(backend, task, binding, policy):
 
 
 
-def prepare_sast(backend, task, binding, evidence, policy):
+def sast_finding_digest(project, rule_id, fingerprint):
+    """Compose #580 wire format, distinct from the existing task digest."""
+    require(isinstance(project, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", project)
+            and isinstance(rule_id, str) and 0 < len(rule_id) <= 512
+            and isinstance(fingerprint, str) and re.fullmatch(r"[0-9a-f]{128}_[0-9]+", fingerprint),
+            "IDENTITE_SARIF_INVALIDE")
+    raw = json.dumps([project, rule_id, fingerprint], sort_keys=True,
+                     ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def verify_sast_mapping(task, evidence, mapping):
+    """Cross-check a private mapping; the controller still authenticates its source."""
+    exact(mapping, {"finding_id", "project", "revision", "report_sha256", "rule_id", "fingerprint"},
+          "MAPPING_SAST_INVALIDE")
+    require(type(mapping["finding_id"]) is int
+            and mapping["finding_id"] == evidence["finding_id"]
+            and mapping["project"] == "AlbanAndrieu/" + task["repository"]
+            and mapping["revision"] == evidence["revision"]
+            and mapping["report_sha256"] == evidence["report_sha256"],
+            "MAPPING_SAST_NON_RECONCILIE")
+    require(sast_finding_digest(mapping["project"], mapping["rule_id"], mapping["fingerprint"])
+            == evidence["finding_sha256"], "MAPPING_SAST_NON_RECONCILIE")
+
+
+def prepare_sast(backend, task, binding, evidence, policy, *, mapping):
     """Prepare only a controller-admitted SAST candidate, not an authorization.
 
     Raw SARIF messages, file paths, snippets and fixes are deliberately absent.
-    Independent admission must verify the finding and stage minimal evidence.
+    The private mapping is used only to recompute the identity, never in the prompt.
+    Independent admission must authenticate the mapping and stage minimal evidence.
     """
     exact(task, TASK_FIELDS - {"objective"}, "TACHE_SAST_INVALIDE")
     exact(evidence, {"finding_id", "finding_sha256", "repository", "revision", "report_sha256", "state",
@@ -163,6 +189,7 @@ def prepare_sast(backend, task, binding, evidence, policy):
             and evidence["sarif_schema_sha256"] == SARIF_SCHEMA_SHA256
             and task["source_id"] == f"sast-dd-{evidence['finding_id']}",
             "PREUVE_SAST_NON_RECONCILIEE")
+    verify_sast_mapping(task, evidence, mapping)
     review = evidence["fix_review"]
     common_fields = {"state", "report_sha256", "revision", "sarif_schema_sha256", "finding_sha256",
                      "apply_authorized", "closure_authorized", "alternatives"}
@@ -299,6 +326,7 @@ def main():
         sast.add_argument("--task", required=True)
         sast.add_argument("--binding", required=True)
         sast.add_argument("--evidence", required=True)
+        sast.add_argument("--mapping", required=True)
         if action == "reconcile-sast":
             sast.add_argument("--observation", required=True)
     obs = sub.add_parser("reconcile")
@@ -320,7 +348,7 @@ def main():
             result = {"policy_sha256": digest(policy), "policy": policy, "activation_authorized": False}
         elif args.action in ("prepare-sast", "reconcile-sast"):
             result = prepare_sast(args.backend, read_json(args.task), read_json(args.binding),
-                                  read_json(args.evidence), policy)
+                                  read_json(args.evidence), policy, mapping=read_json(args.mapping))
             if args.action == "reconcile-sast":
                 result = reconcile(result, read_json(args.observation))
         elif args.action in ("prepare", "reconcile"):

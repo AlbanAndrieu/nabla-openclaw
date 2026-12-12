@@ -208,3 +208,30 @@ la réconciliation existante doit signaler le conflit. Les deux valeurs sont
 déclaratives, le rapprochement authentifié reste obligatoire. Déploiement
 coordonné producteur/consommateur, régénérer les anciens reçus; aucun démarrage,
 import, publication ou clôture. CODED; tests ajoutés, exécution et recette NOT_RUN.
+
+### Admission SAST : mapping indépendant et mutualisation (12/12)
+
+Le contrôleur fournit à `prepare-sast` / `reconcile-sast` un fichier privé
+supplémentaire obligatoire `--mapping` : six champs exacts `finding_id`,
+`project` (owner/repo), `revision`, `report_sha256`, `rule_id`,
+`fingerprint`. Le code recalcule le hash selon Compose #580 et compare
+le contexte, l'identité et le reçu natif avant la préparation. Aucune règle
+ni empreinte brute n'est copiée dans le plan/prompt. Le mapping doit provenir
+d'une lecture authentifiée et indépendante du Test/Findings DefectDojo et
+du SARIF complet ; cette validation de cohérence ne prouve pas cette origine.
+Anciennes commandes sans mapping refusées : régénérer les entrées, pas de
+fallback. Tests de vecteurs ASCII/Unicode et de substitution ajoutés.
+
+| But commun | OSS retenu / candidat | Frontière |
+| --- | --- | --- |
+| Contrat de données | [JSON Schema](https://json-schema.org/) / [jsonschema](https://github.com/python-jsonschema/jsonschema) (MIT), [Pydantic](https://github.com/pydantic/pydantic) (MIT) | Compose valide SARIF avec jsonschema, FastAPI garde Pydantic ; OpenClaw garde les primitives Python pour le lot offline, pas de nouvelle dépendance. |
+| Transport HTTP | [Requests](https://github.com/psf/requests) (Apache-2.0) / urllib.request (PSF) | Réutiliser le transport existant #78 pour OpenHands ; aucun client HTTP SAST ajouté. |
+| Admission/policy | [OPA](https://github.com/open-policy-agent/opa) (Apache-2.0) | Candidat si règles multi-services ; pas de daemon ou Rego pour ce lot. |
+| Provenance | [in-toto](https://github.com/in-toto/in-toto) / [Cosign](https://github.com/sigstore/cosign) (Apache-2.0) | Étudier des attestations signées hors ligne; le hash actuel ne signe rien, ne rien publier dans un journal public. |
+| Cycle des findings | [DefectDojo OSS](https://github.com/DefectDojo/django-DefectDojo) (BSD-3-Clause) + OASIS SARIF | Un seul writer et historique, pas de nouveau moteur de tickets. |
+| Exécution et qualité | [OpenHands](https://github.com/OpenHands/OpenHands), [pytest](https://github.com/pytest-dev/pytest) (MIT), unittest | Réutiliser factory/pass-triage et gates, pas de nouvel ordonnanceur ni agent. |
+| Observabilité / évaluation IA | [LiteLLM](https://github.com/BerriAI/litellm), [Langfuse](https://github.com/langfuse/langfuse) (cœurs MIT), [Promptfoo](https://github.com/promptfoo/promptfoo) (MIT) | Editions libres uniquement ; métadonnées expurgées, aucun prompt/code exporté. |
+
+Adoption : maturité, usage existant, licences amont et écosystèmes reconnus ;
+aucune majorité de marché mesurée. N'ajouter aucun service ni édition Pro.
+CODED, tests ajoutés ; runtime, authentification DD, L2/L3 NOT_RUN.
