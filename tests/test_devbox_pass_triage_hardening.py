@@ -185,6 +185,18 @@ class Flow(unittest.TestCase):
         self.assertIn('CI_NON_VÉRIFIÉE',self.run_triage('start'))
         out=self.run_triage('report'); self.assertIn('CI master rouge ou non vérifiée',out); self.assertIn('NO_REPLY : interdit',out)
 
+    def test_skipped_follow_up_does_not_block_when_ci_is_green(self):
+        # bababou 13/12 : un suivi post-merge sauté imposait CI_NON_VÉRIFIÉE à chaque passe.
+        follow=dict(self.ci('skipped'),workflowName='Post-merge Quality Follow-up',databaseId=2)
+        self.data(runs=[follow,self.ci()])
+        self.assertNotIn('CI_NON_VÉRIFIÉE',self.run_triage('start'))
+        self.assertNotIn('CI master rouge ou non vérifiée',self.run_triage('report'))
+
+    def test_skipped_run_alone_is_not_green(self):
+        # Sans aucun run vert sur le SHA, un run sauté ne prouve rien.
+        self.data(runs=[self.ci('skipped')])
+        self.assertIn('CI_NON_VÉRIFIÉE',self.run_triage('start'))
+
     def test_proven_draft_continues_roadmap_despite_master_ci(self):
         # bababou #311 : le correctif de la CI master attend la fusion ; la passe avance.
         branch='openclaw/roadmap-pass-20261210'
