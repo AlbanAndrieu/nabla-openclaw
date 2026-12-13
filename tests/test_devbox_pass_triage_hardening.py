@@ -185,6 +185,19 @@ class Flow(unittest.TestCase):
         self.assertIn('CI_NON_VÉRIFIÉE',self.run_triage('start'))
         out=self.run_triage('report'); self.assertIn('CI master rouge ou non vérifiée',out); self.assertIn('NO_REPLY : interdit',out)
 
+    def test_pushed_branch_without_pr_asks_for_one_draft(self):
+        # bababou 13/12 : branche poussée sans PR, la passe s'arrêtait sans ouvrir la Draft.
+        self.data(runs=[self.ci('failure')],logs={'1':'FAILED tests/test_x.py::test_x - AssertionError: x'})
+        self.run_triage('start'); self.commit(); self.run_triage('check')
+        out=self.run_triage('report'); self.assertIn('PUBLICATION_AUTORISÉE',out); self.assertIn('gh pr create --draft',out)
+        branch=self.git(self.clone,'branch','--show-current')
+        self.git(self.clone,'push','-q','origin',f'HEAD:refs/heads/{branch}')
+        out=self.run_triage('report'); self.assertIn('PR_DRAFT_À_CRÉER',out)
+        self.assertIn(f'gh pr create --draft --base master --head {branch}',out)
+        # La Draft ouverte, la consigne disparaît.
+        self.data(prs=[self.pr(branch,sha=self.git(self.clone,'rev-parse','HEAD'))])
+        self.assertNotIn('PR_DRAFT_À_CRÉER',self.run_triage('report'))
+
     def test_skipped_follow_up_does_not_block_when_ci_is_green(self):
         # bababou 13/12 : un suivi post-merge sauté imposait CI_NON_VÉRIFIÉE à chaque passe.
         follow=dict(self.ci('skipped'),workflowName='Post-merge Quality Follow-up',databaseId=2)

@@ -1189,6 +1189,11 @@ def report(repo, context=None):
     # It remains a reason to block the green icon and silence.
     publication_reasons = list(reasons)
     publish_ok = bool(local_ahead and not reasons and not local)
+    draft_due = bool(not local and changed and not current and not local_ahead
+                     and sha and remote_head == sha and not reasons)
+    draft_cmd = (f"gh pr create --draft --base {shlex.quote(base_branch)} --head {shlex.quote(branch)} "
+                 "--title '<type>(<portée>): <sujet>' --body-file <corps.md> "
+                 "(corps en français selon skills/pr/SKILL.md, une seule Draft)")
     master = st.get("ci")
     live_green = current_ci_green(clone, base, base_branch,
                                   FASTAPI_REQUIRED_MASTER if fastapi_pilot(st) else ())
@@ -1249,7 +1254,11 @@ def report(repo, context=None):
         out.append("PUBLICATION : " + ("preuves locales à revoir" if local_ahead and not reasons else "non autorisée par le moteur") + " ; politique/hooks et autorisation distincte ; aucun push automatique")
     elif publish_ok:
         out.append(f"PUBLICATION_AUTORISÉE : cd {repo} && git push -u origin {shlex.quote(branch)} ; "
-                   "réutiliser la PR Draft existante ou créer une seule Draft si aucune ; relancer report")
+                   + ("la PR Draft existante suit la branche" if current else "puis " + draft_cmd)
+                   + " ; relancer report")
+    elif draft_due:
+        # bababou 13/12 : branche poussée, aucune PR ; sans cette ligne la passe s'arrêtait là.
+        out.append(f"PR_DRAFT_À_CRÉER : cd {repo} && {draft_cmd} ; relancer report")
     elif local_ahead:
         out.append("PUBLICATION_BLOQUÉE : conserver les commits locaux et corriger les preuves")
     if silence:
