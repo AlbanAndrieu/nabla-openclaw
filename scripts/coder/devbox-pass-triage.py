@@ -79,6 +79,7 @@ CLONE_REPO = os.environ.get("CLONE_REPO", "/home/coder/bin/clone-repo")
 PROMETHEUS = os.environ.get("PASS_TRIAGE_PROMETHEUS", "http://172.17.0.24:9090")
 RED_CI = {"failure", "startup_failure", "timed_out", "action_required", "cancelled", "stale"}
 RED_CHECK = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
+SKIPPED_CI = {"skipped", "neutral"}
 TO_FIX = ("CONFLIT", "CHECK_ROUGE", "BEHIND")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Roadmap tables: an item identifier (H05, BB-02, A1), a row already done, a section that is not backlog.
@@ -572,6 +573,21 @@ def prepare_branch(clone, today):
             "base": base, "remote_head": before, "merge": "déjà à jour", "inventory": [pr]}
 
 
+def ci_run_ok(r, latest, required):
+    """Run terminé vert, ou sauté par ses conditions quand un autre workflow est vert sur le SHA.
+
+    Un suivi post-merge sauté n'a rien exécuté : il ne prouve rien, mais ne bloque pas.
+    Un workflow requis sauté, ou un SHA sans aucun run vert, reste non vérifié.
+    """
+    if r.get("status") != "completed":
+        return False
+    if r.get("conclusion") == "success":
+        return True
+    return (r.get("conclusion") in SKIPPED_CI and r.get("workflowName") not in required
+            and any(o.get("status") == "completed" and o.get("conclusion") == "success"
+                    for o in latest.values()))
+
+
 def master_ci(clone, base_branch="master", required=()):
     base = ref(clone, f"origin/{base_branch}")
     if not base:
@@ -595,7 +611,7 @@ def master_ci(clone, base_branch="master", required=()):
               for name in sorted(set(required) - latest.keys())]
     for r in latest.values():
         conclusion = r.get("conclusion")
-        if conclusion == "success" and r.get("status") == "completed":
+        if ci_run_ok(r, latest, required):
             continue
         tests, errors = [], []
         cause = "NON_VÉRIFIÉ"
@@ -1277,7 +1293,7 @@ def current_ci_green(clone, base, base_branch="master", required=()):
                 return False
             latest.setdefault(row["workflowName"], row)
     return bool(latest) and set(required).issubset(latest) and all(
-        r.get("status") == "completed" and r.get("conclusion") == "success" for r in latest.values())
+        ci_run_ok(r, latest, required) for r in latest.values())
 
 
 def valid_sha(value):
