@@ -35,3 +35,8 @@ Use existing `just test`, `just workstation-plan` and applicable
 for validation. Do not run `just check` if it includes hardware/network
 probes without checking its definition. Preserve secrets, rate budgets
 and user approvals.
+
+## CI de publication — contrôles non contournables
+
+- Aucune directive globale de skip GitHub Actions dans les commits de branches de PR (y compris les messages de synchronisation hérités des releases) : `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`, `skip-checks: true`. Utiliser un message de merge explicite et neutre lors d'une synchronisation revue.
+- Les contrôles requis s'exécutent en Draft et Ready ; seuls les jobs facultatifs peuvent être différés par des conditions de workflow. Ne pas changer les rulesets ni utiliser `pull_request_target` pour exécuter le code de la PR. Vérifier les checks du HEAD exact ; pas de faux PASS. Les commits du bot release sur la branche principale sont une exception distincte.

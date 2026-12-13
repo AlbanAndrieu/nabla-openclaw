@@ -31,21 +31,14 @@ du dépôt sont dans `.agents/skills/` ; `local-first-quality` décrit les gates
 cd fastapi-sample && git switch -c openclaw/<sujet-court> origin/master
 ```
 
-## 3. Dépendances et vérifications (du plus ciblé au plus large)
+## 3. Vérifications et règles du dépôt
 
-```bash
-cd fastapi-sample && uv sync --frozen
-cd fastapi-sample && just test-local-first          # L1 rapide, sans réseau
-cd fastapi-sample && just lint && just format-check
-cd fastapi-sample && bash scripts/run-pytest-compact.sh tests/unit/<fichier>.py
-cd fastapi-sample && just ui-quick                  # seulement pour l'UI /api
-cd fastapi-sample && just quality                   # L2, plus long
-```
-
-Lancer d'abord le test le plus proche du changement. `just quality` peut
-dépasser plusieurs minutes : utiliser `yieldMs` puis `process` pour suivre la
-sortie, sans relancer en boucle. Un outil absent de la devbox (`trivy`,
-`betterleaks`…) donne `NOT_RUN` avec sa raison, jamais un `PASS`.
+Elles vivent dans le dépôt, lues par tout exécutant (devbox, OpenHands,
+workstation) : lire `fastapi-sample/.agents/skills/fastapi-sample-dev/SKILL.md` dans le
+clone, puis l'appliquer. Ici ne restent que les spécificités de la devbox :
+tout ce qui sort de l'allowlist du proxy est `NOT_RUN` avec sa raison.
+Si ce fichier manque dans le clone, le signaler (`NOT_RUN`) et s'en tenir
+à `AGENTS.md` du dépôt.
 
 ## 4. Publier (uniquement sur demande explicite du propriétaire)
 

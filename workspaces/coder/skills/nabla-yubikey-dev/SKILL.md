@@ -46,25 +46,17 @@ Lire ensuite `AGENTS.md` dans le clone. Mode d'exécution :
 cd nabla-yubikey && git switch -c openclaw/<sujet-court> origin/master
 ```
 
-## 3. Vérifications
+## 3. Vérifications et règles du dépôt
 
-```bash
-cd nabla-yubikey && export AGENT_EXECUTION_MODE=offline
-cd nabla-yubikey && just test
-```
-
-`just check` et toute recette `*-readonly` interrogent du matériel ou l'hôte :
-`NOT_RUN` avec leur raison, jamais un `PASS`. Ne jamais les lancer.
+Elles vivent dans le dépôt, lues par tout exécutant (devbox, OpenHands,
+workstation) : lire `nabla-yubikey/.agents/skills/nabla-yubikey-dev/SKILL.md` dans le
+clone, puis l'appliquer. Ici ne restent que les spécificités de la devbox :
+tout ce qui sort de l'allowlist du proxy est `NOT_RUN` avec sa raison.
+Si ce fichier manque dans le clone, le signaler (`NOT_RUN`) et s'en tenir
+à `AGENTS.md` du dépôt.
 
 ## 4. Publier (uniquement sur demande explicite du propriétaire)
 
 Même procédure que la skill `fastapi-sample-dev` (section 4), dans
 `nabla-yubikey/`. Le corps de la PR liste les commandes de réception à lancer
 sur la Workstation pour ce qui est resté `NOT_RUN`.
-
-## Interdits propres à ce dépôt
-
-- Écrire une procédure ou un script qui modifie une clé (PIN, PUK, slots,
-  applets, reset) sans demande explicite, et toujours en le signalant.
-- Ajouter une clé privée, un numéro de série, une sauvegarde chiffrée ou un
-  identifiant personnel dans un fichier, un test ou un message.

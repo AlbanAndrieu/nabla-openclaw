@@ -33,31 +33,17 @@ et navigateurs sont `NOT_RUN`.
 cd <site> && git switch -c openclaw/<sujet-court> origin/master
 ```
 
-## 3. Dépendances et vérifications (du plus ciblé au plus large)
+## 3. Vérifications et règles du dépôt
 
-```bash
-cd <site> && npm ci --no-fund
-cd <site> && node --test <unit-tests/fichier_le_plus_proche>.test.mjs
-cd <site> && npm run lint
-cd <site> && npm run typecheck
-cd <site> && npm run test:unit
-```
-
-- `npm ci` suit le `package-lock.json` et le `.npmrc` du dépôt
-  (`strict-allow-scripts`) : ne pas ajouter `--force`, ni modifier `.npmrc`,
-  `allowScripts` ou le lockfile pour faire passer une installation.
-- `npm run build`, `npm test` (Playwright), Lighthouse, ZAP et `just quality`
-  téléchargent des navigateurs ou appellent des services hors allowlist :
-  `NOT_RUN` avec leur raison, jamais un `PASS`. La CI GitHub les exécute.
+Elles vivent dans le dépôt, lues par tout exécutant (devbox, OpenHands,
+workstation) : lire `<site>/.agents/skills/<site>-dev/SKILL.md` dans le
+clone, puis l'appliquer. Ici ne restent que les spécificités de la devbox :
+tout ce qui sort de l'allowlist du proxy est `NOT_RUN` avec sa raison.
+Si ce fichier manque dans le clone, le signaler (`NOT_RUN`) et s'en tenir
+à `AGENTS.md` du dépôt.
 
 ## 4. Publier (uniquement sur demande explicite du propriétaire)
 
 Même procédure que la skill `fastapi-sample-dev` (section 4), dans `<site>/`,
 en respectant les règles de commit et de PR de l'`AGENTS.md` du site (par
 exemple : pas de `[skip ci]` sur `nabla-site-bababou`).
-
-## Interdits propres à ces dépôts
-
-- Lire, déchiffrer ou modifier `secrets.env.sops`, `.env*` ou `.sops.yaml`.
-- Modifier `vercel.json`, les en-têtes de sécurité (CSP, HSTS) ou les règles
-  d'accès sans demande explicite, et toujours en le signalant.
