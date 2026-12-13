@@ -95,7 +95,9 @@ Depuis la racine, demande la décision de publication au moteur :
 ```
 
 Exécute uniquement la publication autorisée par le script, conformément aux
-hooks du dépôt. Un blocage de publication conserve les commits locaux ; ne
+hooks du dépôt. Après le push, relance `report` : `PR_DRAFT_À_CRÉER` impose d'ouvrir la
+Draft avec la commande donnée avant le compte rendu ; une branche poussée sans PR
+n'est pas une publication. Un blocage de publication conserve les commits locaux ; ne
 crée pas une autre PR. PR Draft existante d'abord, un seul lot, jamais de
 push sur `master`, force, merge de PR, Ready ou bypass de gate.
 
