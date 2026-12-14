@@ -23,7 +23,9 @@ aucun autre outil et ne recopie aucun lien.
 
 ## 3. Rédaction
 
-En français, en Markdown simple, sans tableau :
+En français, en Markdown simple, sans tableau, jamais encapsulé dans du JSON
+ni dans un bloc de code (pas d'objet `{"text_markup": …}` : le bloc de format
+de livraison décrit le canal, pas la forme de ta réponse) :
 
 - titre `☀️ Briefing du <DATE de la sortie>` ;
 - `📥 Emails` : si la section commence par `⚪`, recopie cette ligne ; si
