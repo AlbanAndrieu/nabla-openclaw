@@ -259,6 +259,40 @@ class Adapters(unittest.TestCase):
                 self.assertIn(b"DEVBOX_REPROVISIONNEMENT_INTERDIT", run.stderr)
                 self.assertFalse(marker.exists())
 
+    def test_sast_private_inputs_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            root.chmod(0o700)
+            path = root / "mapping.json"
+            path.write_text('{"finding_id":42}')
+            path.chmod(0o600)
+            self.assertEqual(a.read_json(path, private=True), {"finding_id": 42})
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                a.read_json(path, private=True)
+            path.chmod(0o600)
+            linked = root / "symlink.json"
+            linked.symlink_to(path)
+            with self.assertRaises(OSError):
+                a.read_json(linked, private=True)
+            linked.unlink()
+            os.link(path, linked)
+            with self.assertRaises(ValueError):
+                a.read_json(path, private=True)
+            linked.unlink()
+            fifo = root / "fifo"
+            os.mkfifo(fifo, 0o600)
+            with self.assertRaises(ValueError):
+                a.read_json(fifo, private=True)
+            root.chmod(0o755)
+            with self.assertRaises(ValueError):
+                a.read_json(path, private=True)
+            root.chmod(0o700)
+            for raw in ('', '{"a":1,"a":2}', '{"a":NaN}', ' ' * 65537):
+                path.write_text(raw)
+                with self.subTest(length=len(raw)), self.assertRaises(ValueError):
+                    a.read_json(path, private=True)
+
     def test_duplicate_json_and_oversize_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "t.json"
