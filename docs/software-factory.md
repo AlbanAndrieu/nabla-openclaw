@@ -235,3 +235,20 @@ fallback. Tests de vecteurs ASCII/Unicode et de substitution ajoutés.
 Adoption : maturité, usage existant, licences amont et écosystèmes reconnus ;
 aucune majorité de marché mesurée. N'ajouter aucun service ni édition Pro.
 CODED, tests ajoutés ; runtime, authentification DD, L2/L3 NOT_RUN.
+
+### Admission SAST : fichiers privés et producteur de mapping (14/12)
+
+[Compose #619](https://github.com/AlbanAndrieu/nabla-compose/pull/619)
+produit le mapping à partir d'archives DefectDojo et du SARIF natif. Le
+consommateur garde le contrôle indépendant du hash. Pour `prepare-sast`
+et `reconcile-sast`, tous les fichiers task/binding/evidence/mapping/observation
+sont désormais absolus, dans un répertoire canonique propriétaire sans accès
+groupe/autres ; fichier régulier propriétaire, sans lien ni FIFO, 1–65536
+octets, lecture avec contrôle mtime/ctime. Préparer avec `umask 077` et un
+répertoire 0700. Le fichier policy versionné et les commandes génériques
+conservent leurs contrats existants. La validation JSON commune reste unique.
+La primitive est locale au dépôt, équivalente au profil private_io de Compose ;
+ne pas copier un paquet inter-dépôts à chaud. Aucun secret ni contenu brut
+émis. Cette protection ne remplace ni l'authentification DefectDojo, ni une
+attestation signée, ni le contrôle du parent par le contrôleur. Déploiement et
+recette d'admission réelle NOT_RUN. Aucun nouveau service ou dépendance.

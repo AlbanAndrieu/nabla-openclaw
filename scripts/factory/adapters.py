@@ -8,8 +8,10 @@ transport ni stockage de tâches dans ce module : la factory possède cet état.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 import uuid
 
@@ -62,15 +64,43 @@ def uuid_string(value):
     return value
 
 
-def read_json(path):
+def read_private_input(path, limit=65536):
+    """SAST evidence files: canonical private parent and bounded stable read."""
+    path = Path(path)
+    parent = path.parent
+    require(path.is_absolute() and parent.resolve() == parent and parent.is_dir(),
+            "REPERTOIRE_PRIVE_INVALIDE")
+    directory = parent.stat()
+    require(directory.st_uid == os.geteuid() and not directory.st_mode & 0o077,
+            "REPERTOIRE_PRIVE_INVALIDE")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid()
+                and before.st_nlink == 1 and not before.st_mode & 0o077
+                and 0 < before.st_size <= limit, "FICHIER_PRIVE_INVALIDE")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            raw = stream.read(limit + 1)
+        after = os.fstat(fd)
+        require(len(raw) == before.st_size and before.st_mtime_ns == after.st_mtime_ns
+                and before.st_ctime_ns == after.st_ctime_ns, "FICHIER_PRIVE_MODIFIE")
+        return raw
+    finally:
+        os.close(fd)
+
+
+def read_json(path, *, private=False):
     def unique(pairs):
         result = {}
         for key, value in pairs:
             require(key not in result, "CLE_JSON_DUPLIQUEE")
             result[key] = value
         return result
-    with Path(path).open("rb") as stream:
-        raw = stream.read(65537)
+    if private:
+        raw = read_private_input(path)
+    else:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(65537)
     require(len(raw) <= 65536, "JSON_TROP_VOLUMINEUX")
     return json.loads(raw, object_pairs_hook=unique,
                       parse_constant=lambda _: require(False, "NOMBRE_JSON_INVALIDE"))
@@ -349,10 +379,12 @@ def main():
         if args.action == "plan":
             result = {"policy_sha256": digest(policy), "policy": policy, "activation_authorized": False}
         elif args.action in ("prepare-sast", "reconcile-sast"):
-            result = prepare_sast(args.backend, read_json(args.task), read_json(args.binding),
-                                  read_json(args.evidence), policy, mapping=read_json(args.mapping))
+            result = prepare_sast(args.backend, read_json(args.task, private=True),
+                                  read_json(args.binding, private=True),
+                                  read_json(args.evidence, private=True), policy,
+                                  mapping=read_json(args.mapping, private=True))
             if args.action == "reconcile-sast":
-                result = reconcile(result, read_json(args.observation))
+                result = reconcile(result, read_json(args.observation, private=True))
         elif args.action in ("prepare", "reconcile"):
             result = prepare(args.backend, read_json(args.task), read_json(args.binding), policy)
             if args.action == "reconcile":
@@ -364,7 +396,7 @@ def main():
     except ContractError as exc:
         print(f"FACTORY_REFUS : {exc}", file=sys.stderr)
         return 2
-    except (ValueError, KeyError, TypeError, OSError):
+    except (ValueError, KeyError, TypeError, OSError, RecursionError):
         # Ne jamais afficher une entrée utilisateur, un chemin privé ou un secret.
         print("FACTORY_REFUS : entrée ou politique invalide ; voir docs/factory-adapters.md", file=sys.stderr)
         return 2
