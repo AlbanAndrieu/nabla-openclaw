@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, listLines, masterPushRuns, render, sandboxSyncRuns } from "./homelab-health.mjs";
+import { checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, listLines, masterPushRuns, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
 
 const NOON = Date.parse("2026-11-04T11:00:00Z");
 
 test("only changes are reported, then silence", () => {
   const first = diff({}, [["gatus:a", "warn", "Sonde a en échec"]], NOON);
-  assert.match(render(first, NOON), /Nouveau \(1\)\n🟠 Sonde a en échec/);
+  assert.match(render(first, NOON), /\*\*Nouveau \(1\)\*\*\n🟠 Sonde a en échec/);
   const second = diff({ seen: first.seen }, [["gatus:a", "warn", "Sonde a en échec"]], NOON + 1);
   assert.equal(render(second, NOON + 1), "NO_REPLY");
   assert.equal(second.seen["gatus:a"].since, NOON);
   const third = diff({ seen: second.seen }, [], NOON + 2);
-  assert.match(render(third, NOON + 2), /Résolu \(1\)\n✅ Sonde a en échec/);
+  assert.match(render(third, NOON + 2), /\*\*Résolu \(1\)\*\*\n✅ Sonde a en échec/);
 });
 
 test("an unreachable source keeps its anomalies instead of resolving them", async (t) => {
@@ -20,7 +20,7 @@ test("an unreachable source keeps its anomalies instead of resolving them", asyn
     t.mock.method(checks, name, async () => (name === "gatus" ? Promise.reject(new Error("timeout")) : []));
   }
   const current = await collect(prev);
-  assert.deepEqual(current, [["gatus:unreachable", "unknown", "Source gatus injoignable (timeout)"], ["gatus:a", "warn", "Sonde a"]]);
+  assert.deepEqual(current, [["gatus:unreachable", "unknown", "Source gatus injoignable (délai dépassé)"], ["gatus:a", "warn", "Sonde a"]]);
   assert.equal(diff(prev, current, NOON).gone.length, 0);
 });
 
@@ -293,4 +293,39 @@ test("digest check: no archive after 09:10 Paris flags an invented digest", asyn
   assert.equal((await at("2026-11-23T23:30:00Z"))[0][0], "digest:2026-11-23");
   writeFileSync(`${dir}/daily-2026-11-23.md`, "- [Titre]\n");
   assert.deepEqual(await at("2026-11-23T08:30:00Z"), []);
+});
+
+test("the Telegram message groups unreachable sources and stays plain Markdown", () => {
+  const prev = { seen: {
+    "docker:a": { sev: "warn", text: "Conteneur TrueNAS tika : unhealthy", since: 1 },
+    "docker:unreachable": { sev: "unknown", text: "Source docker injoignable (connexion impossible)", since: 1 },
+    "alerts:x": { sev: "warn", text: "Alerte X", since: 1 },
+  } };
+  const current = [
+    ["alerts:x", "warn", "Alerte X"],
+    ["disk:ws", "warn", "Workstation : disque /workspace plein à 85 %"],
+    ["targets:unreachable", "unknown", `Source targets injoignable (${unreachableReason(new Error("The operation was aborted due to timeout"))})`],
+    ["coderjobs:unreachable", "unknown", "Source coderjobs injoignable (délai dépassé)"],
+  ];
+  const text = render(diff(prev, current, NOON), NOON);
+  assert.equal(text, [
+    "🩺 **Homelab** · 04/11/2026 12:00",
+    "",
+    "**Nouveau (3)**",
+    "🟠 Workstation : disque /workspace plein à 85 %",
+    "⚪ Sources injoignables (délai dépassé) : targets, coderjobs",
+    "",
+    "**Résolu (2)**",
+    "✅ Conteneur TrueNAS tika : unhealthy",
+    "✅ Source injoignable (connexion impossible) : docker",
+    "",
+    "_Toujours en cours : 1, détail dans le briefing du matin._",
+  ].join("\n"));
+  assert.doesNotMatch(text, /text_markup|^\{|```/);
+});
+
+test("timeouts and network failures share one wording", () => {
+  assert.equal(unreachableReason(new Error("The operation was aborted due to timeout")), "délai dépassé");
+  assert.equal(unreachableReason(new Error("fetch failed")), "connexion impossible");
+  assert.equal(unreachableReason(new Error("HTTP 500")), "HTTP 500");
 });

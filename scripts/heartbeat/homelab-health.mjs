@@ -325,8 +325,16 @@ export async function collect(prev, get = getJson) {
     const kept = Object.entries(prev.seen ?? {})
       .filter(([key]) => key.startsWith(`${name}:`) && key !== `${name}:unreachable`)
       .map(([key, v]) => [key, v.sev, v.text]);
-    return [[`${name}:unreachable`, "unknown", `Source ${name} injoignable (${r.reason?.message ?? r.reason})`], ...kept];
+    return [[`${name}:unreachable`, "unknown", `Source ${name} injoignable (${unreachableReason(r.reason)})`], ...kept];
   });
+}
+
+// Same wording for every timeout or network failure, so that Telegram can group them.
+export function unreachableReason(reason) {
+  const text = String(reason?.message ?? reason);
+  if (/abort|timeout|timed out|délai/i.test(text)) return "délai dépassé";
+  if (/fetch failed|ECONNREFUSED|EHOSTUNREACH|ENOTFOUND|socket/i.test(text)) return "connexion impossible";
+  return text;
 }
 
 export function diff(prev, current, now) {
@@ -350,16 +358,35 @@ export function listLines(items, icon, max = MAX_LINES) {
   return lines;
 }
 
+const UNREACHABLE = /^Source (\S+) injoignable \((.*)\)$/;
+
+// One line per failure reason instead of one per unreachable source.
+export function groupUnreachable(items) {
+  const byReason = new Map();
+  const rest = [];
+  for (const item of items) {
+    const [, source, reason] = UNREACHABLE.exec(item.text) ?? [];
+    if (!source) rest.push(item);
+    else byReason.set(reason, [...(byReason.get(reason) ?? []), source]);
+  }
+  const grouped = [...byReason].map(([reason, sources]) => ({
+    sev: "unknown",
+    text: `${sources.length > 1 ? "Sources injoignables" : "Source injoignable"} (${reason}) : ${sources.join(", ")}`,
+  }));
+  return [...rest, ...grouped];
+}
+
+// Plain Markdown (the Telegram channel renders it): bold titles, one line per anomaly.
 export function render({ fresh, gone, ongoing }, now) {
   if (!fresh.length && !gone.length) return "NO_REPLY";
   const stamp = new Date(now).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
-  const lines = [`🩺 Homelab, ${stamp}`];
+  const lines = [`🩺 **Homelab** · ${stamp}`];
   const section = (title, items, icon) => {
-    if (items.length) lines.push("", `${title} (${items.length})`, ...listLines(items, icon));
+    if (items.length) lines.push("", `**${title} (${items.length})**`, ...listLines(groupUnreachable(items), icon));
   };
   section("Nouveau", fresh);
   section("Résolu", gone, "✅");
-  if (ongoing.length) lines.push("", `Toujours en cours : ${ongoing.length} (détail dans le briefing du matin)`);
+  if (ongoing.length) lines.push("", `_Toujours en cours : ${ongoing.length}, détail dans le briefing du matin._`);
   return lines.join("\n");
 }
 
