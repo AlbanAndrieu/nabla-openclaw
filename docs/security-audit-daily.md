@@ -36,8 +36,25 @@ une synthèse agrégée validée manuellement pourra être publiée, pas un push
 quotidien (historique immuable, coût CI et fuite potentielle).
 summary.json est une projection à champs fixes, destinée aux métriques
 privées (sans chemins, titres de findings ni extraits de code), non une
-autorisation de publication. SARIF et DefectDojo : n'importer que des
-findings indépendamment validés après revue ; ces runs n'en produisent pas.
+autorisation de publication.
+
+**DefectDojo (décision du 15/12)** : les hypothèses sourcées sont importées
+comme **non vérifiées**. L'agent écrit dans `findings.json` au plus 12
+enregistrements `needs_validation` du schéma upstream (le runner refuse
+`confirmed` et `rejected`), et `summary.json` les compte
+(`needs_validation_findings`). L'agent n'importe rien et ne voit aucun jeton
+DefectDojo : un cron TrueNAS de nabla-compose lit les runs scellés, les exporte
+avec `export-security-audit-findings.py` (sévérité `Info`, titre préfixé
+`[needs validation]`, ni payload ni patch) et les réimporte avec
+`verified=false` dans l'engagement « Security audit skill » de chaque produit.
+
+**Accès en lecture seule (décision du 15/12)** : pour résoudre une étape
+`deployment` d'un `validation_plan`, l'agent peut faire des GET ponctuels vers
+les points `egress.lan_readonly` du contrat (Prometheus, FastAPI Sample, Gatus)
+et l'API Cloudflare avec un jeton en lecture seule. Aucun scan actif ni requête
+vers une route applicative ; Vercel et FastAPI Cloud restent hors du périmètre,
+faute de jeton en lecture seule. Un finding reste `needs_validation` même
+après une telle lecture : seule la vérification indépendante confirme.
 
 ## Application et recette (workstation autorisée)
 

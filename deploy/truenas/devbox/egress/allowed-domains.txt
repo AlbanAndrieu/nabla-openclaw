@@ -26,3 +26,6 @@ www.albanandrieu.com
 bababou.com
 www.bababou.com
 bababou.albandrieu.com
+# Cloudflare API: configuration reads (DNS, WAF, Access, Tunnel) with the read-only
+# token of contract.json readonly_tokens; the token, not the proxy, enforces read-only.
+api.cloudflare.com

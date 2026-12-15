@@ -205,6 +205,14 @@ class DevboxContract(unittest.TestCase):
         self.edit("deploy/truenas/devbox/compose.yml", "      status: active\n", "      status: planned\n")
         self.assertEqual(mod.violations(self.root), ["catalog_status_matches_contract"])
 
+    def test_readonly_tokens_must_stay_read_only_and_off_git(self):
+        cloudflare = lambda c: c["readonly_tokens"]["cloudflare"]
+        self.edit_json(mod.CONTRACT, lambda c: cloudflare(c).update(scope="read_only_dns_edit"))
+        self.assertEqual(mod.violations(self.root), ["readonly_tokens_off_git"])
+        self.edit_json(mod.CONTRACT, lambda c: cloudflare(c).update(
+            scope="read_only", file="/home/coder/cloudflare_token"))
+        self.assertEqual(mod.violations(self.root), ["readonly_tokens_off_git"])
+
     def test_npm_registry_must_stay_in_both_allowlists(self):
         self.edit(mod.ALLOWLIST, "registry.npmjs.org\n", "")
         self.assertEqual(mod.violations(self.root), ["egress_allowlist_matches_contract"])

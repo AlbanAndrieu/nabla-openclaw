@@ -44,6 +44,9 @@ token=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/secrets/runtime/openclaw-d
 key_file=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/openclaw/state/credentials/litellm/coder.key 2>/dev/null" || true)
 echo "dataset=${dataset:-missing} github_token=${token:-missing} gateway_key_file=${key_file:-missing}"
 [ "$token" = "1001:1001 400" ] || fail "github_token: fine-grained PAT expected at 1001:1001 0400"
+cf_mode=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/secrets/runtime/openclaw-devbox/cloudflare_readonly_token 2>/dev/null" || true)
+echo "cloudflare_file_mode=${cf_mode:-missing}"
+[ "$cf_mode" = "1001:1001 400" ] || fail "cloudflare read-only API token file expected at 1001:1001 0400"
 [ "$key_file" = "1000:1000 600" ] || fail "gateway_key_file: run nabla-compose just openclaw-coder-key-apply"
 
 app_state() {
