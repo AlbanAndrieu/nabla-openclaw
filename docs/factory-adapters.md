@@ -192,8 +192,12 @@ isolé et le writer exclusif. Aucun booléen du demandeur ne vaut preuve.
 Ni transport POST actif, ni admission Telegram, ni envoi de message, ni
 déploiement. Aucun nouveau scheduler ni service. Les 8 tests unitaires
 hermétiques (fixtures et mocks) couvrent les refus, l'enveloppe vide, le
-marqueur durable et l'absence de retry. Intégration avec adapters/reconcile,
-test de collision concurrente réel, preuve d'absence de démarrage et
+marqueur durable et l'absence de retry. **Intégration (16/12) :** le plan
+réel de `adapters.prepare` passe par `empty_request` sans objectif ni `run`,
+et `attempt` avec le vrai `reconcile` ne poste jamais si la tâche existe,
+si la lecture est incomplète ou si l'empreinte diffère ; absente après le
+POST, elle reste ambiguë (4 tests hermétiques). Test de collision
+concurrente réel, preuve d'absence de démarrage et
 gates L2/L3 : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
 les primitives natives Kubernetes et fencing avant tout writer.
 
