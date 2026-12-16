@@ -10,6 +10,9 @@ model (gpt-4.1, gpt-5.3-codex, Claude) treats the one item printed and copies th
   pass-triage start <repo>   clone, pass branch, open PRs, master CI, offline gate: prints ITEM
   pass-triage check <repo>   reruns the gate and master's red tests on the committed HEAD
   pass-triage report <repo>  report facts: icon, NO_REPLY verdict, push and PR state
+  pass-triage publish <repo> --title T --body-file F
+                             daily job: checks, red/green tests, repo gate, then push + Draft PR
+  pass-triage pr-guard F      gh wrapper: refuses a PR body, commit or file that breaks the guards
 
 start and check are idempotent: called again while running, they wait up to 110 s for the result,
 so an exec that OpenClaw sent to the background resumes by running the same command again.
@@ -1131,6 +1134,8 @@ def report(repo, context=None):
     changed = [p for p in paths.split("\0") if p] if diff_code == 0 else []
     if diff_code == 0 and forbidden_paths(clone, st["start_head"]):
         reasons.append("GARDE_FOU : fichiers protégés ou historique non vérifié")
+    if diff_code == 0:
+        reasons += publish_violations(repo, clone, st["start_head"])
     if diff_code:
         reasons.append("diff non vérifié")
     code = any(not path.startswith("docs/") and not path.endswith((".md", ".rst")) for path in changed)
@@ -1280,6 +1285,192 @@ def forbidden_paths(clone, start):
         ):
             return True
     return False
+
+
+# Garde-fous de publication (fastapi-sample#559, 16/12) : exécutés par `publish`,
+# `pr-guard` (wrapper gh de la devbox) et `report`, pas seulement écrits dans un prompt.
+SKIP_CI = re.compile(r"\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^\s*skip-checks:\s*true\b", re.I | re.M)
+# Fichiers générés ou empreintés : un changement passe par leur générateur, jamais à la main
+# (catalog-snapshot.json porte l'empreinte catalogRevision vérifiée par _verified_entities).
+PROTECTED = {"fastapi-sample": ("nabla/api/data/catalog-snapshot.json",)}
+LOCKFILES = ("uv.lock", "package-lock.json", "poetry.lock", "pnpm-lock.yaml", "yarn.lock")
+BODY_SECTIONS = ("## Résumé", "## Preuves", "## Risque de fusion")
+BODY_LIMIT = 65536
+DAILY_BRANCH = re.compile(r"openclaw/daily-[A-Za-z0-9._-]+")
+# Tests de la passe : rouges sans le correctif, verts avec lui.
+RED_GREEN = {"fastapi-sample": ("uv", "run", "--frozen", "pytest", "-q", "-p", "no:cacheprovider")}
+# Porte du dépôt cible avant toute poussée ; asynchrone, rend EN_COURS au-delà de son attente.
+PUBLISH_GATES = {"fastapi-sample": ("python3", "scripts/agent-pass-triage.py", "check", "--gate", "l1", "--wait", "100")}
+
+
+def syntax_error(path, text):
+    """Première erreur de syntaxe JSON/YAML, None si le contenu se lit."""
+    try:
+        if path.endswith(".json"):
+            json.loads(text)
+            return None
+        import yaml  # pre-commit l'installe dans l'image de la devbox
+
+        class Lenient(yaml.SafeLoader):
+            pass
+        # Les balises propres à un outil (!reference, !!python/name) ne sont pas une faute de syntaxe.
+        Lenient.add_multi_constructor("", lambda loader, suffix, node: None)
+        list(yaml.load_all(text, Lenient))  # noqa: S506 - SafeLoader dérivé, aucune construction d'objet
+        return None
+    except ImportError:
+        return "PyYAML absent : syntaxe non vérifiée"
+    except Exception as e:  # JSONDecodeError, YAMLError : toute erreur bloque
+        return (str(e).splitlines() or ["illisible"])[0]
+
+
+def publish_violations(repo, clone, start, strict=False):
+    """Refus vérifiés sur tous les commits start..HEAD, même un écart annulé ensuite."""
+    code, messages = git(clone, "log", "--format=%B", f"{start}..HEAD")
+    code2, touched = git(clone, "log", "--format=", "--name-only", "-z", f"{start}..HEAD")
+    code3, changed = git(clone, "diff", "--name-only", "--diff-filter=d", "-z", start, "HEAD")
+    if code or code2 or code3:
+        return ["historique non vérifié"]
+    reasons = []
+    if SKIP_CI.search(messages):
+        reasons.append("SKIP_CI : directive de saut de CI dans un commit")
+    protected = PROTECTED.get(repo, ())
+    hits = sorted({p for p in touched.split("\0") if p and (p in protected or strict and Path(p).name in LOCKFILES)})
+    if hits:
+        reasons.append("FICHIER_PROTÉGÉ : " + ", ".join(hits[:5]) + " (généré : passer par son générateur)")
+    for path in (p for p in changed.split("\0") if p.endswith((".json", ".yaml", ".yml"))):
+        rc, text = git(clone, "show", f"HEAD:{path}")
+        error = "illisible" if rc else syntax_error(path, text)
+        if error:
+            reasons.append(f"SYNTAXE : {path} : {error}")
+    return reasons
+
+
+def body_violations(text, sha, clone=None, path=None):
+    reasons = []
+    # fastapi-sample#559 : --body-file a reçu .github/instructions/code-review-generic.instructions.md.
+    if re.match(r"\s*---\s*\n", text) or re.search(r"(?m)^\s*applyTo\s*:", text):
+        reasons.append("CORPS_INSTRUCTIONS : front matter ou applyTo, pas un corps de PR")
+    if clone and path and git(clone, "ls-files", "--error-unmatch", "--", str(Path(path).resolve()))[0] == 0:
+        reasons.append("CORPS_FICHIER_DU_DÉPÔT : le corps est un fichier versionné du dépôt")
+    missing = [s for s in BODY_SECTIONS if not re.search(r"(?m)^" + re.escape(s) + r"\s*$", text)]
+    if missing:
+        reasons.append("CORPS_SECTIONS : manque " + ", ".join(missing))
+    if not sha or sha[:7] not in text:
+        reasons.append("CORPS_SHA : SHA du HEAD absent")
+    if not re.search(r"\b(?:PASS|FAIL|NOT_RUN)\b", text):
+        reasons.append("CORPS_STATUTS : aucun PASS/FAIL/NOT_RUN")
+    return reasons
+
+
+def red_green(repo, clone, base):
+    """Une PR exige un correctif et un test de la passe qui échoue avant et passe après."""
+    code, out = git(clone, "diff", "--name-only", "-z", base, "HEAD")
+    changed = [p for p in out.split("\0") if p] if code == 0 else None
+    if changed is None:
+        return "diff non vérifié"
+    if not changed:
+        return "DIFF_VIDE : rien à publier"
+    tests = [p for p in changed if p.startswith("tests/")]
+    runnable = [p for p in tests if Path(p).name.startswith("test_") and p.endswith(".py") and (clone / p).is_file()]
+    fixes = [p for p in changed if p not in tests and not p.startswith("docs/") and not p.endswith((".md", ".rst"))]
+    runner = RED_GREEN.get(repo)
+    if not runner:
+        return "ROUGE_VERT : NOT_RUN (aucun lanceur de tests pour ce dépôt)"
+    if not fixes:
+        return "DIFF_INUTILE : aucun correctif hors tests et documentation"
+    if not runnable:
+        return "SANS_TEST : aucun test tests/**/test_*.py modifié par la passe"
+    green, out = run([*runner, *runnable], clone, TEST_TIMEOUT)
+    if green or not re.search(r"\b[1-9]\d* passed\b", out):
+        return f"VERT_APRÈS : tests de la passe non verts avec le correctif (code {green})"
+    # Avant : correctif retiré, tests de la passe conservés. Arbre propre vérifié par l'appelant.
+    present = [p for p in fixes if git(clone, "cat-file", "-e", f"{base}:{p}")[0] == 0]
+    try:
+        if present and git(clone, "checkout", base, "--", *present)[0]:
+            return "ROUGE_AVANT : retrait du correctif impossible"
+        for p in set(fixes) - set(present):
+            (clone / p).unlink(missing_ok=True)
+        red, _ = run([*runner, *runnable], clone, TEST_TIMEOUT)
+    finally:
+        git(clone, "reset", "-q", "--hard", "HEAD")
+    if not clean(clone):
+        return "ROUGE_AVANT : arbre non restauré"
+    # 1 = échec de test, 2 = collecte/import impossible sans le correctif ; 5 = aucun test, 124 = délai.
+    if red not in (1, 2):
+        return f"ROUGE_AVANT : les tests de la passe ne détectent pas l'absence du correctif (code {red})"
+    return None
+
+
+def publish(repo, clone, tdir, title, body_path):
+    """Seule voie de publication du job quotidien : refuse avant toute poussée."""
+    branch = git(clone, "branch", "--show-current")[1].strip()
+    if not DAILY_BRANCH.fullmatch(branch):
+        return "PUBLICATION_REFUSÉE : branche hors openclaw/daily-*"
+    if not clean(clone):
+        return "PUBLICATION_REFUSÉE : arbre non commité"
+    if git(clone, "fetch", "-q", "origin", "master")[0]:
+        return "PUBLICATION_REFUSÉE : origin/master non lu"
+    sha, base = ref(clone, "HEAD"), ref(clone, "origin/master")
+    if not sha or not base or git(clone, "merge-base", "--is-ancestor", base, "HEAD")[0]:
+        return "PUBLICATION_REFUSÉE : branche non issue de origin/master à jour"
+    try:
+        raw = Path(body_path).read_bytes()
+        text = raw.decode("utf-8") if len(raw) <= BODY_LIMIT else ""
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    reasons = ([] if text else ["CORPS illisible, vide ou trop long"]) + body_violations(text, sha, clone, body_path)
+    if not title.strip() or SKIP_CI.search(title):
+        reasons.append("TITRE vide ou avec directive de saut de CI")
+    reasons += publish_violations(repo, clone, base, strict=True)
+    if not reasons:
+        reasons += [r for r in [red_green(repo, clone, base)] if r]
+    if not reasons:
+        gate_cmd = PUBLISH_GATES.get(repo)
+        if not gate_cmd:
+            reasons.append("PORTE : NOT_RUN (aucune porte de publication pour ce dépôt)")
+        else:
+            rc, out = run(list(gate_cmd), clone, 115)
+            if "EN_COURS" in out:
+                return "EN_COURS : relance exactement la même commande"
+            if rc or f"STATE=PASS HEAD={sha}" not in out:
+                tail = (out.strip().splitlines() or ["sans sortie"])[-1]
+                reasons.append(f"PORTE {' '.join(gate_cmd[:5])} : FAIL ({tail})")
+    if reasons:
+        return ("PUBLICATION_REFUSÉE : " + " ; ".join(reasons)
+                + "\nNe pousse rien : consigne ce constat dans le compte rendu.")
+    save(tdir / "publish-ok.json", {"sha": sha, "branch": branch})
+    rc, out = run(["git", "push", "-u", "origin", f"HEAD:refs/heads/{branch}"], clone, 60)
+    if rc:
+        return "PUBLICATION_ÉCHOUÉE : git push refusé ; " + (out.strip().splitlines() or [""])[-1]
+    rc, out = run(["gh", "pr", "create", "--draft", "--base", "master", "--head", branch,
+                   "--title", title, "--body-file", str(Path(body_path).resolve())], clone, 60)
+    url = (out.strip().splitlines() or [""])[-1]
+    return f"PR_DRAFT : {url}" if rc == 0 else f"PUBLICATION_ÉCHOUÉE : gh pr create ; {url}"
+
+
+def pr_guard(body_path, cwd):
+    """Appelé par le wrapper gh avant tout `gh pr create` de la devbox."""
+    rc, top = run(["git", "rev-parse", "--show-toplevel"], cwd, 10)
+    clone = Path(top.strip())
+    repo = clone.name
+    if rc or repo not in REPOS:
+        return ["dépôt hors contrat"]
+    branch = git(clone, "branch", "--show-current")[1].strip()
+    sha, base = ref(clone, "HEAD"), ref(clone, "origin/master")
+    rc, start = git(clone, "merge-base", "origin/master", "HEAD")
+    if not sha or not base or rc:
+        return ["HEAD/base non vérifiés"]
+    try:
+        raw = Path(body_path).read_bytes()
+        text = raw.decode("utf-8") if len(raw) <= BODY_LIMIT else ""
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    reasons = ([] if text else ["CORPS illisible, vide ou trop long"]) + body_violations(text, sha, clone, body_path)
+    reasons += publish_violations(repo, clone, start.strip(), strict=DAILY_BRANCH.fullmatch(branch) is not None)
+    receipt = load(clone.parent / "triage" / repo / "publish-ok.json") or {}
+    if DAILY_BRANCH.fullmatch(branch) and receipt.get("sha") != sha:
+        reasons.append(f"PUBLISH_REQUIS : passer par pass-triage publish {repo}")
+    return reasons
 
 
 def current_ci_green(clone, base, base_branch="master", required=()):
@@ -1502,8 +1693,22 @@ def main(argv):
             return local_main(argv[1], argv[3])
         if argv[4] == "--plugin" and argv[5]:
             return local_main(argv[1], argv[3], argv[5])
+    if len(argv) == 3 and argv[1] == "pr-guard":
+        reasons = pr_guard(argv[2], Path.cwd())
+        for reason in reasons:
+            print("PR_GUARD : " + reason, file=sys.stderr)
+        return 1 if reasons else 0
+    if len(argv) == 7 and argv[1] == "publish" and argv[3] == "--title" and argv[5] == "--body-file":
+        repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
+        if repo not in REPOS:
+            print(f"pass-triage: {repo} is not an agent repository", file=sys.stderr)
+            return 2
+        _, clone, tdir = where(repo)
+        result = job(tdir / "publish.json", lambda phase: {"text": publish(repo, clone, tdir, argv[4], argv[6])}, fresh=True)
+        print(result["text"])
+        return 0 if result["text"].startswith(("PR_DRAFT", "EN_COURS")) else 1
     if len(argv) != 3 or argv[1] not in ("start", "check", "report"):
-        print("usage: pass-triage start|check|report <repo> OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
+        print("usage: pass-triage start|check|report <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
         return 2
     repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
     if repo not in REPOS:
