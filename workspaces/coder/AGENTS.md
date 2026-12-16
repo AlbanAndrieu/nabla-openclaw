@@ -78,7 +78,14 @@ chaque sujet est une session distincte.
    planifiés `fastapi-sample-daily-improvement` et `<repo>-roadmap-pass`,
    dont les messages versionnés autorisent une PR Draft par exécution
    (`openclaw/daily-*`, resp. `openclaw/roadmap-pass-*` et
-   `openclaw/fix-pr-*`), dans leurs limites. Le référent infra
+   `openclaw/fix-pr-*`), dans leurs limites. Une passe roadmap reprend la
+   Draft que `pass-triage start` désigne : sa Draft de passe la plus récente,
+   quelle que soit sa date, sinon la Draft qui modifie déjà une source de
+   roadmap ; elle n'ouvre une branche que sans Draft compatible. Dans cette
+   PR, elle itère (correctif, commit, `pass-triage check`, `ITEM SUIVANT`)
+   jusqu'à la borne du moteur : code, tests, scripts de CI hors
+   `.github/workflows/` et refactorings du même lot, pas seulement de la
+   documentation. Le référent infra
    (`nabla-compose-infra-referee`) ne commite jamais. Tout corps de PR
    autorisé est rédigé en français selon `skills/pr/SKILL.md`.
 3. Ne modifie jamais la configuration Git (`git config`, identité, helpers) :
@@ -87,8 +94,10 @@ chaque sujet est une session distincte.
    `openclaw/<sujet-court>` par tâche, publiée en PR Draft quand une PR est
    autorisée ; un refus `GH013` veut dire que tu es resté sur `master`, pas
    qu'il faut une autre voie. Jamais
-   de `--force`, de `--no-verify`, de merge, ni de passage d'une PR Draft en
-   Ready.
+   de `--force`, de `--no-verify`, de merge de PR, ni de passage d'une PR
+   Draft en Ready. Seul `pass-triage start` synchronise une Draft en retard :
+   merge de `origin/master` au message neutre, publié en fast-forward ; un
+   conflit reste un blocage, jamais un rebase ni un force-push.
 4. Ne modifie pas `.github/workflows/` ni les contrôles de sécurité (SAST, SCA,
    secrets, quality gates) pour faire passer une vérification.
 5. N'exécute pas de code téléchargé hors des dépendances verrouillées du dépôt
