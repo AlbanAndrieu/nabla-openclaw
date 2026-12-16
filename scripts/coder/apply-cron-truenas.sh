@@ -13,7 +13,7 @@ python3 scripts/factory/adapters.py legacy-guard
 
 name=${1:-fastapi-sample-daily-improvement}
 session=isolated
-model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1, referee)
+model="" # job override of the coder model (coder default: litellm-coder/gpt-4.1)
 # No setup from 01:00 to 08:00: TrueNAS IO stalls 40-60 % in the nabla-compose
 # night window (01:00-07:30, Mon-Sat) and the 60 s cron setup watchdog of OpenClaw
 # then times out. Roadmap passes run every hour from 08:00 to 23:00, 12 min apart,
@@ -26,7 +26,9 @@ case $name in
   security-audit-daily) schedule="30 21 * * *" timeout=1500 model=litellm-coder/claude-sonnet-5-5 ;;
   # Persistent session (not isolated), primed before the passes: they ask it, by
   # sessions_send, whether a failing probe comes from fastapi-sample or nabla-compose.
-  nabla-compose-infra-referee) schedule="30 0 * * *" timeout=900 session=session:nabla-compose-infra ;;
+  # claude-sonnet-5-5 (15/12): on gpt-4.1 every run since 09/12 lasted 9-27 s with 43 output
+  # tokens and no cache read, repeating the REFEREE_READY of SHA d620ee0b from its session.
+  nabla-compose-infra-referee) schedule="30 0 * * *" timeout=900 model=litellm-coder/claude-sonnet-5-5 session=session:nabla-compose-infra ;;
   # After the referee and the 23:48 pass, before the night window; never with the fastapi-sample pass.
   # gpt-4.1 (owner, 05/12): no gpt-5.3-codex credit left. Also a deliberate weaker-model run, to keep
   # the improvement skill working on a model less capable than the passes' Claude (owner wants to

@@ -33,13 +33,15 @@ class CoderCron(unittest.TestCase):
         seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
         overrides = dict(re.findall(r'\n  ([a-z-]+)\) schedule="[^"]+" timeout=\d+ model=(\S+)', script))
         # 04/12: the daily job runs on the coding model; 05/12: the roadmap passes too (gpt-4.1
-        # skipped written rules). The referee keeps gpt-4.1; 07/12: the security audit moves to Claude
-        # (on gpt-4.1 its 21:30 run skipped the runner and made up its summary).
+        # skipped written rules). 07/12: the security audit moves to Claude (on gpt-4.1 its 21:30 run
+        # skipped the runner and made up its summary); 15/12: the referee too (9-27 s, 43 output tokens,
+        # no cache read: the same REFEREE_READY SHA copied from its session for a week).
         # 05/12 13:43: codex without reasoning stopped after the clone; its jobs run with thinking medium.
         self.assertIn('[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 ]] && thinking=medium', script)
         self.assertIn("${thinking:+--thinking $thinking}", script)
         self.assertEqual(overrides, {NAME: "litellm-coder/gpt-4.1",  # 05/12: no codex credit, weaker-model check
                                      "security-audit-daily": "litellm-coder/claude-sonnet-5-5",
+                                     REFEREE: "litellm-coder/claude-sonnet-5-5",
                                      **{f"{r}-{ROADMAP}": "litellm-coder/claude-sonnet-5-5" for r in REPOS}})
         for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
             provider, _, model = ref.partition("/")
@@ -194,7 +196,7 @@ class InfraReferee(unittest.TestCase):
 
     def test_referee_job_is_persistent_and_primed_before_the_passes(self):
         script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
-        match = re.search(rf'\n  {REFEREE}\) schedule="(\d+) (\d+) \* \* \*" timeout=(\d+) session=session:(\S+) ;;', script)
+        match = re.search(rf'\n  {REFEREE}\) schedule="(\d+) (\d+) \* \* \*" timeout=(\d+) model=\S+ session=session:(\S+) ;;', script)
         self.assertIsNotNone(match)
         minute, hour, timeout, key = match.groups()
         # OpenClaw stores cron target session:<id> as agent:<agentId>:<id>.
