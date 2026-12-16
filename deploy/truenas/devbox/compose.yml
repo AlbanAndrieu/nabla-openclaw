@@ -64,6 +64,8 @@ services:
     secrets:
       - source: github_token
         target: github_token
+      - source: cloudflare_readonly_token
+        target: cloudflare_readonly_token
     tmpfs:
       - /tmp:size=2g,mode=1777
     networks: [devbox]
@@ -123,6 +125,10 @@ secrets:
     # Fine-grained PAT: the repositories of contract.json only, Contents + Pull requests RW,
     # no Workflows/Administration. Owner 1001:1001, mode 0400. Never in Git.
     file: /mnt/cpool/secrets/runtime/openclaw-devbox/github_token
+  cloudflare_readonly_token:
+    # Custom API token, Read permissions only (Zone, DNS, WAF, Access, Tunnel) on the owner's
+    # zones. Owner 1001:1001, mode 0400. Never in Git. A missing file stops the App start.
+    file: /mnt/cpool/secrets/runtime/openclaw-devbox/cloudflare_readonly_token
 
 networks:
   devbox:

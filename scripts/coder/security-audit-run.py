@@ -34,6 +34,7 @@ HASHES = {
 FILES = ("architecture.md", "coverage-ledger.json", "findings.json", "REPORT.md",
          "FINDINGS-DETAIL.md", "NEEDS-VALIDATION.md")
 MAX = 2 * 1024 * 1024
+MAX_UNVERIFIED = 12
 
 
 class MissingFiles(ValueError):
@@ -208,8 +209,13 @@ def finish(root, day, skill, source=None):
         ledger = json.loads(files["coverage-ledger.json"])
     except ValueError:
         raise InvalidContent("findings.json and coverage-ledger.json must be valid JSON") from None
-    if findings != [] or not isinstance(ledger, list) or not 1 <= len(ledger) <= 6:
-        raise InvalidContent("findings.json must be [] and coverage-ledger.json a list of 1 to 6 units")
+    if not isinstance(ledger, list) or not 1 <= len(ledger) <= 6:
+        raise InvalidContent("coverage-ledger.json must be a list of 1 to 6 units")
+    # Décision du 15/12 : les hypothèses sourcées partent vers DefectDojo comme
+    # non vérifiées. Sans vérification indépendante, jamais de confirmed ni de rejected.
+    if (not isinstance(findings, list) or len(findings) > MAX_UNVERIFIED
+            or any(not isinstance(f, dict) or f.get("verdict") != "needs_validation" for f in findings)):
+        raise InvalidContent(f"findings.json must hold at most {MAX_UNVERIFIED} needs_validation records")
     for unit in ledger:
         # 06/12 00:00: gpt-4.1 left one unit "planned"; it now reads why finish refused.
         if not isinstance(unit, dict) or unit.get("status") == "planned":
@@ -246,7 +252,7 @@ def finish(root, day, skill, source=None):
                "candidate_units": sum(u["status"] == "candidate" for u in ledger),
                "deferred_units": sum(u["status"] in ("deferred", "blocked") for u in ledger),
                "reused_units": sum(u.get("prior_status") == "prior_covered_same_source" for u in ledger),
-               "confirmed_findings": 0}
+               "needs_validation_findings": len(findings), "confirmed_findings": 0}
     # Receipt permits corruption detection before future reuse; not a signature.
     write_json(run / "manifest.json", {
         f: hashlib.sha256(data).hexdigest()

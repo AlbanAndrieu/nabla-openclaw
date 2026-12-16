@@ -70,13 +70,14 @@ class AuditRun(unittest.TestCase):
 
     def test_seal_and_reuse_only_sealed(self):
         run = Path(self.prepare()["run"])
-        self.fill(run)
+        self.fill(run, findings=[{"verdict": "needs_validation"}] * 2)
         with patch.object(audit.subprocess, "run") as verify:
             summary = audit.finish(self.root, self.day, self.skill)
         self.assertEqual(verify.call_count, 2)
         self.assertEqual(summary["run_status"], "incomplete")
         self.assertEqual(summary["validators"], "PASS")
         self.assertEqual(summary["confirmed_findings"], 0)
+        self.assertEqual(summary["needs_validation_findings"], 2)
         self.assertNotIn("target", summary)
         with self.assertRaises(ValueError):
             audit.finish(self.root, self.day, self.skill)
@@ -145,12 +146,19 @@ class AuditRun(unittest.TestCase):
         self.assertEqual(result["error"], "AUDIT_CONTENT_INVALID")
         self.assertNotIn("secret", result["reason"])
 
-    def test_no_unverified_findings_or_target_execution(self):
+    def test_only_needs_validation_findings_or_target_execution(self):
         run = Path(self.prepare()["run"])
-        self.fill(run, findings=[{"verdict": "confirmed"}])
+        self.fill(run)
+        for verdict in ("confirmed", "rejected"):
+            (run / "findings.json").unlink()
+            audit.write_json(run / "findings.json", [{"verdict": verdict}])
+            with self.assertRaises(ValueError):
+                audit.finish(self.root, self.day, self.skill)
+            self.assertFalse((run / "summary.json").exists())
+        (run / "findings.json").unlink()
+        audit.write_json(run / "findings.json", [{"verdict": "needs_validation"}] * 13)
         with self.assertRaises(ValueError):
             audit.finish(self.root, self.day, self.skill)
-        self.assertFalse((run / "summary.json").exists())
         (run / "findings.json").unlink()
         audit.write_json(run / "findings.json", [])
         (run / "coverage-ledger.json").unlink()

@@ -86,6 +86,15 @@ def github_token_off_git(c, seed, root):
             and "no_workflows" in c["github_token"]["scope"])
 
 
+def readonly_tokens_off_git(c, seed, root):
+    """15/12 : jetons de lecture seule, hors Git, montés comme secrets Compose."""
+    compose = text(root, c["compose"])
+    return all(token["file"].startswith("/mnt/cpool/secrets/runtime/openclaw-devbox/")
+               and f"file: {token['file']}" in compose
+               and "read_only" in token["scope"] and "edit" not in token["scope"].replace("no_edit", "")
+               for token in c["readonly_tokens"].values())
+
+
 def sshd_locked_down(c, seed, root):
     lines = {line.strip() for line in text(root, c["ssh"]["sshd_config"]).splitlines()}
     proxy = f'HTTPS_PROXY=http://{c["egress"]["proxy"]}'
@@ -201,6 +210,7 @@ RULES = (
     ("network_internal", network_internal),
     ("catalog_status_matches_contract", catalog_status_matches),
     ("github_token_off_git", github_token_off_git),
+    ("readonly_tokens_off_git", readonly_tokens_off_git),
     ("sshd_locked_down", sshd_locked_down),
     ("egress_allowlist_matches_contract", egress_allowlist),
     ("gateway_agent_sandboxed", gateway_agent_sandboxed),

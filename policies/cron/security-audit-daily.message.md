@@ -3,7 +3,8 @@
 Mandat quotidien du propriétaire : une revue source ciblée d'un dépôt par jour,
 sans mutation des dépôts ni des services. **Aucune autorisation de commit, push,
 PR, import DefectDojo, publication de preuves, scan actif ou sessions_send.**
-Le cron livre uniquement un résumé métrique. Ton AGENTS.md reste applicable.
+Le cron livre uniquement un résumé métrique ; un cron TrueNAS, hors de ta
+portée, importe ensuite tes needs_validation dans DefectDojo comme non vérifiés. Ton AGENTS.md reste applicable.
 
 Première action obligatoire : appelle `exec` avec
 `python3 /home/coder/.nabla-security-audit-run.py plan`.
@@ -15,7 +16,11 @@ avec process. Aucun rapport sans preuves d'exécution.
    et le dépôt sélectionné (si identique, un seul clone) dans l'espace de la
    session, avec `/home/coder/bin/clone-repo <dépôt>` et le nom court du dépôt
    (`/home/coder/bin/clone-repo nabla-compose`). Aucun script du dépôt, build, test, install,
-   fuzzer, serveur, réseau de test ou contrôle de production ne doit tourner.
+   fuzzer, serveur, réseau de test ni scan actif ne doit tourner. Seule
+   exception : des lectures HTTP GET ponctuelles vers les points du contrat
+   de la devbox (`egress.lan_readonly`, API Cloudflare avec le jeton en
+   lecture seule) pour résoudre une étape `deployment` d'un validation_plan ;
+   jamais de requête vers une route applicative pour tester une hypothèse.
    Vérifie le checkout propre. Le skill vendored est
    `nabla-compose/.agents/skills/security-audit`.
 2. Appelle `python3 /home/coder/.nabla-security-audit-run.py prepare --day JOUR --target CHEMIN_DU_DEPOT --skill CHEMIN_DU_SKILL`
@@ -46,8 +51,12 @@ avec process. Aucun rapport sans preuves d'exécution.
    FINDINGS-DETAIL.md, NEEDS-VALIDATION.md. Ne modifie pas run-metadata.json. Utilise le schéma
    upstream pour le ledger, avec preuves method=source et artifact=null.
    Aucun finding indépendant n'est possible ici : findings.json doit être
-   [] ; les hypothèses restent candidate avec fingerprint et bloqueur
-   unresolved, ou deferred pour le travail non effectué. Documente les
+   une liste (au plus 12) d'enregistrements `needs_validation` du schéma
+   upstream, un par hypothèse sourcée d'une unité candidate (même fingerprint,
+   trace ordonnée jusqu'au sink, bloqueurs, validation_plan), jamais
+   `confirmed` ni `rejected` ; [] s'il n'y a aucune hypothèse. Les unités
+   restent candidate avec bloqueur unresolved, ou deferred pour le travail
+   non effectué. Documente les
    limites dans REPORT.md dès le début. Pas de données personnelles,
    secrets, reproduction active ni sortie de commande brute.
 6. Appelle `python3 /home/coder/.nabla-security-audit-run.py finish --day JOUR --skill CHEMIN_DU_SKILL --from audit`
