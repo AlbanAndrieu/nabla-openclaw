@@ -1,9 +1,12 @@
-"""SF-04 : création vide et réservation durable, sans transport actif."""
+"""SF-04 : création vide, réservation durable et transport POST local non raccordé."""
 
+import http.client
 import json
 import os
 import re
 import stat
+
+LOCAL_URL = re.compile(r"http://127\.0\.0\.1:(\d{2,5})")
 
 
 def empty_request(plan):
@@ -53,6 +56,41 @@ def reserve(directory, repository, plan):
         return True
     finally:
         os.close(fd)
+
+
+def submit_local(base_url, api_key, request, timeout=10):
+    """Un seul POST direct vers le port-forward local : ni proxy, ni redirection, ni retry.
+
+    Toute réponse autre que 2xx, et toute erreur de transport, lève une erreur
+    que attempt() traite comme ambiguë : la réconciliation suivante tranche.
+    Fonction non raccordée : aucun CLI ni job ne l'appelle tant que
+    l'activation n'est pas autorisée.
+    """
+    url = LOCAL_URL.fullmatch(base_url)
+    if not url or not 1 <= int(url.group(1)) <= 65535:
+        raise ValueError("URL_NON_LOCALE")
+    if not api_key:
+        raise ValueError("CLE_ABSENTE")
+    body = request.get("json")
+    # Ne transmettre que l'enveloppe vide de empty_request(), jamais le plan brut.
+    if (request.get("method") != "POST" or request.get("path") != "/api/conversations"
+            or not isinstance(body, dict) or body.get("initial_message", 0) is not None
+            or set(body) != {"conversation_id", "agent_profile_id", "workspace", "worktree",
+                             "max_iterations", "tags", "initial_message"}):
+        raise ValueError("REQUETE_NON_VIDE")
+    payload = json.dumps(body, separators=(",", ":")).encode()
+    connection = http.client.HTTPConnection("127.0.0.1", int(url.group(1)), timeout=timeout)
+    try:
+        connection.request("POST", "/api/conversations", body=payload, headers={
+            "Content-Type": "application/json", "X-Session-API-Key": api_key})
+        with connection.getresponse() as response:
+            response.read(65_536)
+            if not 200 <= response.status < 300:
+                raise ValueError(f"HTTP_{response.status}")
+    except http.client.HTTPException as error:
+        raise ValueError("TRANSPORT_INCOMPLET") from error
+    finally:
+        connection.close()
 
 
 def attempt(plan, repository, directory, *, authorize, lookup, reconcile, submit):

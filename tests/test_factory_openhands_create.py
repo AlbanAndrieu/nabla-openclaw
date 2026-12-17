@@ -149,3 +149,72 @@ class CreateWithRealAdapters(unittest.TestCase):
 
     def test_still_absent_after_post_is_ambiguous(self):
         self.assertEqual(self.attempt([self.observation(), self.observation()]), "AMBIGUOUS_REVIEW_REQUIRED")
+
+
+class SubmitLocal(unittest.TestCase):
+    """Transport POST contre un faux serveur 127.0.0.1 : une requête, jamais de retry."""
+
+    @classmethod
+    def setUpClass(cls):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+
+        class Fake(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                cls.seen.append((self.path, self.headers.get("X-Session-API-Key"), json.loads(raw)))
+                self.send_response(cls.code)
+                if cls.code == 307:
+                    self.send_header("Location", "/redirected")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        type(self).seen, type(self).code = [], 201
+        CreateWithRealAdapters.setUp(self)  # plan réel de adapters.prepare
+        self.request = c.empty_request(self.plan)
+
+    def test_one_empty_post_with_key(self):
+        c.submit_local(self.url, "k", self.request)
+        self.assertEqual(len(self.seen), 1)
+        path, key, body = self.seen[0]
+        self.assertEqual((path, key), ("/api/conversations", "k"))
+        self.assertIsNone(body["initial_message"])
+        self.assertNotIn("run", body)
+
+    def test_error_or_redirect_is_ambiguous_without_retry(self):
+        for code in (500, 409, 307):
+            with self.subTest(code=code):
+                type(self).seen, type(self).code = [], code
+                with self.assertRaises(ValueError):
+                    c.submit_local(self.url, "k", self.request)
+                self.assertEqual(len(self.seen), 1)
+
+    def test_refusals_send_nothing(self):
+        raw = dict(self.request, json={**self.request["json"], "initial_message": {"content": "x"}})
+        for args in ((self.url.replace("127.0.0.1", "localhost"), "k", self.request),
+                     ("http://10.0.0.1:8000", "k", self.request),
+                     (self.url, "", self.request),
+                     (self.url, "k", raw),
+                     (self.url, "k", self.plan["create"])):
+            with self.subTest(args=args[:2]), self.assertRaises(ValueError):
+                c.submit_local(*args)
+        self.assertEqual(self.seen, [])
+
+    def test_transport_error_is_ambiguous_in_attempt(self):
+        lookup = Mock(side_effect=[{"status": "ABSENT_REVIEW_REQUIRED"}])
+        status = c.attempt(self.plan, "nabla-yubikey", self.directory, authorize=lambda *_: True,
+                           lookup=lookup, reconcile=lambda plan, observation: observation,
+                           submit=lambda request: c.submit_local("http://127.0.0.1:1", "k", request, timeout=1))
+        self.assertEqual(status, "AMBIGUOUS_REVIEW_REQUIRED")

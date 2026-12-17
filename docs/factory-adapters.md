@@ -40,8 +40,8 @@ un port-forward local (`http://127.0.0.1:<port>`), avec la clé
 `reconcile` : 200 et 404 sont des lectures complètes ; 401/403, timeout, 5xx et
 tags étrangers restent `complete=false`. Relevé de l'agent-server 1.67.0 déployé :
 les clés de `tags` doivent être en minuscules alphanumériques. Les labels
-deviennent `nablataskid` et `nablatasksha256`. **Non implémenté :** création
-(`POST`) et démarrage, transport Fabro, admission
+deviennent `nablataskid` et `nablatasksha256`. **Non implémenté :** démarrage
+(le POST vide existe, non raccordé, voir tranche 2), transport Fabro, admission
 Telegram, provisionnement des clones, bundles Automation/Fabro, verrou natif,
 publication GitHub, intégration effective de pass-triage au vérificateur.
 Ces composants sont requis avant activation ; un JSON ne confère aucun droit.
@@ -198,7 +198,13 @@ et `attempt` avec le vrai `reconcile` ne poste jamais si la tâche existe,
 si la lecture est incomplète ou si l'empreinte diffère ; absente après le
 POST, elle reste ambiguë (4 tests hermétiques). Test de collision
 concurrente réel, preuve d'absence de démarrage et
-gates L2/L3 : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
+gates L2/L3 : NOT_RUN. **Transport POST (17/12) :** `submit_local` envoie
+un seul POST de l'enveloppe vide vers `http://127.0.0.1:<port>` avec
+`X-Session-API-Key`, sans proxy, redirection ni retry ; toute réponse
+non 2xx ou erreur de transport devient ambiguë dans `attempt`. Il refuse
+une URL non locale, une clé absente et toute requête autre que celle de
+`empty_request` (4 tests contre un faux serveur local). Fonction non
+raccordée : aucun CLI ni job ne l'appelle. Le verrouillage multi-hôtes reste à résoudre avec
 les primitives natives Kubernetes et fencing avant tout writer.
 
 ## Placement Talos / TrueNAS / Workstation
