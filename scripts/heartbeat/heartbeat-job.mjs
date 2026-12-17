@@ -22,7 +22,8 @@ export function heartbeatJobId(jobs, policy) {
     target: job.delivery?.target,
     activeHours: { start: hours.start, end: hours.end, timezone: hours.timezone },
   };
-  const drift = Object.keys(s).filter((k) => JSON.stringify(got[k]) !== JSON.stringify(s[k]));
+  // apply-truenas.sh réécrit le modèle à chaque passage : il n'est pas une dérive bloquante.
+  const drift = Object.keys(s).filter((k) => k !== "model" && JSON.stringify(got[k]) !== JSON.stringify(s[k]));
   if (drift.length) throw new Error(`heartbeat_job=drift ${drift.join(",")}`);
   return job.id;
 }

@@ -11,7 +11,7 @@
     "required_settings": {
       "agentId": "main",
       "every": "1h",
-      "model": "litellm-main/gpt-4.1-mini",
+      "model": "litellm-main/gpt-4.1",
       "lightContext": true,
       "isolatedSession": true,
       "target": "owner",
