@@ -84,11 +84,16 @@ ou `INCONNU`.
 
 Par ordre de priorité : une sonde au `VERDICT PROBE` (`FAUSSE_ALERTE` ou
 `PANNE_RATÉE`) ; une sonde `EXPECTED` affichée en échec qui devrait
-l'accepter ; un check ou statut sans test unitaire de sa classification
-(le payload observé, sans secret, en fixture ; aucun appel réseau dans le
-test). Le diff reste petit (≤ 5 fichiers, ≤ 150 lignes) et sans nouvelle
+l'accepter. Toute correction change le code de la sonde **et** ajoute un test
+de sa classification (le payload observé, sans secret, en fixture ; aucun
+appel réseau dans le test) qui échoue sans le correctif et passe avec lui.
+Le diff reste petit (≤ 5 fichiers, ≤ 150 lignes) et sans nouvelle
 dépendance. Interdits : `.github/workflows/`, les contrôles de sécurité, les
-fichiers de verrouillage.
+fichiers de verrouillage, et les fichiers générés comme
+`nabla/api/data/catalog-snapshot.json` (empreinte `catalogRevision`).
+Un constat sans correctif de code ni test rouge puis vert (par exemple
+« `up` à 1, pas d'alerte ») va dans le compte rendu, jamais dans une PR
+(16/12 : fastapi-sample#559, fermée).
 
 `RIEN À CORRIGER` n'est permis qu'avec une justesse de 100 % et la liste des
 `INCONNU`, chacun avec la raison pour laquelle on ne peut pas le confronter.
@@ -98,9 +103,26 @@ fichiers de verrouillage.
 Branche `openclaw/daily-<AAAAMMJJ>-<sujet-court>` depuis `origin/master`.
 `cd fastapi-sample && uv sync --frozen`, le test le plus proche
 (`bash scripts/run-pytest-compact.sh tests/unit/<fichier>.py`), puis
-`just lint && just format-check`, et applique la section 4 de la skill
-`fastapi-sample-dev` (sans `[skip ci]`). Un test qui échoue après ton
-changement : abandonne la branche sans pousser et réponds `ÉCHEC`.
+`just lint && just format-check`, puis commite (message sans directive de
+saut de CI). Un test qui échoue après ton changement : abandonne la branche
+sans pousser et réponds `ÉCHEC`.
+
+Ne lance ni `git push` ni `gh pr create` toi-même. Écris le corps de PR dans
+un fichier **hors du clone**, à la racine (`pr-body.md`), en français, selon
+`skills/pr/SKILL.md` : `## Résumé`, `## Preuves` (SHA du HEAD, chaque
+commande avec `PASS`, `FAIL` ou `NOT_RUN`), `## Risque de fusion`. Puis, depuis
+la racine, avec `yieldMs: 120000` :
+
+```bash
+/home/coder/bin/pass-triage publish fastapi-sample --title '<type>(<portée>): <sujet>' --body-file pr-body.md
+```
+
+Sur `EN_COURS`, relance exactement la même commande. `PR_DRAFT : <url>` est
+la seule preuve de publication. `PUBLICATION_REFUSÉE` liste les garde-fous
+violés (directive de saut de CI, fichier protégé, JSON/YAML invalide, diff
+inutile, test non rouge avant ou non vert après, porte L1 du dépôt, corps de
+PR) : ne contourne rien, recopie la ligne dans le compte rendu et réponds
+`ÉCHEC`.
 
 ## 6. Compte rendu
 

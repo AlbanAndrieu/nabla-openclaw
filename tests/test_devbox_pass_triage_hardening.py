@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/coder/devbox-pass-triage.py'
 SPEC = importlib.util.spec_from_file_location('pass_triage', SCRIPT)
@@ -137,10 +138,27 @@ class Flow(unittest.TestCase):
         self.data(prs=[self.pr('feat/other',files=[{'path':'docs/other.md'}])])
         out=self.run_triage('report'); self.assertNotIn('PR concurrente',out)
 
-    def test_two_pass_drafts_still_need_arbitration(self):
-        self.data(prs=[self.pr('openclaw/roadmap-pass-20261201'),dict(self.pr('openclaw/roadmap-pass-20261202'),number=368)])
-        self.assertIn('PR_SELECTION',self.run_triage('start'))
-        self.assertEqual(self.git(self.clone,'branch','--show-current'),'master')
+    def test_most_recent_pass_draft_is_reused_whatever_its_date(self):
+        # 16/12 : deux Drafts de passe arrêtaient la passe (PR_SELECTION) ; la plus récente la porte.
+        for day in ('20261201','20261202'):
+            self.git(self.src,'push','-q',str(self.fake/'origin.git'),f'HEAD:refs/heads/openclaw/roadmap-pass-{day}')
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261201'),
+                       self.pr('openclaw/roadmap-pass-20261202',number=368,url='https://example.invalid/pr/368')])
+        out=self.run_triage('start'); self.assertNotIn('BLOQUÉ',out); self.assertIn('Draft #368 reprise',out)
+        self.assertEqual(self.git(self.clone,'branch','--show-current'),'openclaw/roadmap-pass-20261202')
+
+    def test_without_pass_draft_the_roadmap_draft_is_joined(self):
+        # nabla-compose #634 (passe, un seul fichier de roadmap) doublonnait la Draft #636.
+        branch='feat/roadmap-lot-20261216'
+        self.git(self.src,'push','-q',str(self.fake/'origin.git'),f'HEAD:refs/heads/{branch}')
+        self.data(prs=[self.pr('feat/other',number=366,files=[{'path':'docs/other.md'}]),
+                       self.pr(branch,files=[{'path':'docs/engineering-roadmap.md'}]),
+                       self.pr('feat/ready',number=369,isDraft=False,files=[{'path':'docs/engineering-roadmap.md'}])])
+        out=self.run_triage('start'); self.assertIn('Draft #367 reprise',out)
+        self.assertEqual(self.git(self.clone,'branch','--show-current'),branch)
+        self.commit(); self.assertIn('Porte : PASS',self.run_triage('check'))
+        out=self.run_triage('report'); self.assertIn(f'git push -u origin {branch}',out)
+        self.assertNotIn('arbre non propre ou branche non autorisée',out)
 
     def test_owner_ready_pr_does_not_block_a_new_branch(self):
         # 10-11/12 : la #565 Ready du propriétaire bloquait toutes les passes nabla-compose.
@@ -273,17 +291,69 @@ class Flow(unittest.TestCase):
         self.assertNotIn('CI master : verte', report)
         self.assertIn('NO_REPLY : interdit', report)
 
-    def test_existing_draft_behind_is_not_merged_or_rewritten(self):
+    def test_existing_draft_behind_is_merged_then_pushed_fast_forward(self):
+        # 16/12 : PR_GUARD_BASE_STALE arrêtait la passe ; merge neutre, push fast-forward, sans force.
         branch = 'openclaw/roadmap-pass-20261205'
-        self.git(self.src, 'push', str(self.fake/'origin.git'), f'HEAD:refs/heads/{branch}')
-        self.data(prs=[self.pr(branch)])
-        (self.src/'app.js').write_text('const x = 10;\n')
-        self.git(self.src, 'commit', '-qam', 'master advanced')
-        self.git(self.src, 'push', str(self.fake/'origin.git'), 'master')
+        self.git(self.src, 'switch', '-qc', branch); (self.src/'docs/note.md').write_text('lot\n')
+        self.git(self.src, 'add', '.'); self.git(self.src, 'commit', '-qm', 'docs: lot')
+        draft = self.git(self.src, 'rev-parse', 'HEAD')
+        self.git(self.src, 'push', '-q', str(self.fake/'origin.git'), f'HEAD:refs/heads/{branch}')
+        self.git(self.src, 'switch', '-q', 'master')
+        self.data(prs=[self.pr(branch, sha=draft)])
+        # Un workflow modifié sur master n'est pas un changement protégé de la passe.
+        (self.src/'.github/workflows').mkdir(parents=True)
+        (self.src/'.github/workflows/ci.yml').write_text('name: ci\n')
+        self.git(self.src, 'add', '.'); self.git(self.src, 'commit', '-qm', 'chore(release): 1.0.0 [skip ci]')
+        self.git(self.src, 'push', '-q', str(self.fake/'origin.git'), 'master')
         out = self.run_triage('start')
-        self.assertIn('PR_GUARD_BASE_STALE', out)
-        self.assertEqual(self.git(self.clone, 'rev-parse', 'HEAD'), self.sha)
+        self.assertIn('synchronisée avec master par merge', out); self.assertNotIn('BLOQUÉ', out)
+        head = self.git(self.clone, 'rev-parse', 'HEAD')
+        self.assertEqual(self.git(self.clone, 'rev-parse', 'HEAD^1'), draft)
+        self.assertEqual(self.git(self.clone, 'rev-parse', 'HEAD^2'), self.git(self.src, 'rev-parse', 'master'))
+        message = self.git(self.clone, 'log', '-1', '--format=%B')
+        self.assertEqual(message, 'chore: synchroniser avec master'); self.assertNotRegex(message, r'skip|\[ci')
+        out = self.run_triage('report')
+        self.assertIn(f'PUBLICATION_AUTORISÉE : cd {self.repo} && git push -u origin {branch}', out)
+        self.assertNotIn('GARDE_FOU', out)
+        # Le moteur ne pousse rien lui-même.
+        self.assertEqual(self.git(self.fake/'origin.git', 'rev-parse', branch), draft)
+        self.git(self.clone, 'push', '-q', 'origin', f'HEAD:refs/heads/{branch}')
+        self.assertEqual(self.git(self.fake/'origin.git', 'rev-parse', branch), head)
+
+    def test_draft_in_conflict_with_master_is_left_untouched(self):
+        branch = 'openclaw/roadmap-pass-20261205'
+        self.git(self.src, 'switch', '-qc', branch); (self.src/'app.js').write_text('const x = 3;\n')
+        self.git(self.src, 'commit', '-qam', 'feat: draft'); draft = self.git(self.src, 'rev-parse', 'HEAD')
+        self.git(self.src, 'push', '-q', str(self.fake/'origin.git'), f'HEAD:refs/heads/{branch}')
+        self.git(self.src, 'switch', '-q', 'master'); (self.src/'app.js').write_text('const x = 10;\n')
+        self.git(self.src, 'commit', '-qam', 'master advanced')
+        self.git(self.src, 'push', '-q', str(self.fake/'origin.git'), 'master')
+        self.data(prs=[self.pr(branch, sha=draft)])
+        out = self.run_triage('start')
+        self.assertIn('PR_GUARD_BASE_CONFLICT', out); self.assertIn('git merge origin/master', out)
+        self.assertEqual(self.git(self.clone, 'rev-parse', 'HEAD'), draft)
+        self.assertEqual(self.git(self.clone, 'status', '--porcelain'), '')
         self.assertNotIn('PUBLICATION_AUTORISÉE', self.run_triage('report'))
+
+    def test_a_pass_iterates_on_the_same_branch_within_the_bound(self):
+        # 16/12 : après un check PASS, l'item suivant vient dans la même passe et la même PR.
+        self.data(runs=[self.ci('failure')], logs={'1': 'error: build failed'})
+        self.assertIn('ITEM : CI_ROUGE', self.run_triage('start'))
+        self.commit(); out = self.run_triage('check')
+        self.assertIn('ITEM SUIVANT (itération 1/5) : ROADMAP', out)
+        # La CI master traitée par le commit prouvé n'est pas réimposée ; même SHA, même itération.
+        self.assertNotIn('ITEM SUIVANT (itération 1/5) : CI_ROUGE', out)
+        self.assertIn('itération 1/5', self.run_triage('check'))
+        (self.clone/'app.js').write_text('const x = 4;\n'); self.git(self.clone, 'commit', '-qam', 'refactor: x')
+        self.assertIn('ITEM SUIVANT (itération 2/5)', self.run_triage('check'))
+        out = self.run_triage('report')
+        self.assertIn('Itérations : 2/5 | CI_ROUGE', out); self.assertIn('ITEM : CI_ROUGE', out)
+        with unittest.mock.patch.object(triage, 'ITERATIONS', 2):
+            tdir = self.ws/'triage'/self.repo
+            chk = json.loads((tdir/'state.json').read_text())
+            proof = {'status': 'PASS', 'sha': self.git(self.clone, 'rev-parse', 'HEAD')}
+            self.assertIn('ITEM SUIVANT : aucun (2/2 itérations', triage.iterate(self.repo, self.clone, tdir, proof))
+            self.assertEqual(json.loads((tdir/'state.json').read_text())['iterations'], chk['iterations'])
 
     @unittest.skipUnless(shutil.which('node'), 'requires the locally installed Node executable')
     def test_real_node_replay_red_green_and_skip(self):

@@ -67,6 +67,11 @@ Si l'étape est omise, donner la raison observée, le responsable et la reprise.
 
 ## 4. Itérer sur la roadmap
 
+Après chaque `check` PASS sur un nouveau commit, le moteur affiche
+`ITEM SUIVANT` : traite-le dans la même branche et la même PR (correctif de
+code ou de CI hors workflows, refactoring, item de roadmap), commit, puis
+`check` à nouveau. Arrête-toi sur `ITEM SUIVANT : aucun` (borne atteinte ou
+rien d'ouvert) et passe à la publication.
 Traite les sources et l'item que le script indique. Sépare `CODE` (implémenter),
 `RUNTIME` (commande de réception) et `DÉCISION` (arbitrage). Avance la part code
 faisable d'un item externe, sans fabriquer de réussite opérationnelle.
@@ -98,7 +103,9 @@ Exécute uniquement la publication autorisée par le script, conformément aux
 hooks du dépôt. Après le push, relance `report` : `PR_DRAFT_À_CRÉER` impose d'ouvrir la
 Draft avec la commande donnée avant le compte rendu ; une branche poussée sans PR
 n'est pas une publication. Un blocage de publication conserve les commits locaux ; ne
-crée pas une autre PR. PR Draft existante d'abord, un seul lot, jamais de
+crée pas une autre PR. Le moteur reprend la Draft compatible et la
+synchronise avec master par un merge que `report` fait publier en
+fast-forward. PR Draft existante d'abord, un seul lot, jamais de
 push sur `master`, force, merge de PR, Ready ou bypass de gate.
 
 Rédige un corps de PR humain, en français, selon `skills/pr/SKILL.md`, avec objectif, changements de toute la PR,

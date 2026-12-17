@@ -136,6 +136,19 @@ fastapi-sample#460 hors Draft. C'est un garde-fou contre les écarts du modèle,
 pas une frontière (`gh api` passe) ; la frontière reste les permissions du
 jeton.
 
+Constat du 16/12 (fastapi-sample#559, fermée) : le commit venait
+d'`openclaw-coder`, mais la PR a été ouverte sous `AlbanAndrieu` 41 s plus
+tard, car `git` et `gh` utilisent le jeton fine-grained du propriétaire. Une
+PR du coder ne se distingue donc pas d'une PR du propriétaire, et le
+propriétaire ne peut pas l'approuver lui-même. Correctif proposé, non
+exécuté : créer l'App ci-dessous (ou un compte bot dédié) et basculer les
+deux helpers sur son jeton d'installation ; la création, l'installation et la
+rotation reste au propriétaire. Depuis cette PR, le wrapper `gh` exige
+`--body-file` et appelle `pass-triage pr-guard` (corps de PR, directives de
+saut de CI, fichiers générés, syntaxe JSON/YAML), et le job quotidien ne
+publie que par `pass-triage publish` (tests rouges puis verts, porte L1 du
+dépôt cible).
+
 Manifeste : [`deploy/truenas/devbox/github-app-manifest.json`](../deploy/truenas/devbox/github-app-manifest.json),
 `public: false`, aucun webhook ni événement. Permissions, dérivées de ce que
 fait la devbox (clone, push de `openclaw/*`, `gh pr create --draft`,

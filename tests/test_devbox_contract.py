@@ -338,12 +338,15 @@ class GhWrapper(unittest.TestCase):
             fake.write_text('#!/bin/sh\necho "$@"\n')
             fake.chmod(0o755)
             wrapper = Path(temp, "wrapper.sh")
-            wrapper.write_text((ROOT / "deploy/truenas/devbox/gh-wrapper.sh").read_text().replace("/usr/bin/gh", str(fake)))
+            guard = Path(temp, "pass-triage")
+            guard.write_text("import sys\nsys.exit(0)\n")
+            wrapper.write_text((ROOT / "deploy/truenas/devbox/gh-wrapper.sh").read_text()
+                               .replace("/usr/bin/gh", str(fake)).replace("/home/coder/bin/pass-triage", str(guard)))
             return subprocess.run(["sh", str(wrapper), *argv], capture_output=True, text=True, check=False)
 
     def test_pr_create_is_always_draft(self):
-        self.assertEqual(self.gh("pr", "create", "--title", "t").stdout, "pr create --draft --title t\n")
-        self.assertEqual(self.gh("pr", "create", "-d", "--title", "t").stdout, "pr create -d --title t\n")
+        self.assertEqual(self.gh("pr", "create", "--title", "t", "-F", "b.md").stdout, "pr create --draft --title t -F b.md\n")
+        self.assertEqual(self.gh("pr", "create", "-d", "--title", "t", "-F", "b.md").stdout, "pr create -d --title t -F b.md\n")
 
     def test_ready_and_merge_are_refused(self):
         for verb in ("ready", "merge"):

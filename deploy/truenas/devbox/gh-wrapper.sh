@@ -18,9 +18,28 @@ case "${1:-} ${2:-}" in
     ;;
   "pr create")
     shift 2
+    # 16/12, fastapi-sample#559: body = a copied instructions file, commit with
+    # [skip ci], hand-edited generated JSON. The body is a file pass-triage checks.
+    body="" draft=""
+    prev=""
     for arg in "$@"; do
-      case $arg in -d | --draft) exec /usr/bin/gh pr create "$@" ;; esac
+      case $prev in -F | --body-file) body=$arg ;; esac
+      case $arg in
+        --body-file=*) body=${arg#--body-file=} ;;
+        -b | --body | --body=* | -f | --fill | --fill-first | --fill-verbose | -w | --web)
+          echo "gh pr create $arg: refusé, corps vérifié obligatoire via --body-file" >&2
+          exit 1
+          ;;
+        -d | --draft) draft=1 ;;
+      esac
+      prev=$arg
     done
+    if [ -z "$body" ]; then
+      echo "gh pr create: --body-file obligatoire sur la devbox" >&2
+      exit 1
+    fi
+    python3 /home/coder/bin/pass-triage pr-guard "$body" || exit 1
+    if [ -n "$draft" ]; then exec /usr/bin/gh pr create "$@"; fi
     exec /usr/bin/gh pr create --draft "$@"
     ;;
 esac
