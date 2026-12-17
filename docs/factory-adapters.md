@@ -43,7 +43,7 @@ les clés de `tags` doivent être en minuscules alphanumériques. Les labels
 deviennent `nablataskid` et `nablatasksha256`. **Non implémenté :** démarrage
 (le POST vide existe, non raccordé, voir tranche 2), transport Fabro,
 raccordement de l'admission Telegram (primitive en tranche 2), provisionnement des clones, bundles Automation/Fabro, verrou natif,
-publication GitHub, intégration effective de pass-triage au vérificateur.
+publication GitHub, raccordement du vérificateur (primitive en tranche 2).
 Ces composants sont requis avant activation ; un JSON ne confère aucun droit.
 
 ### Préparer une requête (sans réseau)
@@ -214,7 +214,14 @@ contrôleur : SHA et branche viennent de GitHub, jamais de la demande.
 `source_id` est un HMAC du message avec un sel privé (≥ 32 octets) : stable,
 opaque, sans identifiant Telegram. Une nouvelle branche `factory/` (PR
 absente) est refusée pour l'instant. Six tests hermétiques ; raccordement
-Gateway et lecture GitHub réelle : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
+Gateway et lecture GitHub réelle : NOT_RUN. **Vérificateur (17/12) :**
+`scripts/factory/verifier.py` travaille dans son propre clone, jamais le
+`.git` du worker : HEAD égal au candidat, arbre propre, candidat descendant
+de la tête relue par l'admission, puis `triage_argv` (start, check, report)
+avec `--root` sur ce clone. Seule une ligne `Porte : PASS` portant ce SHA
+donne `VERIFIED_PUBLICATION_REVIEW_REQUIRED` ; rien n'est publié. Quatre
+tests sur un dépôt Git local, pass-triage simulé ; préparation du clone
+isolé et exécution réelle : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
 les primitives natives Kubernetes et fencing avant tout writer.
 
 ## Placement Talos / TrueNAS / Workstation
