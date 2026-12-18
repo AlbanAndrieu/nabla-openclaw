@@ -21,7 +21,10 @@ jobs=$(gateway_cli cron list --all --json < /dev/null)
 heartbeat=$(node scripts/heartbeat/heartbeat-job.mjs <<< "$jobs")
 gateway_cli cron scratch "$heartbeat" --file - < policies/HEARTBEAT.md
 # The migrated job has no tool cap, so its exec ran under legacy sender policy: grant only what the scratch needs.
-gateway_cli cron edit "$heartbeat" --tools exec,process < /dev/null
+# gpt-4.1-mini recopiait le bloc « Delivery Format » d'OpenClaw ({"text_markup": …}) malgré la consigne
+# (message du 17/12 21:33) : le modèle vient de la politique revue.
+model=$(node -e 'console.log(require("./policies/heartbeat-restoration.policy.json").native_heartbeat.required_settings.model)')
+gateway_cli cron edit "$heartbeat" --tools exec,process --model "$model" < /dev/null
 
 # memory-core's dreaming sweep: at its 03:00 default, 5 of 7 runs (23-27/11) hit the
 # cron setup watchdog in the TrueNAS IO stall. A plugin config edit reloads memory-core only.

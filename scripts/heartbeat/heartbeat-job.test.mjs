@@ -10,7 +10,7 @@ const migrated = () => ({
   id: "job-1", name: "heartbeat-main", agentId: "main", sessionTarget: "isolated", idleOnly: true,
   schedule: { kind: "every", everyMs: 3_600_000, anchorMs: 1 },
   activeHours: { start: "07:00", end: "23:00", timezone: "Europe/Paris" },
-  payload: { kind: "agentTurn", model: "litellm-main/gpt-4.1-mini", lightContext: true, skipIfScratchEmpty: true },
+  payload: { kind: "agentTurn", model: "litellm-main/gpt-4.1", lightContext: true, skipIfScratchEmpty: true },
   delivery: { mode: "announce", target: "owner" },
 });
 
@@ -25,4 +25,10 @@ test("a missing or edited job is refused, naming the drifted settings", () => {
   job.delivery = { mode: "announce", channel: "telegram" };
   job.activeHours.end = "23:30";
   assert.throws(() => heartbeatJobId([job], policy), /heartbeat_job=drift every,target,activeHours$/);
+});
+
+test("the model is re-applied by apply-truenas.sh, never a blocking drift", () => {
+  const job = migrated();
+  job.payload.model = "litellm-main/gpt-4.1-mini";
+  assert.equal(heartbeatJobId([job], policy), "job-1");
 });
