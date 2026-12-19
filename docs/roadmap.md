@@ -279,3 +279,7 @@ Voir [runbook de migration](migration.md) et [contrat cible](../deploy/truenas/t
 ## CRYPTO-01 / H13 — crypto-agilité
 - Tunnel Workstation explicite : maintenir host-key strict et refuser CBC/RC4/3DES, DSA, RSA-SHA1 et KEX SHA1 ; garder FIDO/Ed25519 et négociation hybride selon serveur. Recette réelle du tunnel Google et rollback NOT_RUN.
 - Consommer uniquement compteurs et états expurgés des reçus [Compose H13](https://github.com/AlbanAndrieu/nabla-compose/pull/542) en notification ; alerter sur échec de gate/refus/stale, jamais envoyer clés, empreintes ou rapport brut. Factory Talos sans HOME/agent/clé/accès admin ; aucun nouveau cron ni scanner réseau autonome. Recette et intégration notifications NOT_RUN.
+
+## H04 / HP-11 — évaluation synthétique des agents
+
+- [ ] **HP-11 / AISEC — CODED (fixture #94), recette NOT_RUN** : [add-agent-injection-evaluation](../openspec/changes/add-agent-injection-evaluation/tasks.md). Backlog détaillé migré ; dépendance Compose H04 et runner de confiance, aucun vrai connecteur ni changement de Gateway. Distinct du benchmark factory SF-03. Les preuves runtime ne sont pas inférées du merge.
