@@ -194,6 +194,11 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   vérifier au SHA de la PR. Parité exhaustive des reçus et recette réelle
   L1/L2/L3, Compose/Bababou, autres profils, installation Workstation et
   comparaison trois modèles : **NOT_RUN**.
+  **19/12 (BB-10) :** pilote `bababou-roadmap-v1` **CODED** (extension, Quality master sur
+  deux SHA distincts, tests de politique, confidentialité, icône ❌) ; parité hermétique et
+  parité contre l'ancien `pass_triage.py` au SHA `165afc43` **TESTED** (voir
+  [le contrat](pass-triage-plugins.md)). Copie de l'adaptateur dans nabla-site-bababou,
+  vraies portes `just p0`/Quality, wrapper ou retrait de l'ancien script : **NOT_RUN**.
   **11/12 :** mode local en service sur six dépôts (nabla-openclaw, nabla-yubikey,
   ansible-workstation, dotfiles en clone isolé, nabla-compose, fastapi-sample) avec
   porte et L3 au SHA ; le moteur lit désormais les cases à cocher (#76), parque
