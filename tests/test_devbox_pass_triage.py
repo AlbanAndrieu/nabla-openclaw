@@ -131,6 +131,20 @@ class Parsing(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
             numeric = triage.roadmap(clone, ["docs/roadmap.md"])
         self.assertEqual((numeric["next"]["id"], numeric["parked"]), ("1", ["10"]))
+        # bababou #343 (19/12) : « FinOps » d'un relevé d'état était réimposé et reparqué à chaque passe.
+        with tempfile.TemporaryDirectory() as d:
+            clone = Path(d)
+            (clone / "docs/runbooks").mkdir(parents=True)
+            (clone / "docs/roadmap.md").write_text(
+                "## Situation réconciliée — derniers contrôles\n| Axe | État | Suite |\n|---|---|---|\n"
+                "| **FinOps** | MESURÉ | remesurer |\n## Backlog\n| ID | Périmètre | État |\n|---|---|---|\n"
+                "| **BB-02** | CI | PARTIEL |\n| Infra | reste | PARTIEL |\n| **BB-03** | Accueil | PARTIEL |\n")
+            (clone / "docs/runbooks/2026-12-05-openclaw-roadmap-pass.md").write_text(
+                "| item | classe |\n|---|---|\n| BB-02 | RUNTIME |\n| Infra | RUNTIME |\n")
+            subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+            status = triage.roadmap(clone, ["docs/roadmap.md"])
+        self.assertNotIn("FinOps", [i["id"] for i in status["open"]])
+        self.assertEqual(status["next"]["id"], "BB-03")  # « Infra », intitulé court, est parqué par égalité exacte
         # nabla-yubikey : `| P0 | 0b — lot |`, la priorité n'identifie pas la ligne.
         with tempfile.TemporaryDirectory() as d:
             clone = Path(d)

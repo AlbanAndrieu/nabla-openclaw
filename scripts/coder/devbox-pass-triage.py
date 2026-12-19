@@ -88,7 +88,8 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Roadmap tables: an item identifier (H05, BB-02, A1), a row already done, a section that is not backlog.
 ITEM_ID = re.compile(r"\b[A-Z]{1,8}-?\d{1,3}[a-z]?\b")  # H05, SF-02, GOOGLE-01
 DONE_ROW = re.compile(r"(?i)\*\*(?:fait|done|accepted|terminé|réceptionné|retiré)\b|\b(?:DONE|ACCEPTED)\b|✅")
-CLOSED_SECTION = re.compile(r"(?i)termin|réceptionn|historique|décisions|sources|contrat|autorités|jalons|convention|référence|intégrés|état")
+# « Situation réconciliée » (bababou #343, 19/12) : un relevé d'état, pas une file de travail.
+CLOSED_SECTION = re.compile(r"(?i)termin|réceptionn|historique|décisions|sources|contrat|autorités|jalons|convention|référence|intégrés|état|situation")
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MONTHS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 # Section de journal daté (`## 9 novembre 2026 — stockage`) : relevés et propositions, pas une file
@@ -721,7 +722,9 @@ def roadmap(clone, sources):
         if line.startswith("|") and re.search(r"RUNTIME|DÉCISION", line):
             cell = line.split("|")[1].replace("**", "").replace("`", "").strip()
             # Un rang ou un lot sans identifiant H05 (`| 10 |`, `| 0b |`) se parque par égalité exacte.
-            parked |= item_ids(cell) | ({cell} if re.fullmatch(r"\d{1,3}[a-z]?", cell) else set())
+            # Égalité exacte toujours admise : un intitulé court (`| FinOps |`) se parquait sans effet
+            # et revenait à chaque passe (bababou #343, 19/12).
+            parked |= item_ids(cell) | {cell}
             # Un item sans code (`| Stockage : sortir … |`, ansible-workstation) se parque
             # par son intitulé : préfixe exact d'au moins 12 caractères.
             if len(cell) >= 12 and not item_ids(cell):
