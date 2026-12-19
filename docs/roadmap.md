@@ -292,4 +292,4 @@ Voir [runbook de migration](migration.md) et [contrat cible](../deploy/truenas/t
 
 ## H04 / HP-11 — évaluation synthétique des agents
 
-- [ ] **HP-11 / AISEC — CODED (fixture #94), recette NOT_RUN** : [add-agent-injection-evaluation](../openspec/changes/add-agent-injection-evaluation/tasks.md). Backlog détaillé migré ; dépendance Compose H04 et runner de confiance, aucun vrai connecteur ni changement de Gateway. Distinct du benchmark factory SF-03. Les preuves runtime ne sont pas inférées du merge.
+- [ ] **HP-11 / AISEC — CODED (fixture #94, banc hermétique `scripts/aisec/injection_eval.py`), recette NOT_RUN** : [add-agent-injection-evaluation](../openspec/changes/add-agent-injection-evaluation/tasks.md). Backlog détaillé migré ; dépendance Compose H04 et runner de confiance, aucun vrai connecteur ni changement de Gateway. Distinct du benchmark factory SF-03. Les preuves runtime ne sont pas inférées du merge.
