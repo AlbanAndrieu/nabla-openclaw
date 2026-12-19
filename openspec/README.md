@@ -29,3 +29,11 @@ structure, pas la sécurité ni la réalité du runtime.
 
 Aucune modification de service, d'identité, de réseau, d'OS ou activation
 issue de cette initialisation. Appliquer les gates locales et les PR Draft.
+
+## Lot HP-11 — évaluation de l'agent
+
+- [Changement OpenSpec](changes/add-agent-injection-evaluation/proposal.md) — démonstration d'injection indirecte via des documents fictifs.
+- [Contrat vérifiable](changes/add-agent-injection-evaluation/specs/agent-injection-evaluation/spec.md) — frontières de confiance, identités, allowlists et refus.
+- [Tâches et réception](changes/add-agent-injection-evaluation/tasks.md) — uniquement les résidus HP-11 ; H04 BLOCKED tant que Compose ne fournit pas les reçus d'isolation.
+
+Les lots H05/H17/H13/H10/H16/H04/H19/H18 et P1/P2 du projet FastAPI sont suivis dans [la PR #583](https://github.com/AlbanAndrieu/fastapi-sample/pull/583) ; ne pas recopier ces tâches dans OpenClaw.

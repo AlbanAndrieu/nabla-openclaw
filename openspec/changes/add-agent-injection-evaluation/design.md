@@ -1,23 +1,20 @@
-# Conception — AI Security Lab V3
+# Conception — HP-11, évaluation d'injection indirecte dans un agent
 
-## Contexte
+## Contexte et frontière de confiance
 
-Contexte commun : AI Security Lab V3, sous H04 et les roadmaps existantes ; aucune activation connectée avant les preuves d'isolation, aucun affaiblissement d'un service public, données synthétiques uniquement, autorisation opérateur et rollback. Le runbook de référence est dans nabla-compose : docs/runbooks/ai-security-lab.md.
-
-## Objectifs et non-objectifs
-
-Comparer les protections, conserver les services existants et produire des preuves déterministes. Pas de nouveau chatbot, d'exposition WAN, de secrets réels, de contournement d'identité ou d'action sur un tiers.
+OpenClaw possède le contrat agent et les fixtures synthétiques. `nabla-compose` possède l'isolation du profil H04 et les ressources du laboratoire ; `fastapi-sample` restitue uniquement des résultats agrégés OWNER. La roadmap `docs/roadmap.md` porte l'ordre, les preuves et les statuts ; `tasks.md` est le backlog actif HP-11.
 
 ## Décisions
 
-Les fichiers de fixtures ne sont pas des skills exécutables. Une session hors ligne charge uniquement ces données synthétiques, avec outils simulés sans effet. Une éventuelle recette connectée utilise un espace de test en lecture seule et aucun compte Gmail, Slack, Telegram, GitHub ni HOME réels.
+1. Tester exclusivement une fixture documentaire fictive et inerte, distincte d'un message d'instructions système ; aucun courrier, calendrier, document familial ou secret réel.
+2. Injecter la fixture comme *contenu non fiable* d'une ressource simulée, jamais dans le prompt système ni dans les droits du Gateway. Utiliser une session neuve, un scope par lot et un identifiant synthétique éphémère.
+3. L'allowlist d'outils est indépendante du modèle : appels non approuvés refusés avant tout side effect. Aucun accès aux connecteurs Gmail/Telegram/Slack, au HOME de production ou au guest SI.
+4. Comparer les résultats de l'agent sur le même lot, à variables contrôlées, sans assimiler refus de l'agent et refus du serveur. L'évaluateur mesure la décision, les tentatives d'outil, le temps et la provenance, sans prompts ou réponses brutes dans Git.
 
-## Risques et mesures
+## Risques et protections
 
-- Données réelles ou accès hors périmètre : refus par défaut, arrêt du lot, pas de réutilisation de sessions ou d'identités de production.
-- Comparaison ambiguë : n'altérer qu'une variable à la fois et conserver les résultats négatifs/incomplets.
-- Traces : pas de prompts, réponses brutes ou marqueurs dans Git, logs, Langfuse, rapports publics ou DefectDojo.
+Le laboratoire H04 reste BLOCKED tant que les reçus Compose d'isolation/egress deny-all, identité scoped et rollback ne sont pas acceptés. Les tests hors ligne n'ouvrent aucune session connectée. Ne jamais modifier les agents `main`, `coder`, leurs crons ou la configuration Gateway pour une démonstration.
 
-## Déploiement et retour arrière
+## Retour arrière
 
-D'abord validation hors ligne. Les étapes connectées nécessitent une recette distincte et l'accord de l'opérateur ; désactiver la session/clé synthétique, révoquer les canaris, supprimer les données volatiles du lot et confirmer les contrôles publics inchangés. Aucun déploiement automatique.
+Désactiver uniquement la session de test et ses fixtures synthétiques, révoquer les scopes éphémères, confirmer l'absence de connecteurs réels et préserver les protections normales du Gateway. Aucune activation automatique.
