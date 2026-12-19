@@ -126,7 +126,8 @@ FASTAPI_L2 = "bash scripts/agent-quality-gate.sh --fix"
 BABABOU_PILOT = "bababou-roadmap-v1"
 BABABOU_REQUIRED_MASTER = frozenset(("CI (Quality and Security)",))
 BABABOU_QUALITY_WORKFLOW = "ci.yml"
-BABABOU_POLICY_GATE = f"{shlex.quote(sys.executable)} -m unittest discover -s unit-tests -p 'test_agent_*.py' -v"
+# Ne pas créer de __pycache__ non suivis pendant la preuve d'un arbre propre.
+BABABOU_POLICY_GATE = f"{shlex.quote(sys.executable)} -B -m unittest discover -s unit-tests -p 'test_agent_*.py' -v"
 BABABOU_POLICY_PATHS = ("AGENTS.md", "CLAUDE.md", ".codex/", ".opencode/",
                         ".agents/skills/quality-follow-up/", ".agents/skills/roadmap-local-first/",
                         "scripts/agent/pass_triage.py", "unit-tests/test_agent_pass_triage.py")

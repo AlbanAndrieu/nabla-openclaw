@@ -22,4 +22,4 @@ Aucune capacité OpenSpec existante : première introduction dans ce dépôt.
 
 ## Impact
 
-Fixtures sous `tests/fixtures/ai-security-lab` ; futur adaptateur de test de l'agent et contrats de sandbox. La roadmap canonique sera raccordée après libération de la PR #93, qui en est le rédacteur actif.
+Fixtures sous `tests/fixtures/ai-security-lab` ; futur adaptateur de test de l'agent et contrats de sandbox. La roadmap canonique pointe vers ce changement après la libération de la PR #93.

@@ -1,6 +1,6 @@
 # Roadmap consolidée — nabla-openclaw (26 novembre 2026)
 
-> Réconciliation mise à jour le 2026-12-11 : P1 6 à 9 faits (vérifiés), 10 parqué en `DÉCISION` (vit dans nabla-compose) ; aucun item ouvert réalisable ici.
+> Réconciliation OpenSpec du 19/12/2026 : P1 6 à 9 faits (vérifiés), 10 parqué en `DÉCISION` (vit dans nabla-compose). Les reçus et les décisions ci-dessous restent l'index canonique ; [les tâches actives](../openspec/README.md#correspondance-des-chantiers-restants) sont uniquement détaillées dans OpenSpec. Aucun acquis n'est rouvert.
 
 **Passe du 26/11 (PR Draft #36) :** briefing et digest du 26/11 **ACCEPTED** avec le budget de 2 USD / 7 jours. Devbox saine (egress 16/16, sandbox, SSH), mais 6 jobs coder sur 7 échouaient depuis le 20/11 : cinq dépassent le délai fixe de setup d'OpenClaw (60 s) dans la saturation IO de TrueNAS de 01:15 à 07:30 (fenêtre de nuit de nabla-compose, depuis le 17/11), et la passe nabla-yubikey ne clonait pas son dépôt. Correctifs **CODED/TESTED** : jobs en vagues de deux avant minuit, clone imposé, contrôle heartbeat `coderjobs` des jobs en échec répété. Horaires coder **DEPLOYED** le 27/11 à 00:25 depuis la branche (`150369b`, accord du propriétaire) : 7 jobs redéclarés, prochains départs 21:00 à 23:30, clone présent dans les 5 messages de passe. Le collecteur `coderjobs` reste `NOT_RUN` (`just truenas-apply-heartbeat` après fusion). **ACCEPTED** `NOT_RUN` jusqu'au relevé du 28/11 au matin. **27/11, demande du propriétaire** : passes de roadmap toutes les heures de 08:00 à 23:00, décalées de 12 min par dépôt, 24 min max (skill recalée sur cette durée) ; référent à 00:30, amélioration quotidienne à 00:45. Clé `coder` relevée de 11 à 90 USD / 7 jours (80 passes par jour à environ 0,15 USD ; nabla-compose, `update-budget`, dépense conservée). Tout est **DEPLOYED** le 27/11 vers 00:36 depuis `8c360c6` : skill installée (empreinte vérifiée), 7 jobs redéclarés sans doublon, premières passes à 08:00. Relevé du 27/11 à 09:00 (lecture seule) : 7 jobs sur 7 `ok`, `consecutiveErrors` à 0, comptes rendus livrés, amélioration quotidienne `ok` à 00:45 en 105 s : le délai de setup est **ACCEPTED**. Deux passes sur cinq sont creuses : nabla-site-alban (10 s) et nabla-yubikey (8 s) décrivent un clone « PASS » sans un seul appel d'outil, et fastapi-sample rend la main au bout de 49 s sur « je poursuivrai » pendant ses tests. OpenClaw n'offre pas de `tool_choice` pour un job planifié : le message de passe reprend les rappels agentiques du guide GPT-4.1 (un seul tour, aucune valeur sans sortie d'outil, `process poll` pour les commandes longues), **CODED/TESTED**, à réappliquer par `just truenas-apply-coder-cron all`. Relevé du soir (65 runs) : ~40 passes creuses et fastapi-sample#460 hors Draft, réduite à un fichier de notes d'une ligne, roadmap toujours réconciliée au 22/11 : skill (réconciliation quotidienne, 3 propositions d'amélioration, compte rendu comme corps de PR, pas de fichier de notes) et wrapper `gh` de la devbox (`--draft` imposé, `pr ready`/`pr merge` refusés) **CODED/TESTED**, `DEPLOYED` `NOT_RUN`.
 
@@ -15,6 +15,8 @@
 **État vérifié (11/11 au soir) :** [PR #17](https://github.com/AlbanAndrieu/nabla-openclaw/pull/17) fusionnée et **appliquée sur TrueNAS** ; aucun relevé CPU réel validé, car le plan Hobby n'expose pas le CPU actif à la CLI. Reste : **relevé (export manuel) → activation quotidienne si un relevé automatique devient possible**.
 
 ## P0 — Rétablir l'accès Google depuis la Workstation (05/12)
+
+> Tâches ouvertes : [complete-gateway-collectors](../openspec/changes/complete-gateway-collectors/tasks.md). Les lignes de statut et les reçus historiques restent ici.
 
 - [ ] **GOOGLE-01 — ACCEPTED (API Gmail et Calendar, UI Workstation), client CLI NOT_RUN** : [lecteur Gmail/Calendar et client distant](google-workspace.md).
   Un seul Gateway TrueNAS, compte `openclaw` en lecture seule, skill main privée,
@@ -38,6 +40,8 @@
 
 ## P0 — Audit sécurité quotidien (28/11)
 
+> Tâches ouvertes : [complete-independent-security-audit](../openspec/changes/complete-independent-security-audit/tasks.md). Les lignes de statut et les reçus historiques restent ici.
+
 - [x] Job dédié et archive ZFS privée : ✅ **ACCEPTED** (11/12 : runs scellés chaque nuit à 21:30 sur claude-sonnet-5-5 du 08/12 au 11/12, `manifest.json` et `summary.json` présents, rotation des dépôts). Historique :
   les 03/12 et 05/12, gpt-4.1 réserve le run puis abandonne (« sandbox inaccessible »), car
   l'outil `write` ne sort pas de l'espace de session. `finish --from audit` (écriture dans
@@ -57,6 +61,8 @@
 - [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM. **Décision du 15/12 :** les `needs_validation` du run quotidien partent dans DefectDojo comme non vérifiés (`Info`, cron TrueNAS de nabla-compose) ; seule la vérification indépendante les confirme. **Décision du 11/12 :** l'environnement dédié est OpenHands sur Talos (SF-05), un worker sans egress ni secrets ; dépend de l'admission et du transport SF-04.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat
+
+> Tâches ouvertes : [complete-gateway-collectors](../openspec/changes/complete-gateway-collectors/tasks.md). Les lignes de statut et les reçus historiques restent ici.
 
 | Ordre | Statut | Action vérifiable |
 | --- | --- | --- |
@@ -126,6 +132,8 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
 
 ## P0 — fiabilité des retours Telegram et des PR (05/12)
 
+> Tâches ouvertes : [complete-factory-pass-triage](../openspec/changes/complete-factory-pass-triage/tasks.md). Les lignes de statut et les reçus historiques restent ici.
+
 - [ ] **SF-01 — CODED** : [correctif sur #57](https://github.com/AlbanAndrieu/nabla-openclaw/pull/57)
   pour expliciter le choix du lot, distinguer échec et recette non exécutée,
   faire les suites autorisées dans la PR, et transmettre un retour en attente
@@ -183,6 +191,8 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   grand si la RTX 2060 le permet.
 
 ## P1 — moteur pass-triage et extensions par dépôt
+
+> Tâches ouvertes : [complete-factory-pass-triage](../openspec/changes/complete-factory-pass-triage/tasks.md). Les lignes de statut et les reçus historiques restent ici.
 
 - [ ] **PT-01 — interface commune** (décision 05/12) : le moteur
   [principal](../scripts/coder/devbox-pass-triage.py) reste l'unique propriétaire
@@ -279,3 +289,7 @@ Voir [runbook de migration](migration.md) et [contrat cible](../deploy/truenas/t
 ## CRYPTO-01 / H13 — crypto-agilité
 - Tunnel Workstation explicite : maintenir host-key strict et refuser CBC/RC4/3DES, DSA, RSA-SHA1 et KEX SHA1 ; garder FIDO/Ed25519 et négociation hybride selon serveur. Recette réelle du tunnel Google et rollback NOT_RUN.
 - Consommer uniquement compteurs et états expurgés des reçus [Compose H13](https://github.com/AlbanAndrieu/nabla-compose/pull/542) en notification ; alerter sur échec de gate/refus/stale, jamais envoyer clés, empreintes ou rapport brut. Factory Talos sans HOME/agent/clé/accès admin ; aucun nouveau cron ni scanner réseau autonome. Recette et intégration notifications NOT_RUN.
+
+## H04 / HP-11 — évaluation synthétique des agents
+
+- [ ] **HP-11 / AISEC — CODED (fixture #94), recette NOT_RUN** : [add-agent-injection-evaluation](../openspec/changes/add-agent-injection-evaluation/tasks.md). Backlog détaillé migré ; dépendance Compose H04 et runner de confiance, aucun vrai connecteur ni changement de Gateway. Distinct du benchmark factory SF-03. Les preuves runtime ne sont pas inférées du merge.
