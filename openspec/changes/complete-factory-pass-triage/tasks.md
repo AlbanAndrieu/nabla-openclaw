@@ -1,0 +1,13 @@
+# Tâches — Réception Software Factory et moteur commun
+
+## 1. Résidus à réceptionner
+
+- [ ] 1.1 [SF-01] Recetter sélection d'un ITEM, identifiants durables des commentaires GitHub, réception Telegram et statut NOT_RUN distinct de FAIL. Vérifier un seul accusé sur correction au SHA prouvé.
+- [ ] 1.2 [PT-01] Recevoir les extensions FastAPI, Compose, Site/Bababou et autres profils autorisés au même SHA, avec reçus et portes L1/L2/L3 réelles. Conserver six dépôts en mode local, tests hermétiques et parité #93 ; corriger seulement les écarts. Ne pas installer automatiquement ni déplacer le scheduler.
+- [ ] 1.3 [SF-04] Terminer câblage admission/transport de #90 et bundle natif, runner et vérificateur indépendant ; contrôler identité de tâche, non-réémission, rollback testé et scopes GitHub App dédiés. Slack F18 en sortie seule, secrets non exportés. Aucun double cron, writer ou élargissement de dépôt.
+- [ ] 1.4 [SF-05/SF-03] Recevoir les 13 scénarios (modèle simulé puis Ollama local-only via LiteLLM, modèles cloud uniquement selon autorisation/budget), CPU/RAM/disque, coûts, latence, sauvegarde PV et retour arrière avec Compose H11 et Workstation W16. Vérifier trois jobs spécialisés et un seul ordonnanceur avant bascule, sans HOME, socket hôte, accès admin ni GPU implicite.
+
+## 2. Validation et clôture
+
+- [ ] 2.1 Valider le changement avec `openspec validate complete-factory-pass-triage --strict` (CLI local épinglé), puis gates natives au SHA exact.
+- [ ] 2.2 Enregistrer les preuves/écarts et propriétaires dans la roadmap ; archiver seulement après recette indépendante et revue.
