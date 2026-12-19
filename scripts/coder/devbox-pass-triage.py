@@ -106,6 +106,14 @@ PLUGINS = {
         "5c08f078b482c35957d84a1516d6f49c48cae21cb702643e682311604c256d52",
         ("docs/engineering-roadmap.md",), ("H05", "H17"),
         {"validate": ("priority-order",), "evidence": ("roadmap-source",)}),
+    # PT-01 (BB-10) : l'extension ne fournit que le chantier BB-xx selon l'ordre A→B→E→D→C ;
+    # la copie de référence est scripts/coder/plugins/bababou_roadmap.py.
+    "bababou-roadmap-v1": Plugin(
+        "nabla-site-bababou", "scripts/agent_plugins/bababou_roadmap.py",
+        "ef2d35b00fdf125a68d6e1dc5bbdbd61ae75c193b3dbf51cf8ee95ada2b46c79",
+        ("docs/roadmap.md",),
+        ("BB-01", "BB-02", "BB-03", "BB-05", "BB-06", "BB-07", "BB-08", "BB-09", "BB-10", "BB-11"),
+        {"validate": ("priority-order",), "evidence": ("roadmap-source",)}),
 }
 # Native FastAPI parity policy belongs to the engine, not the facts-only plugin.
 FASTAPI_PILOT = "fastapi-roadmap-v1"
@@ -113,6 +121,16 @@ FASTAPI_REQUIRED_MASTER = frozenset(("Python package", "Production Smoke"))
 FASTAPI_L1_DOCS = "just docs-links"
 FASTAPI_L1_UI = "just ui-quick"
 FASTAPI_L2 = "bash scripts/agent-quality-gate.sh --fix"
+# Politique native Bababou (reprise de scripts/agent/pass_triage.py, qui reste actif jusqu'à
+# parité prouvée) : l'extension ne porte jamais ces règles.
+BABABOU_PILOT = "bababou-roadmap-v1"
+BABABOU_REQUIRED_MASTER = frozenset(("CI (Quality and Security)",))
+BABABOU_QUALITY_WORKFLOW = "ci.yml"
+BABABOU_POLICY_GATE = f"{shlex.quote(sys.executable)} -m unittest discover -s unit-tests -p 'test_agent_*.py' -v"
+BABABOU_POLICY_PATHS = ("AGENTS.md", "CLAUDE.md", ".codex/", ".opencode/",
+                        ".agents/skills/quality-follow-up/", ".agents/skills/roadmap-local-first/",
+                        "scripts/agent/pass_triage.py", "unit-tests/test_agent_pass_triage.py")
+PILOT_MASTER = {FASTAPI_PILOT: FASTAPI_REQUIRED_MASTER, BABABOU_PILOT: BABABOU_REQUIRED_MASTER}
 PLUGIN_PHASES = ("collect", "validate", "evidence")
 PLUGIN_TIMEOUT = 10
 PLUGIN_OUTPUT_LIMIT = 8192
@@ -767,6 +785,37 @@ def fastapi_pilot(st):
     return (st.get("plugin") or {}).get("id") == FASTAPI_PILOT
 
 
+def bababou_pilot(st):
+    return (st.get("plugin") or {}).get("id") == BABABOU_PILOT
+
+
+def bababou_policy(clone, base, run_it, log):
+    """Tests de politique agent, exigés seulement si la passe touche aux règles d'agent.
+
+    N/A n'est rendu que sur un diff lu : un diff illisible reste NOT_RUN, jamais « non applicable ».
+    """
+    rc, out = git(clone, "diff", "--name-only", "-z", f"{base}...HEAD")
+    if rc:
+        return "NOT_RUN"
+    if not any(p == x or p.startswith(x) for p in out.split("\0") if p for x in BABABOU_POLICY_PATHS):
+        return "N/A"
+    if not run_it:
+        return "NOT_RUN"
+    with log.open("a", encoding="utf-8") as f:
+        code = run(["sh", "-c", BABABOU_POLICY_GATE], clone, GATE_TIMEOUT, log=f)[0]
+    return "PASS" if code == 0 else "NOT_RUN" if code in (124, 127) else "FAIL"
+
+
+def quality_master_pair(clone, base_branch):
+    """Deux derniers runs Quality de master réussis, sur deux SHA distincts (AGENTS.md Bababou)."""
+    rows = gh_json(clone, "run", "list", "--workflow", BABABOU_QUALITY_WORKFLOW, "--branch", base_branch,
+                   "--limit", "2", "--json", "status,conclusion,headSha")
+    return (isinstance(rows, list) and len(rows) == 2
+            and all(isinstance(r, dict) and r.get("status") == "completed" and r.get("conclusion") == "success"
+                    and valid_sha(r.get("headSha")) for r in rows)
+            and rows[0]["headSha"] != rows[1]["headSha"])
+
+
 def fastapi_l1(clone, base):
     """Match the native changed-path routing; never guess after a Git error."""
     rc, out = git(clone, "diff", "--name-only", "-z", f"{base}...HEAD")
@@ -838,6 +887,9 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
     if local and st.get("plugin"):
         result["plugin"] = plugin_checks(repo, clone, sha, result["base"], st["plugin"], phase)
         text.append(plugin_line(result))
+    if local and bababou_pilot(st):
+        result["policy"] = bababou_policy(clone, result["base"], status == "PASS", log)
+        text.append(f"Tests de politique : {result['policy']}")
     result["publication"] = "NOT_RUN"
     changed = sha != st.get("start_head")
     # The native FastAPI pass requires L2 and L3 on an existing PR, even
@@ -866,6 +918,8 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
         result.update(status="NOT_RUN", publication="NOT_RUN")
         if pilot:
             result["l2"] = "NOT_RUN"
+        if "policy" in result:
+            result["policy"] = "NOT_RUN"
         result.pop("plugin", None)
         text = ["ARBRE_NON_COMMITÉ ou SHA/base modifié pendant la gate : preuve invalidée"]
     if pilot:
@@ -961,6 +1015,9 @@ def choose_item(repo, st, chk):
         else:
             repro = f"cd {repo} && npm run test:unit" if repo.startswith("nabla-site-") else check_cmd
         return f"TEST_ROUGE : {key} ; {repro} ; corriger et commit, puis {check_cmd} ; jamais dans Propositions"
+    if bababou_pilot(st) and chk.get("policy") not in ("PASS", "N/A"):
+        return (f"POLICY_TESTS : {chk.get('policy', 'NOT_RUN')} ; cd {repo} && {BABABOU_POLICY_GATE} ; "
+                f"corriger la cause, commit, puis {check_cmd}")
     if st.get("prs") is None:
         return f"PR_NON_VÉRIFIÉES : cd {repo} && gh pr list --state open"
     for state in TO_FIX:
@@ -1252,13 +1309,21 @@ def report(repo, context=None):
                  "(corps en français selon skills/pr/SKILL.md, une seule Draft)")
     master = st.get("ci")
     live_green = current_ci_green(clone, base, base_branch,
-                                  FASTAPI_REQUIRED_MASTER if fastapi_pilot(st) else ())
+                                  PILOT_MASTER.get((st.get("plugin") or {}).get("id"), ()))
     if master is None or master or not live_green:
         reasons.append("CI master rouge ou non vérifiée")
+    pr_red = False
     if current:
         checks = current[0].get("statusCheckRollup") or []
+        pr_red = any((c.get("conclusion") or c.get("state") or "").upper() in RED_CHECK for c in checks)
         if not checks or any((c.get("conclusion") or c.get("state") or "").upper() != "SUCCESS" for c in checks):
             reasons.append("CI PR rouge, en cours, ignorée ou non vérifiée")
+    bababou = bababou_pilot(st)
+    pair = quality_master_pair(clone, base_branch) if bababou else None
+    if bababou and not pair:
+        reasons.append("Quality master : deux derniers runs non réussis sur deux SHA distincts")
+    if bababou and proof.get("policy") not in ("PASS", "N/A"):
+        reasons.append("tests de politique agent non vérifiés")
     if any(p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "BEHIND" for p in prs):
         reasons.append("PR en conflit ou en retard")
     if local_ahead:
@@ -1279,10 +1344,15 @@ def report(repo, context=None):
     if log_code:
         commits = "NOT_RUN"
         icon, silence = "⚠️", False
+    # Comme pass_triage.py de Bababou : un rouge constaté (porte, tests, master, PR) est ❌, pas ⚠️.
+    if bababou and ("FAIL" in (proof.get("status"), proof.get("policy")) or pr_red
+                    or any(c["cause"] != "NON_VÉRIFIÉ" for c in master or [])):
+        icon, silence = "❌", False
     tested = (proof.get("status") == "PASS" and proof.get("sha") == sha and proof.get("base") == base
               and clean(clone) and current_branch == branch and branch_allowed(branch) and base == st.get("base")
               and all(v == "VERT" for v in proof.get("tests", {}).values())
               and plugin_valid(st, proof, sha, base)
+              and (not bababou or proof.get("policy") in ("PASS", "N/A"))
               and (not full or (proof.get("l2") == "PASS" and proof.get("publication") == "PASS")))
     roadmap_paths = [path for path in changed if path in profile.sources]
     consolidation = ("sources modifiées : " + ", ".join(roadmap_paths)
@@ -1304,6 +1374,8 @@ def report(repo, context=None):
            "Réserves de validation (pas nécessairement des échecs) : " + (" ; ".join(reasons) or "aucune")]
     if fastapi_pilot(st):
         out.append(f"Qualité L2 : {proof.get('l2', 'NOT_RUN')}")
+    if bababou:
+        out.append(f"Tests de politique : {proof.get('policy', 'NOT_RUN')} | Quality master (2 SHA distincts) : {'PASS' if pair else 'NOT_RUN'}")
     if st.get("plugin"):
         out.append(plugin_line(proof) if plugin_valid(st, proof, sha, base) or
                    (plugin_bound(st, proof, sha, base) and (proof.get("plugin") or {}).get("status") in ("FAIL", "BLOCKED", "NOT_RUN"))
@@ -1346,6 +1418,8 @@ SKIP_CI = re.compile(r"\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^
 # Fichiers générés ou empreintés : un changement passe par leur générateur, jamais à la main
 # (catalog-snapshot.json porte l'empreinte catalogRevision vérifiée par _verified_entities).
 PROTECTED = {"fastapi-sample": ("nabla/api/data/catalog-snapshot.json",)}
+# AGENTS.md Bababou : aucun fichier privé ne part dans une PR ou vers un service externe.
+PRIVATE_PREFIXES = {"nabla-site-bababou": (".private-publication-source/", ".redaction-work/")}
 LOCKFILES = ("uv.lock", "package-lock.json", "poetry.lock", "pnpm-lock.yaml", "yarn.lock")
 BODY_SECTIONS = ("## Résumé", "## Preuves", "## Risque de fusion")
 BODY_LIMIT = 65536
@@ -1395,6 +1469,9 @@ def publish_violations(repo, clone, start, strict=False):
     hits = sorted({p for p in touched.split("\0") if p and (p in protected or strict and Path(p).name in LOCKFILES)})
     if hits:
         reasons.append("FICHIER_PROTÉGÉ : " + ", ".join(hits[:5]) + " (généré : passer par son générateur)")
+    private = sorted({p for p in touched.split("\0") if p.startswith(PRIVATE_PREFIXES.get(repo, ()))})
+    if private:
+        reasons.append("CONFIDENTIALITÉ : " + ", ".join(private[:5]) + " (source privée, jamais dans un lot)")
     for path in (p for p in changed.split("\0") if p.endswith((".json", ".yaml", ".yml"))):
         rc, text = git(clone, "show", f"HEAD:{path}")
         error = "illisible" if rc else syntax_error(path, text)
@@ -1712,8 +1789,7 @@ def local_start(repo, context, phase, identity=None):
         return {"text": "ITEM : BLOQUÉ : " + st["error"]}
     phase("PR et CI")
     st["prs"] = classify_prs(st.pop("inventory"), st["branch"])
-    st["ci"] = master_ci(clone, LOCAL_BASE.get(repo, "master"),
-                         FASTAPI_REQUIRED_MASTER if identity and identity["id"] == FASTAPI_PILOT else ())
+    st["ci"] = master_ci(clone, LOCAL_BASE.get(repo, "master"), PILOT_MASTER.get((identity or {}).get("id"), ()))
     st["reconciliation"] = reconciliation(clone, profile.sources)
     st["roadmap"] = roadmap(clone, profile.sources)
     st["services"] = {"health": "NOT_RUN", "budget": None, "alerts": None}

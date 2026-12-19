@@ -99,6 +99,52 @@ FASTAPI_PARITY_ROOT=/chemin/absolu/fastapi-sample \
 Le test utilise un origin Git local, faux gh/just, stubs L2/L3 ; il compare
 les décisions et reçus simulés, pas les vraies portes ni le runtime.
 
+## Pilote Bababou PT-01 / BB-10 (19/12/2026)
+
+`bababou-roadmap-v1` : même interface v1, **sans** moteur concurrent. L'adaptateur
+([copie de référence](../scripts/coder/plugins/bababou_roadmap.py), stdin/JSON, aucun
+fichier ni processus) ne rend que le chantier BB-xx : premier de l'ordre
+A → B → E → D → C, lu dans `docs/roadmap.md`, dont l'état n'est pas exactement
+`ACCEPTED`. Ordre absent, doublon ou écart avec le tableau : NOT_RUN, jamais de
+choix implicite ; BB-04 (NO-GO) n'est jamais imposé. Le dépôt Bababou doit
+commiter ces octets à `scripts/agent_plugins/bababou_roadmap.py` (empreinte épinglée
+dans `PLUGINS`) : tant que ce n'est pas fait, la preuve échoue fermée
+(`PLUGIN_BLOB_MISSING`).
+
+La politique reprise de `scripts/agent/pass_triage.py` reste dans le moteur :
+
+| Contrôle propre à Bababou | Ancien script | Moteur + extension |
+| --- | --- | --- |
+| Quality master | workflow `ci.yml`, run vert exigé | workflow `CI (Quality and Security)` requis au SHA de base ; absent, en cours ou sauté = `CI_NON_VÉRIFIÉE` ; rouge = `CI_ROUGE` |
+| Deux derniers runs Quality | 2 verts pour le silence | 2 verts **sur deux SHA distincts** (durcissement), sinon réserve et NOT_RUN |
+| Tests de politique agent | `POLICY_TESTS` si un chemin de politique change | même liste de chemins, `unittest test_agent_*.py` ; `N/A` seulement sur diff lu ; exigé pour TESTED |
+| P0 | `just p0` | gate du profil local, inchangée |
+| Icône | ❌ si rouge (porte, tests, master, PR au SHA exact), ⚠️ sinon | idem pour le pilote ; ✅ jamais sans preuve complète |
+| Silence | `AUTORISE` inatteignable en pratique (REPORT exige une PR propre, le silence `count == 0`) | jamais en mode local : même verdict |
+| Confidentialité | gate `just p0` et skill `protect-family-privacy` | + refus de `.private-publication-source/` et `.redaction-work/` dans un lot (durcissement) |
+
+Équivalences d'ITEM (catégorie, pas texte) : `MASTER_RED` → `CI_ROUGE` ;
+`MASTER_MISSING`/`MASTER_RUNNING` → `CI_NON_VÉRIFIÉE` ; `BASE_STALE` →
+`PR_GUARD_BASE_STALE` ; `PR_NOT_DRAFT` → `PR_GUARD_HEAD_BASE_DRAFT` (le moteur ne
+modifie jamais l'état d'une PR) ; `PR_RED` → `PR_CHECK_ROUGE` ; `P0` rouge →
+`PORTE : FAIL`. Le moteur applique d'abord sa gate (priorité commune), puis les
+tests de politique. `PR_CREATE` n'a pas d'équivalent : le mode local ne crée ni
+ne pousse. Documents familiaux et identités hors des deux dossiers privés :
+aucune liste déterministe dans l'ancien script, donc NOT_RUN côté moteur (gate et
+skill natives du dépôt inchangées).
+
+Parité hermétique (toujours exécutée) : `tests/test_pass_triage_bababou.py`.
+Parité contre l'ancien script, lu en lecture seule dans un objet Git exact :
+
+```bash
+BABABOU_PARITY_ROOT=/chemin/absolu/nabla-site-bababou \
+BABABOU_PARITY_REF=<sha de 40 caractères> \
+  python3 -m unittest discover -s tests -p test_pass_triage_bababou.py -v
+```
+
+L'ancien `scripts/agent/pass_triage.py` n'est ni modifié ni retiré : wrapper ou
+retrait seulement après parité des vraies portes (`just p0`, Quality) au SHA exact.
+
 ## Point d'entrée commun
 
 Après revue/merge et installation explicite du protocole 3 et de l'adaptateur
