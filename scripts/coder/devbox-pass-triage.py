@@ -1354,6 +1354,11 @@ DAILY_BRANCH = re.compile(r"openclaw/daily-[A-Za-z0-9._-]+")
 RED_GREEN = {"fastapi-sample": ("uv", "run", "--frozen", "pytest", "-q", "-p", "no:cacheprovider")}
 # Porte du dépôt cible avant toute poussée ; asynchrone, rend EN_COURS au-delà de son attente.
 PUBLISH_GATES = {"fastapi-sample": ("python3", "scripts/agent-pass-triage.py", "check", "--gate", "l1", "--wait", "100")}
+# fastapi-sample#576 (18/12) : end-of-file-fixer rouge en CI, jamais lancé par la passe.
+PRE_COMMIT_TIMEOUT = 600  # premier lancement : installation des environnements des hooks
+# Exemption de tout un fichier : désactive le linter au lieu de corriger.
+FILE_NOQA = re.compile(r"^\+\s*#\s*(?:ruff|flake8)\s*:\s*noqa\b", re.I | re.M)
+SHA_TOKEN = re.compile(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b")
 
 
 def syntax_error(path, text):
@@ -1395,7 +1400,37 @@ def publish_violations(repo, clone, start, strict=False):
         error = "illisible" if rc else syntax_error(path, text)
         if error:
             reasons.append(f"SYNTAXE : {path} : {error}")
+    code4, added = git(clone, "diff", "-U0", start, "HEAD", "--", "*.py", "*.pyi")
+    if code4 or FILE_NOQA.search(added):
+        reasons.append("NOQA_FICHIER : `# ruff: noqa` sur tout un fichier ajouté ; corriger ou cibler la ligne et la règle")
     return reasons
+
+
+def pre_commit(clone, start):
+    """Hooks pre-commit du dépôt cible sur les fichiers de la passe ; arbre propre exigé et restauré."""
+    if not (clone / ".pre-commit-config.yaml").is_file():
+        return None
+    code, out = git(clone, "diff", "--name-only", "--diff-filter=d", "-z", start, "HEAD")
+    files = [p for p in out.split("\0") if p]
+    if code:
+        return "PRE_COMMIT : diff non vérifié"
+    if not files:
+        return None
+    if not clean(clone):
+        return "PRE_COMMIT : arbre non commité"
+    try:
+        rc, out = run(["pre-commit", "run", "--color=never", "--files", *files], clone, PRE_COMMIT_TIMEOUT)
+    finally:
+        # Les hooks correcteurs réécrivent les fichiers : revenir au commit vérifié.
+        git(clone, "reset", "-q", "--hard", "HEAD")
+        git(clone, "clean", "-fdq")
+    if rc == 127:
+        return "PRE_COMMIT : NOT_RUN (pre-commit absent)"
+    if rc:
+        failed = [h.strip() for h in re.findall(r"(?m)^(.+?)\.{3,}\s*Failed\s*$", out)]
+        tail = (out.strip().splitlines() or [f"code {rc}"])[-1]
+        return "PRE_COMMIT : FAIL (" + (", ".join(failed[:5]) or tail) + ")"
+    return None
 
 
 def body_violations(text, sha, clone=None, path=None):
@@ -1412,6 +1447,15 @@ def body_violations(text, sha, clone=None, path=None):
         reasons.append("CORPS_SHA : SHA du HEAD absent")
     if not re.search(r"\b(?:PASS|FAIL|NOT_RUN)\b", text):
         reasons.append("CORPS_STATUTS : aucun PASS/FAIL/NOT_RUN")
+    # Les preuves portent sur le HEAD publié : un PASS cité sur un autre commit est périmé.
+    evidence = re.search(r"(?ms)^## Preuves\s*$(.*?)(?=^## |\Z)", text)
+    evidence = evidence.group(1) if evidence else ""
+    if evidence and sha and (sha[:7] not in evidence or not re.search(r"\b(?:PASS|FAIL|NOT_RUN)\b", evidence)):
+        reasons.append("CORPS_PREUVES : la section Preuves doit citer le HEAD et ses statuts")
+    stale = sorted({t for line in evidence.splitlines() if re.search(r"\bPASS\b", line)
+                    for t in SHA_TOKEN.findall(line) if sha and not sha.startswith(t)})
+    if stale:
+        reasons.append("CORPS_PREUVE_PÉRIMÉE : PASS cité sur " + ", ".join(stale[:3]) + " au lieu du HEAD")
     return reasons
 
 
@@ -1476,6 +1520,8 @@ def publish(repo, clone, tdir, title, body_path):
         reasons.append("TITRE vide ou avec directive de saut de CI")
     reasons += publish_violations(repo, clone, base, strict=True)
     if not reasons:
+        reasons += [r for r in [pre_commit(clone, base)] if r]
+    if not reasons:
         reasons += [r for r in [red_green(repo, clone, base)] if r]
     if not reasons:
         gate_cmd = PUBLISH_GATES.get(repo)
@@ -1520,6 +1566,8 @@ def pr_guard(body_path, cwd):
         text = ""
     reasons = ([] if text else ["CORPS illisible, vide ou trop long"]) + body_violations(text, sha, clone, body_path)
     reasons += publish_violations(repo, clone, start.strip(), strict=DAILY_BRANCH.fullmatch(branch) is not None)
+    if not reasons:
+        reasons += [r for r in [pre_commit(clone, start.strip())] if r]
     receipt = load(clone.parent / "triage" / repo / "publish-ok.json") or {}
     if DAILY_BRANCH.fullmatch(branch) and receipt.get("sha") != sha:
         reasons.append(f"PUBLISH_REQUIS : passer par pass-triage publish {repo}")

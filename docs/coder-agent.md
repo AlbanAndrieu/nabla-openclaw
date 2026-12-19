@@ -149,6 +149,14 @@ saut de CI, fichiers générés, syntaxe JSON/YAML), et le job quotidien ne
 publie que par `pass-triage publish` (tests rouges puis verts, porte L1 du
 dépôt cible).
 
+Constat du 18/12 (fastapi-sample#576) : la passe a laissé la CI rouge sur
+`end-of-file-fixer`, un hook qu'elle n'avait jamais lancé, et le corps citait
+des PASS obtenus sur des commits antérieurs. `pr-guard` et `publish` lancent
+maintenant `pre-commit run --files` sur les fichiers de la passe, puis
+restaurent l'arbre (`PRE_COMMIT : NOT_RUN` bloque aussi). Ils refusent aussi
+un `# ruff: noqa` (ou `flake8`) ajouté pour tout un fichier, et une section
+`## Preuves` qui ne cite pas le HEAD ou cite un PASS sur un autre SHA.
+
 Manifeste : [`deploy/truenas/devbox/github-app-manifest.json`](../deploy/truenas/devbox/github-app-manifest.json),
 `public: false`, aucun webhook ni événement. Permissions, dérivées de ce que
 fait la devbox (clone, push de `openclaw/*`, `gh pr create --draft`,

@@ -306,6 +306,82 @@ class PrGuardAndWrapper(Repo):
                          "pr create -d --body-file=b.md\n")
 
 
+# Faux pre-commit : end-of-file-fixer corrige et échoue sur un fichier sans saut de ligne final.
+# Hors `run` (hook-impl d'un modèle git global du poste) : configuration vide, rien à faire.
+FAKE_PRE_COMMIT = """#!/bin/sh
+[ "$1" = run ] || exit 0
+echo "$@" >> "$FAKE/pre-commit.calls"
+shift 3
+for f in "$@"; do
+  if [ -s "$f" ] && [ "$(tail -c1 "$f" | od -An -c | tr -d ' ')" != '\\n' ]; then
+    echo >> "$f"; echo "fix end of files.........................................................Failed"; exit 1
+  fi
+done
+echo "fix end of files.........................................................Passed"
+"""
+
+
+class Fastapi576(Repo):
+    """fastapi-sample#576 (18/12) : end-of-file-fixer rouge en CI, preuves d'un autre SHA."""
+
+    def setUp(self):
+        super().setUp()
+        (self.bin / "pre-commit").write_text(FAKE_PRE_COMMIT)
+        (self.bin / "pre-commit").chmod(0o755)
+        self.write(".pre-commit-config.yaml", "repos: []\n")
+        self.base = self.commit("chore: hooks")
+        sh(self.clone, "git", "push", "-q", "origin", "HEAD:master")  # la configuration vient de master
+
+    def test_failing_hook_is_refused_and_the_tree_restored(self):
+        self.write("nabla/probe.py", "STATE = 'ok'  # FIXED")
+        sha = self.commit("fix: probe")
+        self.assertEqual(triage.pre_commit(self.clone, self.base), "PRE_COMMIT : FAIL (fix end of files)")
+        self.assertTrue(triage.clean(self.clone))
+        self.assertEqual(sh(self.clone, "git", "rev-parse", "HEAD"), sha)
+        self.assertIn("--files nabla/probe.py", (self.fake / "pre-commit.calls").read_text())
+
+    def test_publish_runs_the_hooks_before_any_push(self):
+        self.write("nabla/probe.py", "STATE = 'ok'  # FIXED")
+        self.write("tests/test_probe.py", "def test_probe(): assert 'FIXED'\n")
+        sha = self.commit("fix: probe")
+        out = triage.publish("fastapi-sample", self.clone, self.root, "fix(probe): x", self.body(GOOD_BODY.format(sha=sha)))
+        self.assertIn("PRE_COMMIT : FAIL", out)
+        self.assertFalse((self.fake / "gh.calls").exists())
+
+    def test_clean_files_pass_and_a_dirty_tree_is_not_touched(self):
+        self.fix()
+        self.assertIsNone(triage.pre_commit(self.clone, self.base))
+        self.write("nabla/wip.py", "x = 1")
+        self.assertEqual(triage.pre_commit(self.clone, self.base), "PRE_COMMIT : arbre non commité")
+        self.assertTrue((self.clone / "nabla/wip.py").exists())
+
+    def test_missing_pre_commit_is_not_run_not_pass(self):
+        self.fix()
+        (self.bin / "pre-commit").unlink()
+        os.environ["PATH"] = str(self.bin) + ":/usr/bin:/bin"
+        self.assertEqual(triage.pre_commit(self.clone, self.base), "PRE_COMMIT : NOT_RUN (pre-commit absent)")
+
+    def test_file_level_noqa_is_refused_line_level_passes(self):
+        self.write("nabla/probe.py", "STATE = 'ok'  # noqa: E501\n")
+        self.commit("fix: line")
+        self.assertEqual(triage.publish_violations("fastapi-sample", self.clone, self.base), [])
+        for header in ("# ruff: noqa", "# ruff: noqa: E501", "#flake8: NOQA"):
+            with self.subTest(header=header):
+                self.write("nabla/probe.py", header + "\nSTATE = 'ok'\n")
+                self.commit("fix: silence")
+                self.assertTrue(any(r.startswith("NOQA_FICHIER") for r in
+                                    triage.publish_violations("fastapi-sample", self.clone, self.base)))
+
+    def test_evidence_on_another_sha_is_refused(self):
+        sha = self.fix()
+        stale = GOOD_BODY.format(sha=sha).replace("runtime : NOT_RUN.", "CodeQL : PASS sur 415ba08.")
+        self.assertEqual([r for r in triage.body_violations(stale, sha) if r.startswith("CORPS_PREUVE")],
+                         ["CORPS_PREUVE_PÉRIMÉE : PASS cité sur 415ba08 au lieu du HEAD"])
+        elsewhere = "## Résumé\n\nHEAD " + sha + "\n\n## Preuves\n\nPASS\n\n## Risque de fusion\n\nfaible\n"
+        self.assertIn("CORPS_PREUVES : la section Preuves doit citer le HEAD et ses statuts",
+                      triage.body_violations(elsewhere, sha))
+
+
 class OwnerToken(unittest.TestCase):
     """Point 5 : #559 ouverte sous AlbanAndrieu, 41 s après le commit d'openclaw-coder."""
 
