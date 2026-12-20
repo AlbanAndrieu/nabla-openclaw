@@ -237,7 +237,17 @@ Codes de sortie : 0 = rapport de plan sans reçu, ou données runtime complètes
 provenance des observations, ne déploie rien et ne donne aucun droit. Le
 vérificateur doit conserver les originaux, contrôler les empreintes et
 faire la revue humaine ; pas de reçus fabriqués par le LLM.
-Les tests actuels ne vérifient que le validateur et la cohérence du format.
+**Banc simulé (20/12)** : `just factory-bench-simulated <reçu>` rejoue SF-E01,
+E02, E03, E04, E06, E07, E08 et E13 contre les vrais composants du contrôleur
+SF-04 (admission, identité de tâche, réservation, réconciliation, vérificateur
+indépendant), un faux OpenHands en mémoire et un dépôt de fixture déterministe
+(`scripts/factory/bench_simulated.py`). Les observations sont mesurées sur les
+sorties de ces composants. Reçu `simulated`/`no_llm` : 8 PASS, 5 NOT_RUN
+(E05 matériel, E09 isolation du pod, E10 budget/Ollama, E11 publieur, E12
+rapport Telegram), décision NOT_RUN. `tests/test_factory_bench.py` prouve qu'une
+régression du vérificateur, de la réservation ou de l'admission fait échouer
+son scénario. Les cinq NOT_RUN et le mode runtime se recettent sur OpenHands
+([fiche](recettes/sf-03.md)).
 
 ## Prochaine passe opérateur, pas d'installation automatique
 
