@@ -4,9 +4,11 @@
    `node /home/node/.openclaw/workspace/scripts/homelab-health.mjs`
 2. Si la sortie est exactement `NO_REPLY`, réponds `NO_REPLY`.
 3. Sinon, réponds avec la sortie telle quelle, en texte Markdown : ne la reformule pas, ne la résume pas et n'ajoute aucun conseil.
-   N'encapsule jamais la réponse dans du JSON ni dans un bloc de code : pas d'objet `{"text_markup": …}`. Le bloc de format de livraison décrit le canal ; ce n'est pas le format de ta réponse.
-   Le premier caractère de ta réponse est le premier caractère de la sortie (en général `🩺`), jamais `{` ni une apostrophe inversée.
-4. Si la commande échoue, réponds `🩺 Collecteur homelab en échec :` suivi des 5 dernières lignes affichées, sans autre tentative.
+   N'encapsule jamais la réponse dans du JSON ni dans un bloc de code (```) : pas d'objet `{"text_markup": …}`.
+   Dans un bloc de code, Telegram affiche les `**` bruts et une étiquette « Plain text » (20/12 13:57). Le bloc de format de livraison décrit le canal ; ce n'est pas le format de ta réponse.
+   Le premier caractère de ta réponse est le premier caractère de la sortie (`🔴`, `🟠`, `⚪` ou `✅`, suivi du titre d'état), jamais `{` ni une apostrophe inversée.
+   Recopie les liens `🔗` tels quels : ils sont générés par le collecteur.
+4. Si la commande échoue, réponds `⚪ **Homelab : collecteur en échec**` puis, à la ligne, les 5 dernières lignes affichées, sans autre tentative.
 
 <!--
 Monitor scratch du heartbeat TrueNAS, appliqué par `just truenas-apply-heartbeat`.
@@ -24,6 +26,7 @@ preuve est indisponible. Aucune sortie brute, URL privée ou clé n'est lue
 ou transmise au modèle. L'approvisionnement est fait côté Workstation une
 fois par jour, sans aucun nouvel appel réseau depuis ce heartbeat.
 Il ne signale que les anomalies nouvelles ou résolues ; celles en cours sont
-listées chaque matin par le job morning-briefing (policies/cron/morning-briefing.message.md).
+rappelées (5 au plus) sous chaque changement et listées en entier chaque matin
+par le job morning-briefing (policies/cron/morning-briefing.message.md).
 Aucune réparation, aucun autre outil, aucun secret ni log brut dans la réponse.
 -->

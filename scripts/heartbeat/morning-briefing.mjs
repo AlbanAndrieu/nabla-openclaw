@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readGoogle } from "./google-workspace.mjs";
-import { STATE, WORKSTATION, coderBudgetLine, coderRunsSeen, collect, listLines } from "./homelab-health.mjs";
+import { STATE, WORKSTATION, coderBudgetLine, coderRunsSeen, collect, linksLine, listLines } from "./homelab-health.mjs";
 
 const OPENCLAW = join(process.env.HOME ?? ".", ".openclaw");
 const DAY_S = 86_400;
@@ -55,12 +55,15 @@ export function infraLines(current) {
   const ws = compact(items.filter(onWs));
   const nas = compact(items.filter((i) => !onWs(i)));
   if (!ws.length && !nas.length) return ["✅ RAS"];
-  const count = Object.entries({ crit: "🔴", warn: "🟠", unknown: "⚪" })
-    .map(([sev, icon]) => [icon, [...ws, ...nas].filter((i) => i.sev === sev).length])
-    .filter(([, n]) => n).map(([icon, n]) => `${icon} ${n}`);
+  // Compteurs nommés : « 🔴 1 · 🟠 3 » ne disait pas ce que valait chaque couleur.
+  const count = Object.entries({ crit: ["🔴", "critique", "critiques"], warn: ["🟠", "à surveiller", "à surveiller"],
+    unknown: ["⚪", "non vérifiée", "non vérifiées"] })
+    .map(([sev, words]) => [words, [...ws, ...nas].filter((i) => i.sev === sev).length])
+    .filter(([, n]) => n).map(([[icon, one, many], n]) => `${icon} ${n} ${n > 1 ? many : one}`);
   return [count.join(" · "),
     ...(ws.length ? ["Workstation :", ...listLines(ws, undefined, 10)] : []),
-    ...(nas.length ? ["TrueNAS et services :", ...listLines(nas, undefined, 15)] : [])];
+    ...(nas.length ? ["TrueNAS et services :", ...listLines(nas, undefined, 15)] : []),
+    ...linksLine(items.map((i) => i.key))];
 }
 
 export function mailLines(threads) {
@@ -79,9 +82,10 @@ export function coderPassLines(entries, now = Date.now()) {
   if (!passes.length) return ["⚪ Passes de roadmap : aucune depuis 24 h"];
   const failed = passes.filter((r) => r.status !== "ok").length;
   const silent = passes.filter((r) => r.status === "ok" && /^\s*NO_REPLY\s*$/.test(r.summary ?? "")).length;
-  // Repository and number only: the briefing never copies a link.
+  // Lien reconstruit depuis le dépôt et le numéro validés par la regex, jamais recopié du compte rendu.
   const prs = [...new Set(passes.flatMap((r) => [...(r.summary ?? "")
-    .matchAll(/github\.com\/AlbanAndrieu\/([\w.-]+)\/pull\/(\d+)/g)].map(([, repo, n]) => `${repo}#${n}`)))];
+    .matchAll(/github\.com\/AlbanAndrieu\/([\w.-]+)\/pull\/(\d+)/g)]
+    .map(([, repo, n]) => `[${repo}#${n}](https://github.com/AlbanAndrieu/${repo}/pull/${n})`)))];
   return [`Passes de roadmap depuis 24 h : ${passes.length}, dont ${failed} en échec et ${silent} sans nouveauté`,
     `PR citées : ${prs.length ? `${prs.slice(0, 8).join(", ")}${prs.length > 8 ? ", …" : ""}` : "aucune"}`];
 }

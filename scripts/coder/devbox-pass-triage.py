@@ -1490,6 +1490,23 @@ def record_idle(repo, idle, item):
     return False
 
 
+def repeated_since(repo, st, reasons, now=None):
+    """Heure de la première passe au même item et aux mêmes réserves, s'il y en a une de moins de IDLE_HOURS.
+
+    20/12 : bababou (BB-03) et alban (A1) republiaient le même blocage proxy 403 à 3 h d'écart, en
+    1 500 caractères chacun. Plusieurs `report` d'une même passe ne comptent pas comme une répétition.
+    """
+    path = IDLE_DIR / repo / "last-report.json"
+    now = int(now or time.time())
+    key = hashlib.sha256(json.dumps([st["item"], sorted(set(reasons))], ensure_ascii=False).encode()).hexdigest()
+    last = load(path) or {}
+    same = last.get("key") == key and 0 <= now - last.get("since", -1) < IDLE_HOURS * 3600
+    first = last.get("first_pass") if same else st.get("started")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    save(path, {"key": key, "since": last["since"] if same else now, "first_pass": first})
+    return last["since"] if same and first != st.get("started") else None
+
+
 def scorecard_line(repo, path=SCORECARD):
     """Tendance des PR du job, écrite par scripts/coder/pr-scorecard.py (Workstation) ; jamais calculée ici."""
     try:
@@ -1677,7 +1694,20 @@ def report(repo, context=None):
     roadmap_paths = [path for path in changed if path in profile.sources]
     consolidation = ("sources modifiées : " + ", ".join(roadmap_paths)
                      if roadmap_paths else "NOT_RUN : aucune source de roadmap modifiée dans cette passe")
-    out = [f"Icône : {icon}", f"NO_REPLY : {'permis' if silence else 'interdit'}",
+    # 20/12 : sur Telegram, des titres de passe sans dépôt ni lien de PR ; le moteur les donne.
+    result = ("publication autorisée, push en attente" if publish_ok
+              else "PR Draft à créer" if draft_due
+              else "publication bloquée, commits conservés" if local_ahead
+              else "PR Draft à relire" if current and not reasons
+              else "aucun changement" if not changed
+              else "réserves à lever")
+    link = f" · [{repo}#{current[0]['number']}]({current[0]['url']})" if current and current[0].get("url") else ""
+    telegram = [] if local else [f"Titre Telegram : {icon} **{repo}** : {result}{link}"]
+    since = None if local or silence else repeated_since(repo, st, reasons)
+    if since:
+        telegram.append("RÉPÉTITION : même item et mêmes réserves que la passe du "
+                        + time.strftime("%d/%m %H:%M", time.localtime(since)) + " ; compte rendu Telegram d'une ligne")
+    out = [*telegram, f"Icône : {icon}", f"NO_REPLY : {'permis' if silence else 'interdit'}",
            f"HEAD : {sha or 'NOT_RUN'} | base : {base or 'NOT_RUN'}",
            f"ITEM : {st['item']}", "Pourquoi ce choix : " + selection_reason(st["item"], st),
            f"Itérations : {len(st.get('iterations', []))}/{ITERATIONS}" + "".join(

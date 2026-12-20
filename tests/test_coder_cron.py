@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +113,26 @@ class RoadmapPassCron(unittest.TestCase):
             self.assertIn(" ".join(marker.split()), flat)
         self.assertNotIn("NO_REPLY", message)
         self.assertNotRegex(message, r"(?i)(?:ghp_|github_pat_|sk-[a-z0-9]{12,}|token\s*=)")
+
+    def test_telegram_report_relays_the_engine_title_without_code_blocks(self):
+        # 20/12 : titres sans dépôt, SHA de 40 caractères, étiquette « Plain text », blocages republiés.
+        for name in ("roadmap-pass", "openspec-pass"):
+            flat = " ".join((ROOT / f"policies/cron/{name}.message.md").read_text(encoding="utf-8").split())
+            for marker in ("la ligne `Titre Telegram :` du script", "`RÉPÉTITION :`", "bloc de code (```)"):
+                self.assertIn(marker, flat, name)
+
+    def test_each_repository_can_have_its_own_telegram_topic(self):
+        # 20/12 : toutes les passes arrivaient dans le sujet « General » du groupe.
+        script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
+        block = script[script.index("thread_id=${CODER_TELEGRAM_THREAD_ID:-}"):script.index('thread=""')]
+        env = {"PATH": "/usr/bin:/bin", "CODER_TELEGRAM_THREAD_ID": "1",
+               "CODER_TELEGRAM_THREADS": "nabla-site-alban=7 fastapi-sample=9"}
+        for name, want in (("nabla-site-alban-roadmap-pass", "7"), ("fastapi-sample-openspec-pass", "9"),
+                           ("fastapi-sample-daily-improvement", "9"), ("security-audit-daily", "1")):
+            out = subprocess.run(["bash", "-euo", "pipefail", "-c", f"name={name}\n{block}echo $thread_id"],
+                                 env=env, capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(out, want, name)
+        self.assertIn('[[ "$thread_id" =~ ^[0-9]+$ ]]', script)
 
     def test_skill_keeps_the_owner_directive_and_offline_limits(self):
         skill = (ROOT / "workspaces/coder/skills/nabla-roadmap-pass/SKILL.md").read_text(encoding="utf-8")

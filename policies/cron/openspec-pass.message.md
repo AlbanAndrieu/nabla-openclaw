@@ -18,7 +18,11 @@ test, ne touche aucun fichier hors `openspec/`. Commit, puis
 `/home/coder/bin/pass-triage check <repo>`, qui donne la capacité suivante ;
 enchaîne tant que le temps le permet, puis `/home/coder/bin/pass-triage report <repo>`.
 
-Recopie les faits et la sortie finale du script. Explique en français les capacités
-spécifiées, les tests cités et ce qui reste. Une seule publication groupée en PR Draft
+Recopie les faits et la sortie finale du script, sans les recalculer, dans ce compte
+rendu Telegram en français, 6 lignes au plus : la ligne `Titre Telegram :` du script
+sans ce préfixe, les capacités spécifiées et leurs tests en une ligne chacune, et
+`Reste :` en une ligne. Sur une ligne `RÉPÉTITION :`, une seule ligne : le titre et
+« même cause depuis <heure> ». SHA, commits et réserves détaillées vont dans le corps
+de la PR, jamais dans un bloc de code (```). Une seule publication groupée en PR Draft
 sur la branche choisie par le script. Respecte `AGENTS.md` du dépôt et les garde-fous
 du coder. Jamais de push sur `master`, de force, de merge de PR, ni de passage en Ready.

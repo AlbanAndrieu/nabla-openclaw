@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Homelab health collector for the OpenClaw heartbeat (TrueNAS and Workstation).
 // Read-only HTTP probes. Prints NO_REPLY unless an anomaly appeared or cleared;
-// the model only relays this text. Ongoing anomalies go to the morning briefing.
+// the model only relays this text. Ongoing anomalies are recalled (5 at most) under
+// each change and listed in full by the morning briefing.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,6 +35,18 @@ export let coderRunsSeen = null;
 const ICON = { crit: "🔴", warn: "🟠", unknown: "⚪" };
 const RANK = { crit: 0, warn: 1, unknown: 2 };
 const MAX_LINES = 40;
+const ONGOING_LINES = 5;
+// Tableau de bord à ouvrir pour chaque contrôle : hostnames publics du catalogue nabla-compose
+// (catalog/generated/entities.json), derrière Cloudflare Access. Sans interface exposée, pas de lien.
+const GRAFANA = ["Grafana", "https://grafana.albandrieu.com"];
+export const DASHBOARDS = {
+  alerts: ["Alertes Prometheus", "https://prometheus.albandrieu.com/alerts"],
+  targets: ["Cibles Prometheus", "https://prometheus.albandrieu.com/targets"],
+  hosts: GRAFANA, services: GRAFANA, backup: GRAFANA,
+  gatus: ["Gatus", "https://gatus.albandrieu.com"],
+  docker: ["Portainer", "https://portainer.albandrieu.com"],
+  smart: ["Scrutiny", "https://scrutiny.albandrieu.com"],
+};
 // Gateway CLI of the packaged image (`cd /app && node openclaw.mjs`). Not read from
 // $OPENCLAW_CLI: OpenClaw's exec tool sets it to "1" as a child-shell marker, so the
 // heartbeat ran `node 1` and the coderruns check never worked (25/11).
@@ -104,9 +117,10 @@ export function hollowCoderRuns(entries) {
     // pass-triage duraient 25-35 s avec 76k-125k tokens relus du cache (outils exécutés).
     .filter((run) => run.usage?.output_tokens < HOLLOW_RUN.minOutputTokens
       || (Number.isFinite(run.usage?.input_tokens) ? !run.usage.cache_read_tokens : run.durationMs < HOLLOW_RUN.minMs))
-    .map((run) => [`coderruns:${run.jobId}`, "warn", `Run coder ${run.jobName ?? run.jobId} « ok » en `
-      + `${Number.isFinite(run.durationMs) ? Math.round(run.durationMs / 1000) : "?"} s, `
-      + `${run.usage?.output_tokens ?? "?"} tokens de sortie : aucun outil exécuté, compte rendu non fondé`]);
+    // Le constat d'abord, la mesure ensuite (20/12 : « « ok » en 25 s, 43 tokens de sortie » illisible).
+    .map((run) => [`coderruns:${run.jobId}`, "warn", `Job coder ${run.jobName ?? run.jobId} : compte rendu non fiable, `
+      + `aucun outil exécuté (${Number.isFinite(run.durationMs) ? Math.round(run.durationMs / 1000) : "?"} s, `
+      + `${run.usage?.output_tokens ?? "?"} tokens)`]);
 }
 
 // Latest coder run per job of the last 24 h, whatever its status, whose report matches `pattern`.
@@ -144,7 +158,8 @@ export function failingCoderJobs(jobs) {
   return jobs
     .filter((job) => job.enabled !== false && job.state?.consecutiveErrors >= 2)
     .map((job) => [`coderjobs:${job.id}`, "warn", `Job coder ${job.name ?? job.id} en échec `
-      + `${job.state.consecutiveErrors} fois de suite : ${String(job.state.lastError ?? "cause inconnue").split("\n")[0].trim().slice(0, 160)}`]);
+      // Première phrase seulement : la suite des erreurs OpenClaw est un mode d'emploi (« Check your connection… »).
+      + `${job.state.consecutiveErrors} fois de suite : ${String(job.state.lastError ?? "cause inconnue").split(/\n|(?<=\.)\s/)[0].trim().slice(0, 160)}`]);
 }
 
 // execFile's message is the command line; the cause is the CLI's first stderr line.
@@ -294,9 +309,11 @@ export const checks = {
     const out = [];
     for (const [host, base] of Object.entries(LITELLM)) {
       // Unreachable LiteLLM is the anomaly itself, not a missing source.
-      const r = await get(`${base}/health/readiness`).catch((err) => ({ status: err.message }));
-      if (r.status !== "healthy" || r.db !== "connected") {
-        out.push([`litellm:${host}`, "crit", `LiteLLM ${host} : ${r.status ?? "?"}, base ${r.db ?? "?"}`]);
+      // 20/12 : « LiteLLM Workstation : fetch failed, base ? » mêlait la cause réseau et l'état.
+      const r = await get(`${base}/health/readiness`).catch((err) => ({ error: unreachableReason(err) }));
+      if (r.error) out.push([`litellm:${host}`, "crit", `LiteLLM ${host} indisponible (${r.error})`]);
+      else if (r.status !== "healthy" || r.db !== "connected") {
+        out.push([`litellm:${host}`, "crit", `LiteLLM ${host} : état ${r.status ?? "inconnu"}, base ${r.db ?? "inconnue"}`]);
       }
     }
     return out;
@@ -343,9 +360,10 @@ export function diff(prev, current, now) {
   const ongoing = [];
   for (const [key, sev, text] of current) {
     seen[key] = { sev, text, since: prev.seen?.[key]?.since ?? now };
-    (prev.seen?.[key] ? ongoing : fresh).push(seen[key]);
+    // La clé sert au lien du message, pas à l'état persisté.
+    (prev.seen?.[key] ? ongoing : fresh).push({ key, ...seen[key] });
   }
-  const gone = Object.entries(prev.seen ?? {}).filter(([key]) => !seen[key]).map(([, v]) => v);
+  const gone = Object.entries(prev.seen ?? {}).filter(([key]) => !seen[key]).map(([key, v]) => ({ key, ...v }));
   return { seen, fresh, gone, ongoing };
 }
 
@@ -376,17 +394,34 @@ export function groupUnreachable(items) {
   return [...rest, ...grouped];
 }
 
+// Une ligne « 🔗 » vers les tableaux de bord des anomalies données, sans doublon.
+export function linksLine(keys) {
+  const links = new Map(keys.map((key) => DASHBOARDS[key.split(":")[0]]).filter(Boolean));
+  return links.size ? [`🔗 ${[...links].map(([name, url]) => `[${name}](${url})`).join(" · ")}`] : [];
+}
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
 // Plain Markdown (the Telegram channel renders it): bold titles, one line per anomaly.
+// La première ligne dit l'état à elle seule : pire nouveauté, compteurs et heure.
 export function render({ fresh, gone, ongoing }, now) {
   if (!fresh.length && !gone.length) return "NO_REPLY";
-  const stamp = new Date(now).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
-  const lines = [`🩺 **Homelab** · ${stamp}`];
+  const stamp = new Date(now).toLocaleString("fr-FR",
+    { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const worst = fresh.reduce((sev, item) => (RANK[item.sev] < RANK[sev] ? item.sev : sev), "unknown");
+  const state = [fresh.length && plural(fresh.length, "nouvelle anomalie", "nouvelles anomalies"),
+    gone.length && (fresh.length ? plural(gone.length, "résolue", "résolues")
+      : plural(gone.length, "anomalie résolue", "anomalies résolues"))].filter(Boolean).join(", ");
+  const lines = [`${fresh.length ? ICON[worst] : "✅"} **Homelab : ${state}** · ${stamp}`];
   const section = (title, items, icon) => {
-    if (items.length) lines.push("", `**${title} (${items.length})**`, ...listLines(groupUnreachable(items), icon));
+    if (items.length) lines.push("", `**${title}**`, ...listLines(groupUnreachable(items), icon));
   };
   section("Nouveau", fresh);
   section("Résolu", gone, "✅");
-  if (ongoing.length) lines.push("", `_Toujours en cours : ${ongoing.length}, détail dans le briefing du matin._`);
+  // 20/12 : « Toujours en cours : 7, détail dans le briefing » renvoyait à un message de 08:00.
+  if (ongoing.length) lines.push("", "**Toujours en cours**", ...listLines(groupUnreachable(ongoing), undefined, ONGOING_LINES));
+  const links = linksLine([...fresh, ...ongoing].map((item) => item.key));
+  if (links.length) lines.push("", ...links);
   return lines.join("\n");
 }
 

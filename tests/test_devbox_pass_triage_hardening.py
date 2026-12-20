@@ -402,6 +402,29 @@ class Flow(unittest.TestCase):
         self.assertIn('DOC_SEULE', out); self.assertNotIn('PUBLICATION_AUTORISÉE', out)
         self.assertNotIn('gh pr create', out); self.assertIn('SAUVEGARDE :', out)
 
+    def test_report_gives_the_telegram_title_with_repo_and_pr_link(self):
+        # 20/12 : sur Telegram, « Correctifs testés localement, publication bloquée. », sans dépôt ni lien.
+        self.run_triage('start')
+        self.assertIn('Titre Telegram : ⚠️ **fastapi-sample** : aucun changement\n', self.run_triage('report'))
+        branch = json.loads((self.ws/'triage'/self.repo/'state.json').read_text())['branch']
+        self.data(prs=[self.pr(branch, sha=self.git(self.clone, 'rev-parse', 'HEAD'))])
+        self.assertIn('Titre Telegram : ⚠️ **fastapi-sample** : aucun changement · '
+                      '[fastapi-sample#367](https://example.invalid/pr/367)', self.run_triage('report'))
+
+    def test_same_item_and_reserves_in_a_later_pass_is_a_one_line_repeat(self):
+        # 20/12 : même item BB-03 et même blocage 403 republiés à 08:53 puis 11:48.
+        self.run_triage('start')
+        self.assertNotIn('RÉPÉTITION', self.run_triage('report'))
+        self.assertNotIn('RÉPÉTITION', self.run_triage('report'))  # deux `report` d'une même passe
+        self.new_pass()
+        self.assertIn('RÉPÉTITION : même item et mêmes réserves que la passe du', self.run_triage('report'))
+        self.data(runs=[self.ci('failure')]); self.new_pass()  # nouvelle réserve : CI master rouge
+        self.assertNotIn('RÉPÉTITION', self.run_triage('report'))
+
+    def new_pass(self):
+        # Chaque passe a son espace neuf (triage/<repo>) et sa seconde de départ.
+        shutil.rmtree(self.ws/'triage'); time.sleep(1.1); self.run_triage('start')
+
     def precheck(self):
         return self.run_triage('precheck').strip()
 
