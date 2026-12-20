@@ -42,10 +42,12 @@ case $name in
   # exhausted and PLUS hit its 20 USD/7 days cap at 14:49, mid-pass.
   # gpt-6-astra (owner, 20/12): Claude no longer answers on the relay; these jobs already ran on
   # Astra through its fallback (45 requests, 3.36 USD on 19-20/12). Same for the audit and the referee.
-  nabla-compose-roadmap-pass) schedule="0 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  fastapi-sample-roadmap-pass) schedule="12 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  # Twice a day (owner, 20/12): scorecard efficiency over 7 days 0.7 (compose), 2.4 (fastapi-sample)
+  # and 3.1 (bababou), mostly parking PRs; alban and yubikey keep every 3 h.
+  nabla-compose-roadmap-pass) schedule="0 9,18 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  fastapi-sample-roadmap-pass) schedule="12 9,18 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
   nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 9,18 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
   nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
   all)
     for job in security-audit-daily nabla-compose-infra-referee fastapi-sample-daily-improvement nabla-compose-roadmap-pass fastapi-sample-roadmap-pass \

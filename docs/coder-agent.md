@@ -338,7 +338,9 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   clé épuisée le 03/12 vers 20 h, puis les cinq passes désactivées par
   OpenClaw après 10 erreurs consécutives. Depuis le 05/12 (décision du
   propriétaire), chaque passe roadmap tourne toutes les 3 h : 30 passes par
-  jour, environ 9 USD.
+  jour, environ 9 USD. Depuis le 20/12 (décision du propriétaire, scorecard),
+  les passes nabla-compose, fastapi-sample et nabla-site-bababou ne tournent
+  plus qu'à 9 h et 18 h : 18 passes par jour.
 
   **Modèle** : le daily (04/12) et les passes roadmap (05/12, décision du
   propriétaire) tournent sur `litellm-coder/gpt-5.3-codex` ; l'arbitre et
