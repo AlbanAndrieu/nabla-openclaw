@@ -37,12 +37,13 @@ class CoderCron(unittest.TestCase):
         # skipped the runner and made up its summary); 15/12: the referee too (9-27 s, 43 output tokens,
         # no cache read: the same REFEREE_READY SHA copied from its session for a week).
         # 05/12 13:43: codex without reasoning stopped after the clone; its jobs run with thinking medium.
-        self.assertIn('[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 ]] && thinking=medium', script)
+        self.assertIn('[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 || $model == */gpt-6-astra ]] && thinking=medium', script)
         self.assertIn("${thinking:+--thinking $thinking}", script)
         self.assertEqual(overrides, {NAME: "litellm-coder/gpt-4.1",  # 05/12: no codex credit, weaker-model check
-                                     "security-audit-daily": "litellm-coder/claude-sonnet-5-5",
-                                     REFEREE: "litellm-coder/claude-sonnet-5-5",
-                                     **{f"{r}-{ROADMAP}": "litellm-coder/claude-sonnet-5-5" for r in REPOS}})
+                                     # 20/12: Claude no longer answers on the relay; Astra served these jobs by fallback.
+                                     "security-audit-daily": "litellm-coder/gpt-6-astra",
+                                     REFEREE: "litellm-coder/gpt-6-astra",
+                                     **{f"{r}-{ROADMAP}": "litellm-coder/gpt-6-astra" for r in REPOS}})
         for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
             provider, _, model = ref.partition("/")
             self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
@@ -50,7 +51,7 @@ class CoderCron(unittest.TestCase):
             # Without `reasoning: true`, OpenClaw sends no reasoning_effort and --thinking does nothing.
             # gpt-4.1 gets no --thinking (only codex and Claude do), so it needs no reasoning flag.
             entry = next(m for m in seed["models"]["providers"][provider]["models"] if m["id"] == model)
-            if model in ("gpt-5.3-codex", "claude-sonnet-5-5"):
+            if model in ("gpt-5.3-codex", "claude-sonnet-5-5", "gpt-6-astra"):
                 self.assertTrue(entry.get("reasoning"), model)
         self.assertIn("${model:+--model $model}", script)
 
@@ -159,7 +160,7 @@ class RoadmapPassCron(unittest.TestCase):
         self.assertEqual(sorted(f"AlbanAndrieu/{repo}" for repo in REPOS), sorted(repos))
         for repo in REPOS:
             with self.subTest(repo=repo):
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23/3 \* \* \*" timeout=1440 model=litellm-coder/claude-sonnet-5-5 ;;')
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 8-23/3 \* \* \*" timeout=1440 model=litellm-coder/gpt-6-astra ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertNotIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)

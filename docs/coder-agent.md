@@ -27,7 +27,7 @@ jamais exécuter de code dans le conteneur du Gateway.
 
 ```text
 Telegram (groupe forum, 1 sujet = 1 session)
-  └─> Gateway OpenClaw (App openclaw-gateway, agent `coder`, litellm-coder/gpt-4.1 ; passes : gpt-5.3-codex)
+  └─> Gateway OpenClaw (App openclaw-gateway, agent `coder`, litellm-coder/gpt-6-astra ; passes : gpt-6-astra)
         │   clé LiteLLM : SecretRef `file` (credentials/litellm/coder.key), 90 USD / 7 jours
         └─ sandbox `ssh` (exec, read, write, edit, apply_patch ; ask_user et goals côté Gateway)
              └─> openclaw-devbox:2222 (réseau Docker interne `openclaw-devbox`)
