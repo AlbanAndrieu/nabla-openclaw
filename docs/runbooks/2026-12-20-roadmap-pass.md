@@ -1,0 +1,14 @@
+# Passe du 20/12/2026 — reclassement des items parqués
+
+Le parquage du 11/12 gardait 11 lignes `RUNTIME` et une `DÉCISION`. Seules trois
+sont des recettes Workstation : elles ont maintenant une fiche. NET-01 demande
+une manipulation physique. SF-03, SF-04, SF-05, PT-01, HP-11, l'audit
+indépendant et l'étape 10 (retrait des scripts pfSense de nabla-compose) sont
+du code : ils ne sont plus parqués et redeviennent des items de passe.
+
+| item | classe | blocage | fiche de recette ou question |
+|---|---|---|---|
+| GOOGLE-02 | RUNTIME | jeton Gateway et lecture privée sur la Workstation | docs/recettes/google-02.md |
+| Vérifier aussi Fluid Provisioned Memory | RUNTIME | CLI Vercel authentifiée sur la Workstation | docs/recettes/vercel-fluid-memory.md |
+| SF-01 | RUNTIME | commentaire du propriétaire sur une Draft | docs/recettes/sf-01.md |
+| NET-01 | DÉCISION (matériel) | essai câble débranché (R7000, Freebox) | manipulation par le propriétaire |

@@ -181,12 +181,19 @@ class Parsing(unittest.TestCase):
         self.assertEqual(rm["todo"], ["x.py:1:# TODO: retry on timeout"])
         st = {"merge": "déjà à jour", "branch": "b", "today": "20261205", "prs": [], "ci": [], "roadmap": rm,
               "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
+        # 20/12 : la ligne RUNTIME H05 sans fiche passe d'abord en recette Workstation.
+        item = triage.choose_item("fastapi-sample", st, {"status": "PASS", "tests": {}})
+        self.assertTrue(item.startswith("RECETTES : 1 ligne(s) RUNTIME de docs/runbooks/2026-12-04-openclaw-roadmap-pass.md sans fiche (H05)"), item)
+        st["issued"] = [{"item": item}]
         item = triage.choose_item("fastapi-sample", st, {"status": "PASS", "tests": {}})
         self.assertIn("ROADMAP : traite l'item `H17 — Compose` (Réconciliation Backstage V2, `docs/roadmap.md`)", item)
         self.assertIn("une doc seule ne compte pas", item)
         # 10-11/12 : H05 réimposé sans travail possible ; la consigne de parcage nomme le runbook lu.
-        self.assertIn("`| H17 — Compose | RUNTIME ou DÉCISION |", item)
+        self.assertIn("`| H17 — Compose | RUNTIME | blocage | docs/recettes/<item>.md |`", item)
         self.assertIn("docs/runbooks/2026-12-04-openclaw-roadmap-pass.md", item)
+        # Seule une action réservée se parque en DÉCISION ; le reste se tranche avec sa question en fin de PR.
+        self.assertIn("`DÉCISION (<catégorie>)`", item)
+        self.assertIn("## Questions", item)
 
 
     def test_retour_durable_prioritaire_et_non_autorisant(self):
