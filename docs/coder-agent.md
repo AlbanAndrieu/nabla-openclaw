@@ -157,6 +157,16 @@ restaurent l'arbre (`PRE_COMMIT : NOT_RUN` bloque aussi). Ils refusent aussi
 un `# ruff: noqa` (ou `flake8`) ajouté pour tout un fichier, et une section
 `## Preuves` qui ne cite pas le HEAD ou cite un PASS sur un autre SHA.
 
+Constat du 20/12 (scorecard, 32 PR sur 7 jours : efficacité 4,1/10) : les passes
+publiaient surtout du parquage. Une passe sans code n'ouvre pas de Draft
+(`DOC_SEULE`, #104). `report` refuse aussi plus de deux commits de documentation
+seule dans une passe (`COMMITS_DOCUMENTAIRES`, nabla-yubikey#25 en avait 8 sur 10)
+et plus de 120 lignes ajoutées sous `docs/runbooks/` (`RUNBOOK_VERBEUX`) : les
+commits sont sauvegardés, pas publiés. `start` affiche la tendance du job lue
+dans `~/.openclaw-scorecard.json`, écrit par `just pass-scorecard` sur la
+Workstation. Un job d'au moins 3 PR et d'efficacité inférieure à 3 reçoit
+`EFFICACITÉ_BASSE` : un item codable avec test, sinon un rapport sans commit.
+
 Manifeste : [`deploy/truenas/devbox/github-app-manifest.json`](../deploy/truenas/devbox/github-app-manifest.json),
 `public: false`, aucun webhook ni événement. Permissions, dérivées de ce que
 fait la devbox (clone, push de `openclaw/*`, `gh pr create --draft`,

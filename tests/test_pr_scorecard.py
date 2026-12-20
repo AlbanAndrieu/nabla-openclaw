@@ -1,6 +1,8 @@
 """Score de confiance et d'efficacité des PR de l'agent (scripts/coder/pr-scorecard.py)."""
 import importlib.util
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -73,6 +75,64 @@ class Scorecard(unittest.TestCase):
             self.assertEqual(triage.scorecard_line("r", f), "Tendance 7 j (job:r-roadmap-pass) : 2 PR")
             f.write_text("{")
             self.assertIn("NOT_RUN", triage.scorecard_line("r", f))
+
+
+    def test_low_efficiency_job_gets_a_code_only_instruction(self):
+        low = "Tendance 7 j (job:r-roadmap-pass) : 3 PR, confiance 9.0, efficacité 0.7, coût 1.97 USD"
+        self.assertIn("EFFICACITÉ_BASSE", triage.efficiency_note(low))
+        self.assertIsNone(triage.efficiency_note(low.replace("efficacité 0.7", "efficacité 8.1")))
+        self.assertIsNone(triage.efficiency_note(low.replace("3 PR", "2 PR")))  # trop peu de PR pour juger
+        self.assertIsNone(triage.efficiency_note("Tendance : NOT_RUN (aucun relevé pr-scorecard)"))
+
+
+class DocChurn(unittest.TestCase):
+    """nabla-yubikey#25 : commits « revérifier » sur des lots inchangés et runbook verbeux."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "r"
+        self.repo.mkdir()
+        # Le gabarit git global appelle pre-commit : un faux, neutre, pour ce dépôt jetable.
+        fake = Path(self.tmp.name) / "bin"
+        fake.mkdir()
+        (fake / "pre-commit").write_text("#!/bin/sh\nexit 0\n")
+        (fake / "pre-commit").chmod(0o755)
+        self.env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}")
+        self.git("init", "-q", "-b", "master")
+        self.commit({"scripts/a.py": "x = 1\n"}, "init")
+        self.start = self.git("rev-parse", "HEAD").strip()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo,
+                              env=self.env, check=True, capture_output=True, text=True).stdout
+
+    def commit(self, files, message):
+        for name, text in files.items():
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_text(text)
+        self.git("add", *files)
+        self.git("commit", "-q", "-m", message)
+
+    def test_code_pass_with_two_doc_commits_is_accepted(self):
+        self.commit({"scripts/a.py": "x = 2\n", "docs/roadmap.md": "lot 5\n"}, "fix: lot 5")
+        self.commit({"docs/roadmap.md": "lot 5 preuve\n"}, "docs: preuve")
+        self.commit({"README.md": "x\n"}, "docs: lien")
+        self.assertEqual(triage.doc_churn(self.repo, self.start), [])
+
+    def test_reverify_commits_and_long_runbook_are_refused(self):
+        for i in range(3):
+            self.commit({"docs/roadmap.md": f"lot {i} revérifié\n"}, f"docs: revérifier {i}")
+        self.commit({"docs/runbooks/pass.md": "constat\n" * 121}, "docs: runbook")
+        reasons = triage.doc_churn(self.repo, self.start)
+        self.assertTrue(any(r.startswith("COMMITS_DOCUMENTAIRES : 4 commits") for r in reasons), reasons)
+        self.assertTrue(any(r.startswith("RUNBOOK_VERBEUX : +121") for r in reasons), reasons)
+        self.assertIn(f"git reset --soft {self.start[:12]}", reasons[0])
+
+    def test_unreadable_history_blocks(self):
+        self.assertEqual(triage.doc_churn(self.repo, "0" * 40), ["journal documentaire de la passe non vérifié"])
 
 
 if __name__ == "__main__":
