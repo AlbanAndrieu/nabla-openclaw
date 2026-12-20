@@ -45,7 +45,10 @@ class CoderCron(unittest.TestCase):
                                      # 20/12: Claude no longer answers on the relay; Astra served these jobs by fallback.
                                      "security-audit-daily": "litellm-coder/gpt-6-astra",
                                      REFEREE: "litellm-coder/gpt-6-astra",
-                                     **{f"{r}-{ROADMAP}": "litellm-coder/gpt-6-astra" for r in REPOS}})
+                                     # 20/12 : plus de crédit Anthropic ; Codex, meilleur rapport du scorecard.
+                                     **{f"{r}-{ROADMAP}": "litellm-coder/gpt-5.3-codex" for r in REPOS},
+                                     # 20/12 : passe OpenSpec pilote, tâche documentaire vérifiée confiée à gpt-4.1.
+                                     "fastapi-sample-openspec-pass": "litellm-coder/gpt-4.1"})
         for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
             provider, _, model = ref.partition("/")
             self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
@@ -164,10 +167,16 @@ class RoadmapPassCron(unittest.TestCase):
             with self.subTest(repo=repo):
                 # 20/12 : deux passes par jour pour les jobs peu efficaces (scorecard), toutes les 3 h sinon.
                 hours = "9,18" if repo in ("nabla-compose", "fastapi-sample", "nabla-site-bababou") else "8-23/3"
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ {hours} \* \* \*" timeout=1440 model=litellm-coder/gpt-6-astra ;;')
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ {hours} \* \* \*" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertNotIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)
+        # Pré-triage sans modèle (20/12) : chaque passe roadmap porte son script de condition.
+        self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.trigger.js', script)
+        self.assertIn('trigger="--trigger-script $trigger_path"', script)
+        self.assertIn("${thinking:+--thinking $thinking} $trigger", script)
+        trigger = (ROOT / "policies/cron/roadmap-pass.trigger.js").read_text(encoding="utf-8")
+        self.assertIn('"/home/coder/bin/pass-triage precheck <repo>"', trigger)
         message = (ROOT / "policies/cron/roadmap-pass.message.md").read_text(encoding="utf-8")
         flat = " ".join(message.split())
         self.assertLess(flat.index("Première action"), flat.index("Deuxième action"))
@@ -179,7 +188,7 @@ class RoadmapPassCron(unittest.TestCase):
 
     def test_runs_avoid_the_night_io_stall_two_at_a_time(self):
         jobs = schedules()
-        self.assertEqual(len(jobs), len(REPOS) + 3)
+        self.assertEqual(len(jobs), len(REPOS) + 4)  # + audit, arbitre, amélioration quotidienne, OpenSpec
         runs = [(name, start, start + t) for name, (starts, t) in jobs.items() for start in starts]
         # A run started late in the evening still holds its sandbox after midnight.
         day = 24 * 60
@@ -264,3 +273,15 @@ class GatewaySchedules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenSpecPass(unittest.TestCase):
+    """20/12 : passe OpenSpec pilote, qui tire des specs vérifiables des tests existants."""
+
+    def test_message_uses_the_engine_and_keeps_the_guardrails(self):
+        script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
+        self.assertIn('sed "s/<repo>/${name%-openspec-pass}/g" policies/cron/openspec-pass.message.md', script)
+        message = " ".join((ROOT / "policies/cron/openspec-pass.message.md").read_text(encoding="utf-8").split())
+        self.assertIn("`/home/coder/bin/pass-triage spec-start <repo>`", message)
+        self.assertIn("fichier hors `openspec/`", message)
+        self.assertIn("Jamais de push sur `master`, de force, de merge de PR", message)

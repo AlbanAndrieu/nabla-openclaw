@@ -63,6 +63,7 @@ class Flow(unittest.TestCase):
         self.env={**os.environ,'PATH':str(self.bin)+':'+os.environ['PATH'],'FAKE':str(self.fake),
                   'CLONE_REPO':str(self.bin/'clone-repo'),'PASS_TRIAGE_WAIT':'0.3',
                   'PASS_TRIAGE_PROMETHEUS':'http://127.0.0.1:9','GIT_CONFIG_GLOBAL':str(d/'gitconfig'),
+                  'PASS_TRIAGE_STATE':str(d/'state'),'PASS_TRIAGE_REMOTE':str(self.fake/'origin.git'),
                   'GIT_CONFIG_NOSYSTEM':'1','GIT_AUTHOR_NAME':'fixture','GIT_AUTHOR_EMAIL':'fixture@example.invalid',
                   'GIT_COMMITTER_NAME':'fixture','GIT_COMMITTER_EMAIL':'fixture@example.invalid'}
         self.src=d/'src'; self.src.mkdir()
@@ -400,6 +401,85 @@ class Flow(unittest.TestCase):
         self.run_triage('check'); out = self.run_triage('report')
         self.assertIn('DOC_SEULE', out); self.assertNotIn('PUBLICATION_AUTORISÉE', out)
         self.assertNotIn('gh pr create', out); self.assertIn('SAUVEGARDE :', out)
+
+    def precheck(self):
+        return self.run_triage('precheck').strip()
+
+    def test_idle_pass_skips_the_next_until_master_or_a_pr_changes(self):
+        # 20/12 : trois passes vides d'affilée sur nabla-compose réveillaient le modèle pour rien.
+        self.assertIn('FIRE (aucune passe à vide', self.precheck())
+        self.run_triage('start'); self.run_triage('check')
+        self.assertIn('Pré-triage : passe à vide mémorisée', self.run_triage('report'))
+        self.assertTrue(self.precheck().startswith('PRECHECK : IDLE'))
+        self.data(prs=[self.pr('feat/other')])
+        self.assertIn('FIRE (master ou PR ouvertes modifiés', self.precheck())
+        self.data(prs=[])
+        self.assertTrue(self.precheck().startswith('PRECHECK : IDLE'))
+        self.advance_master('docs/other.md', 'x\n', 'docs: master advanced')
+        self.assertIn('FIRE (master ou PR ouvertes modifiés', self.precheck())
+
+    def test_a_pass_that_produced_work_is_never_idle(self):
+        self.run_triage('start'); self.run_triage('check'); self.run_triage('report')
+        self.assertTrue(self.precheck().startswith('PRECHECK : IDLE'))
+        self.run_triage('start'); self.commit(); self.run_triage('check')
+        self.assertNotIn('passe à vide mémorisée', self.run_triage('report'))
+        self.assertIn('FIRE (aucune passe à vide', self.precheck())
+
+    def test_idle_expires_and_unreadable_github_fires(self):
+        self.run_triage('start'); self.run_triage('check'); self.run_triage('report')
+        path = Path(self.env['PASS_TRIAGE_STATE'])/self.repo/'idle.json'
+        idle = json.loads(path.read_text())
+        self.data(pr_fail=True)
+        self.assertIn('FIRE (master ou PR ouvertes illisibles', self.precheck())
+        self.data(pr_fail=False)
+        path.write_text(json.dumps(dict(idle, at=idle['at'] - 25 * 3600)))
+        self.assertIn('FIRE (dernière passe à vide il y a plus de 24 h', self.precheck())
+
+    def write_spec(self, ref, extra=''):
+        spec = self.clone/'openspec/specs/x/spec.md'; spec.parent.mkdir(parents=True, exist_ok=True)
+        spec.write_text('# x\n\n## Purpose\nContrat de x.\n\n## Requirements\n\n### Requirement: x passe\n'
+                        f'Le système DOIT passer.\n\n#### Scenario: cas nominal\n- **WHEN** on lance `{ref}`\n- **THEN** il passe\n')
+        self.git(self.clone, 'add', '.'); self.git(self.clone, 'commit', '-qm', 'docs(openspec): spec x' + extra)
+
+    def test_openspec_pass_turns_an_uncited_test_into_a_spec(self):
+        # 20/12 (propriétaire) : tirer des specs OpenSpec vérifiables des tests existants.
+        out = self.run_triage('spec-start')
+        self.assertIn('ITEM : OPENSPEC : capacité `x` ← `tests/test_x.py`', out)
+        self.assertIn('openclaw/openspec-pass-', self.git(self.clone, 'branch', '--show-current'))
+        self.write_spec('tests/test_x.py::test_x')
+        out = self.run_triage('check'); self.assertIn('OPENSPEC : capacité `x` ← `unit-tests/x.test.mjs`', out)
+        out = self.run_triage('report')
+        self.assertNotIn('SPEC_', out); self.assertNotIn('DOC_SEULE', out); self.assertIn('PUBLICATION_AUTORISÉE', out)
+
+    def test_openspec_commits_are_not_documentary_noise(self):
+        # #105 refuse plus de 2 commits de documentation seule ; une passe OpenSpec n'écrit que des specs.
+        self.run_triage('spec-start')
+        for i in range(3):
+            self.write_spec('tests/test_x.py::test_x', f' {i}')
+            (self.clone/'openspec/specs/x/spec.md').write_text((self.clone/'openspec/specs/x/spec.md').read_text() + f'\n<!-- {i} -->\n')
+            self.git(self.clone, 'commit', '-qam', f'docs(openspec): retouche {i}')
+        self.run_triage('check'); out = self.run_triage('report')
+        self.assertNotIn('COMMITS_DOCUMENTAIRES', out); self.assertIn('PUBLICATION_AUTORISÉE', out)
+        # Négatif : la même série dans une passe roadmap reste du bruit documentaire.
+        self.assertIn('COMMITS_DOCUMENTAIRES', self.roadmap_doc_noise())
+
+    def roadmap_doc_noise(self):
+        self.git(self.clone, 'switch', '-q', 'master')
+        shutil.rmtree(self.ws/'triage')
+        self.run_triage('start')
+        for i in range(3):
+            (self.clone/f'docs/n{i}.md').write_text('n\n'); self.git(self.clone, 'add', '.')
+            self.git(self.clone, 'commit', '-qm', f'docs: note {i}')
+        self.run_triage('check')
+        return self.run_triage('report')
+
+    def test_openspec_scenario_must_cite_an_existing_test_and_stay_in_scope(self):
+        self.run_triage('spec-start')
+        self.write_spec('tests/test_x.py::test_absent')
+        (self.clone/'app.js').write_text('const x = 9;\n'); self.git(self.clone, 'commit', '-qam', 'fix: hors périmètre')
+        self.run_triage('check'); out = self.run_triage('report')
+        self.assertIn('SPEC_TEST_INCONNU', out); self.assertIn('HORS_PÉRIMÈTRE_OPENSPEC : app.js', out)
+        self.assertNotIn('PUBLICATION_AUTORISÉE', out)
 
     def test_a_pass_iterates_on_the_same_branch_within_the_bound(self):
         # 16/12 : après un check PASS, l'item suivant vient dans la même passe et la même PR.

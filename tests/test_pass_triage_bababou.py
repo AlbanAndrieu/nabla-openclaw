@@ -341,7 +341,7 @@ class Legacy:
         bin_dir.mkdir()
         (self.base / "gitconfig").write_text("")
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": str(self.base / "gitconfig"),
-                    "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.base), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                    "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.base), "PASS_TRIAGE_REMOTE": str(self.base / "absent.git"), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
                     **{k: str(self.base / (k.lower() + ".json")) for k in ("GH_PRS", "GH_MASTER", "GH_CURRENT")}}
         for name, body in (("gh", LEGACY_GH), ("just", f"#!/bin/sh\nexit {gate}\n")):

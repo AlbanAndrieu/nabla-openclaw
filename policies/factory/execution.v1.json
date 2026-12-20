@@ -16,7 +16,8 @@
     "fastapi-sample-roadmap-pass": "roadmap-pass",
     "nabla-site-alban-roadmap-pass": "roadmap-pass",
     "nabla-site-bababou-roadmap-pass": "roadmap-pass",
-    "nabla-yubikey-roadmap-pass": "roadmap-pass"
+    "nabla-yubikey-roadmap-pass": "roadmap-pass",
+    "fastapi-sample-openspec-pass": "openspec-pass-specs-only"
   },
   "api_revisions": {
     "openhands": "5e7f386cc462f7f4b41ed9fe05489cd397580c66",

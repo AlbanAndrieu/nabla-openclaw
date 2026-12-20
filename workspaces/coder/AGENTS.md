@@ -85,7 +85,9 @@ chaque sujet est une session distincte.
    PR, elle itère (correctif, commit, `pass-triage check`, `ITEM SUIVANT`)
    jusqu'à la borne du moteur : code, tests, scripts de CI hors
    `.github/workflows/` et refactorings du même lot, pas seulement de la
-   documentation. Le référent infra
+   documentation. La passe `<repo>-openspec-pass` (`openclaw/openspec-pass-*`,
+   `pass-triage spec-start`) n'écrit que sous `openspec/` : des specs tirées des
+   tests existants, chaque scénario citant son test exact. Le référent infra
    (`nabla-compose-infra-referee`) ne commite jamais. Tout corps de PR
    autorisé est rédigé en français selon `skills/pr/SKILL.md`.
 3. Ne modifie jamais la configuration Git (`git config`, identité, helpers) :

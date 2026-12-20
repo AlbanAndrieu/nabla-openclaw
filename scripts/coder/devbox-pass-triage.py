@@ -537,7 +537,7 @@ def classify_prs(prs, branch):
     return rows
 
 
-def prepare_branch(clone, today, sources=()):
+def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
     """Choose an existing compatible Draft before creating a branch. Fail closed."""
     if not clean(clone):
         return {"error": "ARBRE_NON_COMMITÉ ou état Git inaccessible"}
@@ -552,7 +552,7 @@ def prepare_branch(clone, today, sources=()):
         return {"error": "PR_GUARD_BASE_MISSING"}
     drafts = [p for p in prs if not p.get("isCrossRepository") and p.get("isDraft") is True
               and p.get("baseRefName") == "master"]
-    own = [p for p in drafts if p.get("headRefName", "").startswith("openclaw/roadmap-pass-")]
+    own = [p for p in drafts if p.get("headRefName", "").startswith(prefix)]
     # Sans Draft de passe, la passe rejoint la Draft qui modifie déjà une source de roadmap
     # au lieu d'en ouvrir une autre (nabla-compose #634 doublonnait #636, 16/12). Les autres
     # PR ne bloquent pas la passe (#565-#567, 08-11/12) et la publication refuse leurs fichiers.
@@ -561,7 +561,7 @@ def prepare_branch(clone, today, sources=()):
     # les autres restent ouvertes et intactes.
     pr = max(own or shared, key=lambda p: p["number"], default=None)
     if not pr:
-        branch = f"openclaw/roadmap-pass-{today}"
+        branch = f"{prefix}{today}"
         code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
         if code:
             return {"error": "PR_GUARD_GITHUB_UNAVAILABLE : ls-remote"}
@@ -1052,6 +1052,62 @@ def pr_fix(repo, p, today, branch):
             "Réconcilier le propriétaire de la PR ; aucune nouvelle PR ni écriture concurrente.")
 
 
+TEST_FILE = re.compile(r"(?:^|/)(?:tests|unit-tests)/(?:.*/)?(?:test_[^/]+\.py|[^/]+\.test\.(?:mjs|ts|js))$")
+SPEC_REF = re.compile(r"`([A-Za-z0-9_./-]+\.(?:py|mjs|ts|js))::([^`]+)`")
+
+
+def spec_texts(clone):
+    """Specs OpenSpec du dépôt au HEAD : {chemin: texte} (specs/ et changes/)."""
+    code, out = git(clone, "ls-files", "-z", "openspec")
+    paths = [p for p in out.split("\0") if p.endswith("/spec.md")] if code == 0 else []
+    return {p: git(clone, "show", f"HEAD:{p}")[1] for p in paths}
+
+
+def spec_targets(clone):
+    """Fichiers de test du HEAD qu'aucune spec OpenSpec ne cite encore, dans un ordre stable."""
+    code, out = git(clone, "ls-files", "-z")
+    texts = "\n".join(spec_texts(clone).values())
+    return sorted(p for p in out.split("\0") if TEST_FILE.search(p) and p not in texts) if code == 0 else []
+
+
+def spec_item(repo, clone):
+    """Passe OpenSpec (20/12) : les tests décrivent déjà le comportement réel ; on en tire les specs."""
+    targets = spec_targets(clone)
+    if not targets:
+        return "NONE : chaque fichier de test est déjà cité par une spec OpenSpec"
+    test = targets[0]
+    name = Path(test).name.removeprefix("test_").split(".")[0].replace("_", "-").lower()
+    return (f"OPENSPEC : capacité `{name}` ← `{test}` ({len(targets)} fichiers de test sans spec) ; "
+            f"cd {repo} && lire `{test}` puis écrire `openspec/specs/{name}/spec.md` en français "
+            "(mots-clés OpenSpec en anglais : `## Purpose`, `## Requirements`, `### Requirement:`, `#### Scenario:`) ; "
+            f"une exigence par comportement testé, chaque scénario cite son test exact (`{test}::<nom du test>`) ; "
+            f"aucune exigence sans test, aucun fichier hors `openspec/` ; commit, puis /home/coder/bin/pass-triage check {repo}")
+
+
+def spec_violations(clone):
+    """Contrat des specs de base : structure OpenSpec et scénarios rattachés à un test existant."""
+    reasons = []
+    for path, text in spec_texts(clone).items():
+        if not path.startswith("openspec/specs/"):
+            continue  # les changements en cours appartiennent au propriétaire
+        if "### Requirement:" not in text or "#### Scenario:" not in text:
+            reasons.append(f"SPEC_INVALIDE : {path} : `### Requirement:` ou `#### Scenario:` absent")
+            continue
+        for block in text.split("#### Scenario:")[1:]:
+            block = re.split(r"^#{2,4} ", block, maxsplit=1, flags=re.M)[0]
+            title = block.strip().splitlines()[0] if block.strip() else "?"
+            refs = SPEC_REF.findall(block)
+            if not refs:
+                reasons.append(f"SPEC_SANS_TEST : {path} : scénario « {title[:60]} » sans `fichier::test`")
+            for file, name in refs:
+                code, body = git(clone, "show", f"HEAD:{file}")
+                leaf = name.split("::")[-1].split("[")[0].strip()
+                found = re.search(rf"\bdef {re.escape(leaf)}\b", body) if file.endswith(".py") else leaf in body
+                if code or not leaf or not found:
+                    reasons.append(f"SPEC_TEST_INCONNU : {path} : `{file}::{name}` introuvable au HEAD")
+    return reasons[:10]
+
+
 def choose_item(repo, st, chk):
     """Exactly one action, in owner order; unknown evidence is not success."""
     check_cmd = f"/home/coder/bin/pass-triage check {repo}"
@@ -1066,6 +1122,8 @@ def choose_item(repo, st, chk):
         return f"CONFLIT_BRANCHE : cd {repo} && git status --short ; réconcilier avec le propriétaire, aucun merge automatique"
     if chk.get("status") not in ("PASS", "NO_CHANGES"):
         return f"PORTE : {chk.get('status', 'NOT_RUN')} ; lire le journal, corriger la cause, commit, puis {check_cmd}"
+    if st.get("mode") == "openspec" and st.get("clone"):
+        return spec_item(repo, Path(st["clone"]))
     red = [k for k, v in chk.get("tests", {}).items() if v != "VERT"]
     if red:
         # The key comes from CI logs: quote before emitting a command.
@@ -1201,6 +1259,8 @@ def selection_reason(item, st):
         if target:
             return f"premier item ouvert non parqué selon l'ordre des sources : {target['source']}:{target.get('line', '?')} ; {target['id']} — {target['title']}"
         return "cible de code ou sources de roadmap restantes ; justification métier à lire dans la source"
+    if item.startswith("OPENSPEC"):
+        return "premier fichier de test, dans l'ordre alphabétique, qu'aucune spec OpenSpec ne cite encore"
     if item.startswith("ATTENTE_EXTERNE"):
         return "aucun item identifié comme réalisable dans les sources non parquées"
     if item.startswith("NONE"):
@@ -1220,15 +1280,18 @@ def ci_line(ci, tests=None):
     return "non verte : " + " ; ".join(parts)
 
 
-def triage(repo, root, clone, tdir, phase):
+def triage(repo, root, clone, tdir, phase, mode="roadmap"):
     phase("clone")
     if not (clone / ".git").exists():
         code, out = run([CLONE_REPO, repo], root, 600)
         if code or not (clone / ".git").exists():
             return {"text": f"ITEM : BLOQUÉ : clone-repo {repo} a échoué (code {code})"}
-    st = {"repo": repo, "started": int(time.time()), "today": time.strftime("%Y%m%d")}
+    st = {"repo": repo, "started": int(time.time()), "today": time.strftime("%Y%m%d"), "mode": mode, "clone": str(clone)}
     phase("branche de passe")
-    st.update(prepare_branch(clone, st["today"], REPOS[repo].sources))
+    if mode == "openspec":
+        st.update(prepare_branch(clone, st["today"], (), "openclaw/openspec-pass-"))
+    else:
+        st.update(prepare_branch(clone, st["today"], REPOS[repo].sources))
     if "error" in st:
         return {"text": f"ITEM : BLOQUÉ : {st['error']}"}
     phase("PR ouvertes et CI de master")
@@ -1295,6 +1358,60 @@ def doc_churn(clone, start):
 
 
 SCORECARD = Path("/home/coder/.openclaw-scorecard.json")
+# Pré-triage sans modèle (20/12) : chaque passe tourne dans un espace de sandbox neuf, l'état
+# « passe à vide » vit donc hors de l'espace de travail. Les remotes se lisent sans clone.
+IDLE_DIR = Path(os.environ.get("PASS_TRIAGE_STATE", str(Path.home() / ".pass-triage")))
+REMOTE_URL = os.environ.get("PASS_TRIAGE_REMOTE", "https://github.com/AlbanAndrieu/{repo}.git")
+IDLE_HOURS = 24
+
+
+def fingerprint(repo):
+    """Empreinte de ce qui peut rendre une passe utile : master et PR ouvertes (têtes, CI, activité).
+
+    None si GitHub est illisible : le pré-triage lance alors la passe plutôt que la masquer.
+    """
+    code, out = run(["git", "ls-remote", REMOTE_URL.format(repo=repo), "refs/heads/master"], Path.home(), 20)
+    prs = gh_json(Path.home(), "pr", "list", "--repo", f"AlbanAndrieu/{repo}", "--state", "open", "--limit", "100",
+                  "--json", "number,headRefOid,updatedAt,statusCheckRollup")
+    if code or not out.split() or not isinstance(prs, list) or len(prs) >= 100:
+        return None
+    rows = sorted([p.get("number"), p.get("headRefOid"), p.get("updatedAt"),
+                   sorted(str(c.get("conclusion") or c.get("state") or "") for c in p.get("statusCheckRollup") or [])]
+                  for p in prs if isinstance(p, dict))
+    return hashlib.sha256(json.dumps([out.split()[0], rows]).encode()).hexdigest()
+
+
+def precheck(repo, now=None):
+    """Une ligne `PRECHECK : IDLE|FIRE (raison)` en quelques secondes, sans modèle ni clone.
+
+    IDLE seulement si la dernière passe n'a rien produit, il y a moins de IDLE_HOURS, et que
+    master et les PR ouvertes n'ont pas bougé depuis. Tout doute lance la passe.
+    """
+    idle = load(IDLE_DIR / repo / "idle.json") or {}
+    age = (now or time.time()) - idle.get("at", 0)
+    if not idle.get("fingerprint"):
+        return "PRECHECK : FIRE (aucune passe à vide enregistrée)"
+    if not 0 <= age < IDLE_HOURS * 3600:
+        return f"PRECHECK : FIRE (dernière passe à vide il y a plus de {IDLE_HOURS} h)"
+    current = fingerprint(repo)
+    if current is None:
+        return "PRECHECK : FIRE (master ou PR ouvertes illisibles)"
+    if current != idle["fingerprint"]:
+        return "PRECHECK : FIRE (master ou PR ouvertes modifiés depuis la passe à vide)"
+    return (f"PRECHECK : IDLE (rien n'a changé depuis la passe à vide du "
+            f"{time.strftime('%d/%m %H:%M', time.localtime(idle['at']))}, item {idle.get('item', '?')[:60]})")
+
+
+def record_idle(repo, idle, item):
+    """Mémorise une passe sans travail pour le pré-triage, ou l'oublie dès qu'elle a produit."""
+    path = IDLE_DIR / repo / "idle.json"
+    current = fingerprint(repo) if idle else None
+    if current:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        save(path, {"at": int(time.time()), "fingerprint": current, "item": item})
+        return True
+    path.unlink(missing_ok=True)
+    return False
 
 
 def scorecard_line(repo, path=SCORECARD):
@@ -1367,9 +1484,16 @@ def report(repo, context=None):
         reasons.append("CONSOLIDATION_REQUISE : actualiser la preuve du lot dans " + ", ".join(due))
     # 20/12 : 40 % des PR des passes ne touchaient que la documentation. Une passe sans
     # code ne crée pas de Draft ; ses commits sont sauvegardés (voir push_backup).
-    doc_only = not local and bool(changed) and not code
-    if not local and diff_code == 0:
+    openspec = st.get("mode") == "openspec"
+    doc_only = not local and bool(changed) and not code and not openspec
+    # Une passe OpenSpec ne produit que des specs : le refus du bruit documentaire ne la vise pas.
+    if not local and diff_code == 0 and not openspec:
         reasons += doc_churn(clone, st["start_head"])
+    if openspec:
+        reasons += spec_violations(clone)
+        outside = [path for path in changed if not path.startswith("openspec/")]
+        if outside:
+            reasons.append("HORS_PÉRIMÈTRE_OPENSPEC : " + ", ".join(outside[:5]))
     full = local and fastapi_pilot(st) and (bool(st.get("pr_number")) or sha != base)
     if full and proof.get("l2") != "PASS":
         reasons.append("qualité L2 non vérifiée")
@@ -1458,7 +1582,7 @@ def report(repo, context=None):
     if not local and st.get("feedback") is None:
         reasons.append("lecture des retours PR non vérifiée")
     silence = not local and not reasons and not changed and not prs and st["item"].startswith("NONE :")
-    icon = "✅" if code and not reasons else "⚠️"
+    icon = "✅" if (code or openspec and changed) and not reasons else "⚠️"
     log_code, commits = git(clone, "log", "--no-merges", "--format=%h" if local else "--format=%h %s", f"{st['start_head']}..HEAD")
     if log_code:
         commits = "NOT_RUN"
@@ -1515,6 +1639,11 @@ def report(repo, context=None):
             else "SAUVEGARDE_REFUSÉE : garde-fou de publication, commits conservés localement"))
     if rc == 0 and remote.get(f"refs/heads/{base_branch}") not in (None, base) and not local:
         out.append(f"BASE_AVANCÉE : /home/coder/bin/pass-triage check {repo} rejoue les commits de la passe sur {base_branch}, puis relancer report")
+    # Passe sans commit ni publication en attente : la suivante est sautée sans modèle
+    # tant que master et les PR ouvertes ne bougent pas (precheck, 24 h au plus).
+    # Seule la passe roadmap pilote le pré-triage : une passe OpenSpec vide ne dit rien de la roadmap.
+    if not local and not openspec and record_idle(repo, bool(sha) and sha == st["start_head"] and not local_ahead and not draft_due, st["item"]):
+        out.append(f"Pré-triage : passe à vide mémorisée ; la suivante ne réveille le modèle que si master ou une PR ouverte changent (au plus {IDLE_HOURS} h)")
     if silence:
         out.append("FINAL : NO_REPLY")
     return "\n".join(out)
@@ -2012,6 +2141,13 @@ def main(argv):
             return local_main(argv[1], argv[3])
         if argv[4] == "--plugin" and argv[5]:
             return local_main(argv[1], argv[3], argv[5])
+    if len(argv) == 3 and argv[1] == "precheck":
+        repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
+        if repo not in REPOS:
+            print(f"pass-triage: {repo} is not an agent repository", file=sys.stderr)
+            return 2
+        print(precheck(repo))
+        return 0
     if len(argv) == 3 and argv[1] == "pr-guard":
         reasons = pr_guard(argv[2], Path.cwd())
         for reason in reasons:
@@ -2026,8 +2162,8 @@ def main(argv):
         result = job(tdir / "publish.json", lambda phase: {"text": publish(repo, clone, tdir, argv[4], argv[6])}, fresh=True)
         print(result["text"])
         return 0 if result["text"].startswith(("PR_DRAFT", "EN_COURS")) else 1
-    if len(argv) != 3 or argv[1] not in ("start", "check", "report"):
-        print("usage: pass-triage start|check|report <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
+    if len(argv) != 3 or argv[1] not in ("start", "spec-start", "check", "report"):
+        print("usage: pass-triage start|spec-start|check|report|precheck <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
         return 2
     repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
     if repo not in REPOS:
@@ -2035,7 +2171,8 @@ def main(argv):
         return 2
     root, clone, tdir = where(repo)
     start_path = tdir / "start.json"
-    if argv[1] == "start":
+    if argv[1] in ("start", "spec-start"):
+        mode = "openspec" if argv[1] == "spec-start" else "roadmap"
         if (load(start_path) or {}).get("result") and not busy(start_path):
             st = load(tdir / "state.json") or {}
             if not clean(clone):
@@ -2046,7 +2183,7 @@ def main(argv):
                     or ref(clone, "origin/master") != st["base"]):
                 print(f"ITEM : BLOCAGE_CACHE : HEAD/branche/base changé ; /home/coder/bin/pass-triage check {repo}")
                 return 0
-        print(job(start_path, lambda phase: triage(repo, root, clone, tdir, phase))["text"])
+        print(job(start_path, lambda phase: triage(repo, root, clone, tdir, phase, mode))["text"])
     elif busy(start_path):
         print("EN_COURS : relance exactement la même commande")
     elif argv[1] == "check":
