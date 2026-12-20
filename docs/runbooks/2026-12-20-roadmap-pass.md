@@ -8,6 +8,7 @@ du code : ils ne sont plus parqués et redeviennent des items de passe.
 
 | item | classe | blocage | fiche de recette ou question |
 |---|---|---|---|
+| GOOGLE-01 | RUNTIME | API et UI ACCEPTED ; reste le client CLI de GOOGLE-02 | docs/recettes/google-02.md |
 | GOOGLE-02 | RUNTIME | jeton Gateway et lecture privée sur la Workstation | docs/recettes/google-02.md |
 | Vérifier aussi Fluid Provisioned Memory | RUNTIME | CLI Vercel authentifiée sur la Workstation | docs/recettes/vercel-fluid-memory.md |
 | SF-01 | RUNTIME | commentaire du propriétaire sur une Draft | docs/recettes/sf-01.md |
