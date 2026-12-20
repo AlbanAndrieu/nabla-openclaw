@@ -167,7 +167,7 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   bundles natifs, runner et vérificateur indépendant avant réception. Arrêt
   de tous les anciens cron/écrivains, backup et révocation avant activation,
   rollback sans coexistence. Responsable : mainteneurs OpenClaw/Compose.
-- [ ] **SF-05 — pilote DEPLOYED 07/12, ACCEPTED NOT_RUN** : [OpenHands sur Talos](https://github.com/AlbanAndrieu/nabla-compose/tree/feat/openhands-talos-20261206/kubernetes/openhands)
+- [ ] **SF-05 — pilote DEPLOYED 07/12 ; tâche de bout en bout ACCEPTED le 20/12 ([nabla-site-alban#415](https://github.com/AlbanAndrieu/nabla-site-alban/pull/415), PR Draft ouverte par OpenHands sur gpt-4.1) ; migration des jobs NOT_RUN** : [OpenHands sur Talos](https://github.com/AlbanAndrieu/nabla-compose/tree/feat/openhands-talos-20261206/kubernetes/openhands)
   installé (canvas `taloswk01`, worker `taloswk02`, deny-all, sans LLM ni GitHub) ;
   aucun job déplacé, Gateway seule factory active. Cible : OpenHands Community
   (chart Helm) sur Talos, une instance privée mono-utilisateur, workers CPU
