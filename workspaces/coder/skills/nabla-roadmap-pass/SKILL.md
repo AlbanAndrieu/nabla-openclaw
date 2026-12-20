@@ -132,9 +132,10 @@ Depuis la racine : `/home/coder/bin/pass-triage report <repo>`.
 Recopie ses faits et sa décision de sortie finale, sans recalculer l'icône.
 Un résultat en cours demande un nouvel appel d'outil, pas une conclusion.
 Ne confonds pas `CODED`, `TESTED`, `DEPLOYED`, `ACCEPTED` et `NOT_RUN`.
-Dans Telegram : objectif métier et pourquoi, résultat et PR, vérification
-du code en français (hors ligne = sans recette matérielle ni déploiement),
-reste à faire avec raison et responsable. Expliquer les termes au premier
+Dans Telegram, au format du message du job : titre d'état en une ligne
+(icône, dépôt, résultat), lien cliquable vers la PR, objectif métier et
+pourquoi, vérification du code en français (hors ligne = sans recette
+matérielle ni déploiement), reste à faire avec raison et responsable. Expliquer les termes au premier
 emploi. Ne pas recopier une erreur de publication résolue (ex. GraphQL)
 comme un problème utilisateur. Respecter les faits du moteur ; écrire
 les détails de preuve dans le corps PR et les commentaires pertinents.

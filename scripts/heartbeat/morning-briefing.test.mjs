@@ -12,10 +12,11 @@ test("infra: counts, Workstation first, failing Gatus probes on one line", () =>
   const probes = ["a", "b", "c", "d"].map((n) => [`gatus:${n}`, "warn", `Sonde Gatus apps/${n} en échec`]);
   const lines = infraLines([["hosts:Workstation:metrics", "unknown", "Workstation : CPU, RAM et disque non collectés par Prometheus"],
     ["smart:x", "crit", "Disque sda : SMART en échec (Scrutiny)"], ...probes]);
-  assert.deepEqual(lines, ["🔴 1 · 🟠 1 · ⚪ 1",
+  assert.deepEqual(lines, ["🔴 1 critique · 🟠 1 à surveiller · ⚪ 1 non vérifiée",
     "Workstation :", "⚪ Workstation : CPU, RAM et disque non collectés par Prometheus",
     "TrueNAS et services :", "🔴 Disque sda : SMART en échec (Scrutiny)",
-    "🟠 4 sondes Gatus en échec : apps/a, apps/b, apps/c, apps/d"]);
+    "🟠 4 sondes Gatus en échec : apps/a, apps/b, apps/c, apps/d",
+    "🔗 [Grafana](https://grafana.albandrieu.com) · [Scrutiny](https://scrutiny.albandrieu.com) · [Gatus](https://gatus.albandrieu.com)"]);
   assert.deepEqual(infraLines([]), ["✅ RAS"]);
 });
 
@@ -24,9 +25,10 @@ test("infra: one line per alert name, hosts without anomaly omitted", () => {
     `Alerte NablaExporterTargetDown (${job})`];
   assert.deepEqual(infraLines([down("opensearch"), down("haproxy"),
     ["alerts:alertname=NodeDown,instance=172.17.0.57:9100", "crit", "Alerte NodeDown (workstation_node)"]]), [
-    "🔴 1 · 🟠 1",
+    "🔴 1 critique · 🟠 1 à surveiller",
     "Workstation :", "🔴 Alerte NodeDown (workstation_node)",
-    "TrueNAS et services :", "🟠 Alerte NablaExporterTargetDown : opensearch, haproxy"]);
+    "TrueNAS et services :", "🟠 Alerte NablaExporterTargetDown : opensearch, haproxy",
+    "🔗 [Alertes Prometheus](https://prometheus.albandrieu.com/alerts)"]);
 });
 
 test("source failure shows the tool's last stderr line, account masked", async () => {
@@ -59,7 +61,7 @@ test("slack: member channels and DMs of the last 24 h, oldest first", async () =
   assert.ok(!calls.some(([, id]) => id === "C2"));
 });
 
-test("coder: roadmap passes of the last 24 h, silent ones counted, PRs without links", () => {
+test("coder: roadmap passes of the last 24 h, silent ones counted, PRs as rebuilt links", () => {
   const now = Date.parse("2026-11-28T07:00:00Z");
   const pass = (repo, hoursAgo, status, summary) => ({ jobName: `${repo}-roadmap-pass`, ts: now - hoursAgo * 3600_000, status, summary });
   assert.deepEqual(coderPassLines([
@@ -69,7 +71,7 @@ test("coder: roadmap passes of the last 24 h, silent ones counted, PRs without l
     pass("nabla-site-alban", 4, "error", "cron: isolated agent setup timed out"),
     pass("nabla-compose", 30, "ok", "https://github.com/AlbanAndrieu/nabla-compose/pull/1"),
     { jobName: "fastapi-sample-daily-improvement", ts: now, status: "ok", summary: "NO_REPLY" },
-  ], now), ["Passes de roadmap depuis 24 h : 4, dont 1 en échec et 1 sans nouveauté", "PR citées : fastapi-sample#461"]);
+  ], now), ["Passes de roadmap depuis 24 h : 4, dont 1 en échec et 1 sans nouveauté", "PR citées : [fastapi-sample#461](https://github.com/AlbanAndrieu/fastapi-sample/pull/461)"]);
   assert.deepEqual(coderPassLines(null, now), ["⚪ Passes de roadmap : non mesurées"]);
   assert.deepEqual(coderPassLines([], now), ["⚪ Passes de roadmap : aucune depuis 24 h"]);
 });

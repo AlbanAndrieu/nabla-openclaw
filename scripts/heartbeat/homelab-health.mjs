@@ -34,6 +34,17 @@ export let coderRunsSeen = null;
 const ICON = { crit: "🔴", warn: "🟠", unknown: "⚪" };
 const RANK = { crit: 0, warn: 1, unknown: 2 };
 const MAX_LINES = 40;
+// Tableau de bord à ouvrir pour chaque contrôle : hostnames publics du catalogue nabla-compose
+// (catalog/generated/entities.json), derrière Cloudflare Access. Sans interface exposée, pas de lien.
+const GRAFANA = ["Grafana", "https://grafana.albandrieu.com"];
+export const DASHBOARDS = {
+  alerts: ["Alertes Prometheus", "https://prometheus.albandrieu.com/alerts"],
+  targets: ["Cibles Prometheus", "https://prometheus.albandrieu.com/targets"],
+  hosts: GRAFANA, services: GRAFANA, backup: GRAFANA,
+  gatus: ["Gatus", "https://gatus.albandrieu.com"],
+  docker: ["Portainer", "https://portainer.albandrieu.com"],
+  smart: ["Scrutiny", "https://scrutiny.albandrieu.com"],
+};
 // Gateway CLI of the packaged image (`cd /app && node openclaw.mjs`). Not read from
 // $OPENCLAW_CLI: OpenClaw's exec tool sets it to "1" as a child-shell marker, so the
 // heartbeat ran `node 1` and the coderruns check never worked (25/11).
@@ -343,9 +354,10 @@ export function diff(prev, current, now) {
   const ongoing = [];
   for (const [key, sev, text] of current) {
     seen[key] = { sev, text, since: prev.seen?.[key]?.since ?? now };
-    (prev.seen?.[key] ? ongoing : fresh).push(seen[key]);
+    // La clé sert au lien du message, pas à l'état persisté.
+    (prev.seen?.[key] ? ongoing : fresh).push({ key, ...seen[key] });
   }
-  const gone = Object.entries(prev.seen ?? {}).filter(([key]) => !seen[key]).map(([, v]) => v);
+  const gone = Object.entries(prev.seen ?? {}).filter(([key]) => !seen[key]).map(([key, v]) => ({ key, ...v }));
   return { seen, fresh, gone, ongoing };
 }
 
@@ -376,17 +388,34 @@ export function groupUnreachable(items) {
   return [...rest, ...grouped];
 }
 
+// Une ligne « 🔗 » vers les tableaux de bord des anomalies données, sans doublon.
+export function linksLine(keys) {
+  const links = new Map(keys.map((key) => DASHBOARDS[key.split(":")[0]]).filter(Boolean));
+  return links.size ? [`🔗 ${[...links].map(([name, url]) => `[${name}](${url})`).join(" · ")}`] : [];
+}
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
 // Plain Markdown (the Telegram channel renders it): bold titles, one line per anomaly.
+// La première ligne dit l'état à elle seule : pire nouveauté, compteurs et heure.
 export function render({ fresh, gone, ongoing }, now) {
   if (!fresh.length && !gone.length) return "NO_REPLY";
-  const stamp = new Date(now).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
-  const lines = [`🩺 **Homelab** · ${stamp}`];
+  const stamp = new Date(now).toLocaleString("fr-FR",
+    { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const worst = fresh.reduce((sev, item) => (RANK[item.sev] < RANK[sev] ? item.sev : sev), "unknown");
+  const state = [fresh.length && plural(fresh.length, "nouvelle anomalie", "nouvelles anomalies"),
+    gone.length && (fresh.length ? plural(gone.length, "résolue", "résolues")
+      : plural(gone.length, "anomalie résolue", "anomalies résolues"))].filter(Boolean).join(", ");
+  const lines = [`${fresh.length ? ICON[worst] : "✅"} **Homelab : ${state}** · ${stamp}`];
   const section = (title, items, icon) => {
-    if (items.length) lines.push("", `**${title} (${items.length})**`, ...listLines(groupUnreachable(items), icon));
+    if (items.length) lines.push("", `**${title}**`, ...listLines(groupUnreachable(items), icon));
   };
   section("Nouveau", fresh);
+  lines.push(...linksLine(fresh.map((item) => item.key)));
   section("Résolu", gone, "✅");
-  if (ongoing.length) lines.push("", `_Toujours en cours : ${ongoing.length}, détail dans le briefing du matin._`);
+  if (ongoing.length) {
+    lines.push("", `_${plural(ongoing.length, "anomalie toujours en cours", "anomalies toujours en cours")} : détail dans le briefing du matin._`);
+  }
   return lines.join("\n");
 }
 

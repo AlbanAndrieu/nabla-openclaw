@@ -5,8 +5,9 @@
 2. Si la sortie est exactement `NO_REPLY`, réponds `NO_REPLY`.
 3. Sinon, réponds avec la sortie telle quelle, en texte Markdown : ne la reformule pas, ne la résume pas et n'ajoute aucun conseil.
    N'encapsule jamais la réponse dans du JSON ni dans un bloc de code : pas d'objet `{"text_markup": …}`. Le bloc de format de livraison décrit le canal ; ce n'est pas le format de ta réponse.
-   Le premier caractère de ta réponse est le premier caractère de la sortie (en général `🩺`), jamais `{` ni une apostrophe inversée.
-4. Si la commande échoue, réponds `🩺 Collecteur homelab en échec :` suivi des 5 dernières lignes affichées, sans autre tentative.
+   Le premier caractère de ta réponse est le premier caractère de la sortie (`🔴`, `🟠`, `⚪` ou `✅`, suivi du titre d'état), jamais `{` ni une apostrophe inversée.
+   Recopie les liens `🔗` tels quels : ils sont générés par le collecteur.
+4. Si la commande échoue, réponds `⚪ **Homelab : collecteur en échec**` puis, à la ligne, les 5 dernières lignes affichées, sans autre tentative.
 
 <!--
 Monitor scratch du heartbeat TrueNAS, appliqué par `just truenas-apply-heartbeat`.
