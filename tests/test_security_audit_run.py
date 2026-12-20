@@ -86,6 +86,71 @@ class AuditRun(unittest.TestCase):
         self.assertEqual(next_run["prior_run_paths"], [str(run)])
         self.assertEqual(self.prepare(next_day + dt.timedelta(days=4))["prior_run_paths"], [str(run)])
 
+    def sealed(self, fingerprints=("fp-a", "fp-b")):
+        run = Path(self.prepare()["run"])
+        self.fill(run, findings=[{"verdict": "needs_validation", "fingerprint": f} for f in fingerprints])
+        with patch.object(audit.subprocess, "run"):
+            audit.finish(self.root, self.day, self.skill)
+        return run
+
+    def verified(self, records):
+        path = Path(self.dir.name) / "verified.json"
+        path.write_text(json.dumps(records), encoding="utf-8")
+        return path
+
+    def test_independent_verification_is_attached_without_touching_the_seal(self):
+        run = self.sealed()
+        manifest = (run / "manifest.json").read_bytes()
+        path = self.verified([{"verdict": "confirmed", "fingerprint": "fp-a"},
+                              {"verdict": "rejected", "fingerprint": "fp-b"}])
+        with patch.object(audit.subprocess, "run") as validator:
+            summary = audit.verify(self.root, self.day, self.skill, path, "openhands:audit-verifier")
+        self.assertEqual(validator.call_count, 1)
+        self.assertEqual(summary["independent_verification"], "PASS")
+        self.assertEqual((summary["confirmed_findings"], summary["rejected_findings"],
+                          summary["needs_validation_findings"]), (1, 1, 0))
+        self.assertEqual((run / "manifest.json").read_bytes(), manifest)
+        self.assertEqual((run / "verification.json").stat().st_mode & 0o777, 0o600)
+        # Le run vérifié reste un reçu réutilisable par les audits suivants.
+        self.assertEqual(self.prepare(self.day + dt.timedelta(days=4))["prior_run_paths"], [str(run)])
+        with self.assertRaises(audit.InvalidContent):
+            audit.verify(self.root, self.day, self.skill, path, "openhands:audit-verifier")
+
+    def test_verification_refuses_author_partial_or_extra_verdicts(self):
+        run = self.sealed()
+        ok = [{"verdict": "confirmed", "fingerprint": "fp-a"},
+              {"verdict": "needs_validation", "fingerprint": "fp-b"}]
+        cases = {
+            "openclaw-coder:coder": ok,
+            "openhands": ok,
+            "openhands:audit-verifier": ok[:1],
+            "openhands:audit-verifier ": ok,
+        }
+        cases_more = [ok + [{"verdict": "confirmed", "fingerprint": "fp-c"}],
+                      [ok[0], ok[0]], [ok[0], {"verdict": "invented", "fingerprint": "fp-b"}]]
+        with patch.object(audit.subprocess, "run"):
+            for verifier, records in cases.items():
+                with self.subTest(verifier=verifier, n=len(records)), self.assertRaises(audit.InvalidContent):
+                    audit.verify(self.root, self.day, self.skill, self.verified(records), verifier)
+            for records in cases_more:
+                with self.subTest(records=records), self.assertRaises(audit.InvalidContent):
+                    audit.verify(self.root, self.day, self.skill, self.verified(records), "openhands:audit-verifier")
+        self.assertFalse((run / "verification.json").exists())
+
+    def test_verification_needs_an_intact_seal(self):
+        path = self.verified([])
+        run = Path(self.prepare()["run"])
+        with self.assertRaises(audit.InvalidContent):
+            audit.verify(self.root, self.day, self.skill, path, "openhands:audit-verifier")
+        self.fill(run)
+        with patch.object(audit.subprocess, "run"):
+            audit.finish(self.root, self.day, self.skill)
+        (run / "REPORT.md").chmod(0o600)
+        (run / "REPORT.md").write_text("ALTERED", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            audit.verify(self.root, self.day, self.skill, path, "openhands:audit-verifier")
+        self.assertFalse((run / "verification.json").exists())
+
     def test_corrupt_prior_is_not_reused(self):
         run = Path(self.prepare()["run"])
         self.fill(run)

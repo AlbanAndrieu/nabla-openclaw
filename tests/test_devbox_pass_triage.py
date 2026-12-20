@@ -46,6 +46,20 @@ exit "$(cat "$FAKE/gate.code" 2>/dev/null || echo 0)"
 
 
 class Parsing(unittest.TestCase):
+    def test_missing_tool_gate_is_not_served_from_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "check-x.json"
+            runs = []
+
+            def work(code):
+                return lambda phase: runs.append(code) or {"exit": code, "text": str(code)}
+
+            self.assertEqual(triage.job(path, work(127))["exit"], 127)
+            # Outil installé ensuite : la porte est rejouée, pas relue du cache.
+            self.assertEqual(triage.job(path, work(0))["exit"], 0)
+            self.assertEqual(triage.job(path, work(1))["exit"], 0)
+            self.assertEqual(runs, [127, 0])
+
     def test_failed_log_keeps_red_tests_and_error_lines(self):
         log = "\n".join([
             f"test\tpytest\t2026-12-05T10:00:00.1234567Z \x1b[31mFAILED\x1b[0m {NODE} - AssertionError: 17537 > 16000",
