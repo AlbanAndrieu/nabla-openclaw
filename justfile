@@ -5,7 +5,7 @@ default:
 test:
     python3 -m unittest discover -s tests -p 'test_*.py' -v
     node --test scripts/heartbeat/*.test.mjs scripts/finops/*.test.mjs
-    node --test tests/vercelUsageBudget.test.mjs
+    node --test tests/vercelUsageBudget.test.mjs tests/roadmapPassTrigger.test.mjs
 
 # Diagnostic réseau hors ligne (deploy/workstation/netdiag) : image construite tant que le réseau marche.
 netdiag-build:

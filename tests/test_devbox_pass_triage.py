@@ -258,6 +258,7 @@ class Flow(unittest.TestCase):
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE": str(self.fake),
                     "CLONE_REPO": str(bin_dir / "clone-repo"), "PASS_TRIAGE_WAIT": "1",
                     "PASS_TRIAGE_PROMETHEUS": "http://127.0.0.1:9", "GIT_CONFIG_GLOBAL": str(d / "gitconfig"),
+                    "PASS_TRIAGE_STATE": str(d / "state"), "PASS_TRIAGE_REMOTE": str(self.fake / "origin.git"),
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
         src = d / "src"

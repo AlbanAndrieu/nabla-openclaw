@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Declares one scheduled job of the coder agent on the TrueNAS Gateway, without
 # restart. --declaration-key makes a re-run update the same job.
-#   just truenas-apply-coder-cron [fastapi-sample-daily-improvement|<repo>-roadmap-pass|nabla-compose-infra-referee|security-audit-daily|all]
+#   just truenas-apply-coder-cron [fastapi-sample-daily-improvement|<repo>-roadmap-pass|<repo>-openspec-pass|nabla-compose-infra-referee|security-audit-daily|all]
 # The Telegram group id stays out of Git: CODER_TELEGRAM_GROUP_ID=-100..., or by
 # default the group that apply-truenas.sh routed to coder in the Gateway config.
 set -euo pipefail
@@ -44,14 +44,23 @@ case $name in
   # Astra through its fallback (45 requests, 3.36 USD on 19-20/12). Same for the audit and the referee.
   # Twice a day (owner, 20/12): scorecard efficiency over 7 days 0.7 (compose), 2.4 (fastapi-sample)
   # and 3.1 (bababou), mostly parking PRs; alban and yubikey keep every 3 h.
-  nabla-compose-roadmap-pass) schedule="0 9,18 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  fastapi-sample-roadmap-pass) schedule="12 9,18 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 9,18 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  # gpt-5.3-codex (propriétaire, 20/12 : plus de crédit Anthropic) : meilleur rapport mesuré par le
+  # scorecard (efficacité 9,8 pour 3,16 USD/PR, Astra 10 pour 6,42 USD/PR et 0,076 USD/requête).
+  # LiteLLM bascule ensuite sur codex-plus, Astra, puis gpt-4.1 (nabla-compose #694). Astra reste
+  # le modèle de l'audit et de l'arbitre.
+  nabla-compose-roadmap-pass) schedule="0 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  fastapi-sample-roadmap-pass) schedule="12 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  # Passe OpenSpec (propriétaire, 20/12), pilote sur fastapi-sample : gpt-4.1 choisi
+  # explicitement, tâche documentaire vérifiée (chaque scénario cite un test existant).
+  # 22:06, après l'audit de 21:30, avant la passe de 23:24.
+  fastapi-sample-openspec-pass) schedule="6 22 * * *" timeout=1440 model=litellm-coder/gpt-4.1 ;;
   all)
     for job in security-audit-daily nabla-compose-infra-referee fastapi-sample-daily-improvement nabla-compose-roadmap-pass fastapi-sample-roadmap-pass \
-               nabla-site-alban-roadmap-pass nabla-site-bababou-roadmap-pass nabla-yubikey-roadmap-pass; do
+               nabla-site-alban-roadmap-pass nabla-site-bababou-roadmap-pass nabla-yubikey-roadmap-pass \
+               fastapi-sample-openspec-pass; do
       "$self" "$job"
     done
     exit 0 ;;
@@ -132,14 +141,26 @@ fi
 # adaptive thinking; gpt-4.1: dropped by drop_params).
 thinking=""
 [[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 || $model == */gpt-6-astra ]] && thinking=medium
+# Pré-triage sans modèle (20/12) : une passe roadmap ne réveille le modèle que si
+# `pass-triage precheck` répond FIRE. Le script de condition est copié dans la Gateway ;
+# le message garde stdin.
+trigger=""
+if [[ $name == *-roadmap-pass ]]; then
+  trigger_path=/home/node/.openclaw/cron-triggers/$name.js
+  ssh -o BatchMode=yes truenas "sudo -n docker exec -i openclaw-gateway sh -c 'mkdir -p /home/node/.openclaw/cron-triggers && cat > $trigger_path'" \
+    < <(sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.trigger.js)
+  trigger="--trigger-script $trigger_path"
+fi
 # The message goes through stdin: it holds quotes and backticks.
 ssh -o BatchMode=yes truenas "sudo -n docker exec -i openclaw-gateway sh -c 'node openclaw.mjs cron add \
   --declaration-key $name --name $name --agent coder --session $session \
-  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} ${thinking:+--thinking $thinking} \
+  --cron \"$schedule\" --tz Europe/Paris --timeout-seconds $timeout ${model:+--model $model} ${thinking:+--thinking $thinking} $trigger \
   --announce --channel telegram --to $group $thread \
   --message \"\$(cat)\"'" < <(if [[ $name == *-roadmap-pass ]]; then
     sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md
+  elif [[ $name == *-openspec-pass ]]; then
+    sed "s/<repo>/${name%-openspec-pass}/g" policies/cron/openspec-pass.message.md
   else
     cat "policies/cron/$name.message.md"
   fi)
-echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model}${thinking:+, thinking $thinking})"
+echo "coder_cron=$name declared ($schedule Europe/Paris, ${timeout}s max, $session${model:+, $model}${thinking:+, thinking $thinking}${trigger:+, pré-triage})"
