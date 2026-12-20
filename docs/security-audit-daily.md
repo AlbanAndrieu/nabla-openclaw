@@ -48,6 +48,18 @@ avec `export-security-audit-findings.py` (sévérité `Info`, titre préfixé
 `[needs validation]`, ni payload ni patch) et les réimporte avec
 `verified=false` dans l'engagement « Security audit skill » de chaque produit.
 
+**Vérification indépendante (20/12)** : `security-audit-run.py verify --day
+<date> --skill <skill> --verified <fichier> --verifier openhands:audit-verifier`
+rattache à un run scellé les verdicts du sous-agent OpenHands
+[`audit-verifier`](../deploy/openhands/agents/audit-verifier.md). Le runner
+refuse un vérificateur `openclaw*` (l'auteur), un run non scellé ou altéré
+(manifeste), une empreinte omise, ajoutée ou dupliquée, un verdict hors
+`confirmed`/`rejected`/`needs_validation` et une seconde vérification ; les
+verdicts passent par le validateur Cloudflare épinglé. Il écrit
+`verification.json` et `verification-summary.json` (0600) sans modifier les
+fichiers scellés, qui restent des reçus réutilisables. L'export DefectDojo de
+ces verdicts appartient à nabla-compose.
+
 **Accès en lecture seule (décision du 15/12)** : pour résoudre une étape
 `deployment` d'un `validation_plan`, l'agent peut faire des GET ponctuels vers
 les points `egress.lan_readonly` du contrat (Prometheus, FastAPI Sample, Gatus)

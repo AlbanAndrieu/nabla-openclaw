@@ -12,4 +12,5 @@ du code : ils ne sont plus parqués et redeviennent des items de passe.
 | GOOGLE-02 | RUNTIME | jeton Gateway et lecture privée sur la Workstation | docs/recettes/google-02.md |
 | Vérifier aussi Fluid Provisioned Memory | RUNTIME | CLI Vercel authentifiée sur la Workstation | docs/recettes/vercel-fluid-memory.md |
 | SF-01 | RUNTIME | commentaire du propriétaire sur une Draft | docs/recettes/sf-01.md |
+| Audit complet indépendant dans un sandbox dédié, e | RUNTIME | verdicts OpenHands sur un run scellé réel | docs/recettes/audit-independant.md |
 | NET-01 | DÉCISION (matériel) | essai câble débranché (R7000, Freebox) | manipulation par le propriétaire |

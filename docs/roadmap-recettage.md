@@ -9,3 +9,4 @@ chaque reçu.
 | docs/recettes/google-02.md | GOOGLE-02 | NOT_RUN | — |
 | docs/recettes/vercel-fluid-memory.md | Vercel Fluid | NOT_RUN | — |
 | docs/recettes/sf-01.md | SF-01 | NOT_RUN | — |
+| docs/recettes/audit-independant.md | Audit indépendant (H13) | NOT_RUN | — |

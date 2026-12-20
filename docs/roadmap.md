@@ -60,7 +60,7 @@
   (modèle coder par défaut, dépôt erroné nabla-compose au lieu de fastapi-sample, « run
   scellé » inexistant). Non réceptionné ; modèle du job à décider par le propriétaire.
   [Procédure et décision Git](security-audit-daily.md).
-- [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM. **Décision du 15/12 :** les `needs_validation` du run quotidien partent dans DefectDojo comme non vérifiés (`Info`, cron TrueNAS de nabla-compose) ; seule la vérification indépendante les confirme. **Décision du 11/12 :** l'environnement dédié est OpenHands sur Talos (SF-05), un worker sans egress ni secrets ; dépend de l'admission et du transport SF-04.
+- [ ] Audit complet indépendant dans un sandbox dédié, export privé DefectDojo/SARIF, ingestion FastAPI/CTEM. **Décision du 15/12 :** les `needs_validation` du run quotidien partent dans DefectDojo comme non vérifiés (`Info`, cron TrueNAS de nabla-compose) ; seule la vérification indépendante les confirme. **Décision du 11/12 :** l'environnement dédié est OpenHands sur Talos (SF-05), un worker sans egress ni secrets ; dépend de l'admission et du transport SF-04. **CODED/TESTED le 20/12 :** `security-audit-run.py verify` rattache au run scellé les verdicts d'un vérificateur indépendant (`openhands:audit-verifier`, sous-agent versionné), un par empreinte, sans toucher au manifeste ; recette [audit-independant](recettes/audit-independant.md) NOT_RUN, export DefectDojo `verified=true` à câbler dans nabla-compose.
 
 ## P0 — Terminer et appliquer le contrôle Vercel dans le heartbeat
 

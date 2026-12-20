@@ -253,14 +253,7 @@ def prepare(root, day, target, skill):
         private_dir(old)
         if (old / "summary.json").exists():
             try:
-                meta = json.loads(read_file(old / "run-metadata.json"))
-                summary = json.loads(read_file(old / "summary.json"))
-                expected = json.loads(read_file(old / "manifest.json"))
-                actual = {f: hashlib.sha256(read_file(old / f)).hexdigest()
-                          for f in (*FILES, "run-metadata.json")}
-                if (expected != actual or summary.get("validators") != "PASS"
-                        or summary.get("source_ref") != meta.get("source_ref")):
-                    raise ValueError("prior receipt mismatch")
+                meta, _ = sealed_receipt(old)
                 if meta.get("skill_ref") == PIN and meta.get("repo") == f"AlbanAndrieu/{repo}":
                     prior.append(str(old))
             except (OSError, ValueError, TypeError, AttributeError):
@@ -325,6 +318,41 @@ def drop_files(source):
             (source / name).unlink()
 
 
+def pinned_validate(run, trusted, checks):
+    """Valide (validateur, nom, contenu) avec les seuls validateurs Cloudflare épinglés.
+
+    Leur stdout/stderr peut citer des données privées : jamais relayés.
+    """
+    node = shutil.which("node")
+    if node is None:
+        raise ValueError("trusted Node unavailable")
+    with tempfile.TemporaryDirectory(prefix="validation-", dir=run) as tmp:
+        tmp = Path(tmp)
+        for name in ("validate-findings.cjs", "validate-coverage-ledger.cjs", "report-schema.json"):
+            (tmp / name).write_bytes(trusted[name])
+        for validator, name, data in checks:
+            (tmp / name).write_bytes(data)
+            try:
+                subprocess.run([node, str(tmp / validator), str(tmp / name)], check=True,
+                               env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp)},
+                               cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=30)
+            except subprocess.CalledProcessError:
+                raise InvalidContent(f"{name} rejected by the pinned Cloudflare validator") from None
+
+
+def sealed_receipt(run):
+    """Lit un run scellé et vérifie que ses fichiers correspondent toujours au manifeste."""
+    meta = json.loads(read_file(run / "run-metadata.json"))
+    summary = json.loads(read_file(run / "summary.json"))
+    expected = json.loads(read_file(run / "manifest.json"))
+    actual = {f: hashlib.sha256(read_file(run / f)).hexdigest() for f in (*FILES, "run-metadata.json")}
+    if (expected != actual or summary.get("validators") != "PASS"
+            or summary.get("source_ref") != meta.get("source_ref")):
+        raise ValueError("prior receipt mismatch")
+    return meta, summary
+
+
 def finish(root, day, skill, source=None):
     repo = selected(day)
     run = private_dir(private_dir(private_dir(root) / repo) / f"run-{day.isoformat()}")
@@ -368,26 +396,9 @@ def finish(root, day, skill, source=None):
         for check in unit.get("local_checks", []):
             if check.get("method") != "source" or check.get("artifact") is not None:
                 raise InvalidContent("local_checks must be method=source with artifact=null")
-    trusted = checked_skill(skill)
-    node = shutil.which("node")
-    if node is None:
-        raise ValueError("trusted Node unavailable")
-    # Run only hash-pinned standalone Cloudflare validators on bounded copies.
-    # Their stdout/stderr may quote private data, so never relay either.
-    with tempfile.TemporaryDirectory(prefix="validation-", dir=run) as tmp:
-        tmp = Path(tmp)
-        for name in ("validate-findings.cjs", "validate-coverage-ledger.cjs", "report-schema.json"):
-            (tmp / name).write_bytes(trusted[name])
-        for validator, name in (("validate-findings.cjs", "findings.json"),
-                                ("validate-coverage-ledger.cjs", "coverage-ledger.json")):
-            (tmp / name).write_bytes(files[name])
-            try:
-                subprocess.run([node, str(tmp / validator), str(tmp / name)], check=True,
-                               env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp)},
-                               cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               timeout=30)
-            except subprocess.CalledProcessError:
-                raise InvalidContent(f"{name} rejected by the pinned Cloudflare validator") from None
+    pinned_validate(run, checked_skill(skill), (("validate-findings.cjs", "findings.json", files["findings.json"]),
+                                                ("validate-coverage-ledger.cjs", "coverage-ledger.json",
+                                                 files["coverage-ledger.json"])))
     summary = {"schema": "nabla-security-audit-summary/v1", "date": day.isoformat(),
                "repo": repo, "source_ref": meta["source_ref"], "skill_ref": PIN,
                "run_status": "incomplete", "independent_verification": "NOT_RUN",
@@ -407,13 +418,67 @@ def finish(root, day, skill, source=None):
     return summary
 
 
+VERDICTS = ("confirmed", "rejected", "needs_validation")
+# L'auteur des hypothèses ne peut pas les vérifier : identité <moteur>:<agent> distincte.
+VERIFIER = re.compile(r"[a-z0-9][a-z0-9-]{0,31}:[a-z0-9][a-z0-9-]{0,31}")
+
+
+def verify(root, day, skill, verified, verifier):
+    """Rattache au run scellé les verdicts d'un vérificateur indépendant (OpenHands).
+
+    Les fichiers scellés et leur manifeste restent intacts : la vérification ajoute
+    verification.json et verification-summary.json, une seule fois par run.
+    """
+    if not VERIFIER.fullmatch(verifier or "") or verifier.startswith("openclaw"):
+        raise InvalidContent("verifier must be an independent engine:agent identity")
+    repo = selected(day)
+    run = private_dir(private_dir(private_dir(root) / repo) / f"run-{day.isoformat()}")
+    if not (run / "summary.json").exists():
+        raise InvalidContent("run is not sealed")
+    if os.path.lexists(run / "verification.json") or os.path.lexists(run / "verification-summary.json"):
+        raise InvalidContent("run already verified")
+    sealed_receipt(run)
+    original = json.loads(read_file(run / "findings.json"))
+    data = read_file(verified, private=False)
+    try:
+        records = json.loads(data)
+    except ValueError:
+        raise InvalidContent("verified findings must be valid JSON") from None
+    if (not isinstance(records, list) or len(records) > MAX_UNVERIFIED
+            or any(not isinstance(r, dict) or r.get("verdict") not in VERDICTS for r in records)):
+        raise InvalidContent("verified findings must be confirmed, rejected or needs_validation records")
+    claimed = [f.get("fingerprint") for f in original]
+    answered = [r.get("fingerprint") for r in records]
+    # Ni constat ajouté, ni constat omis : chaque hypothèse reçoit exactement un verdict.
+    if len(set(answered)) != len(answered) or sorted(map(str, answered)) != sorted(map(str, claimed)):
+        raise InvalidContent("verified findings must answer each sealed fingerprint exactly once")
+    pinned_validate(run, checked_skill(skill), (("validate-findings.cjs", "findings.json", data),))
+    tmp = run / ".verification.json.take"
+    if os.path.lexists(tmp):
+        tmp.unlink()
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
+        f.write(data)
+    os.replace(tmp, run / "verification.json")
+    counts = {v: sum(r["verdict"] == v for r in records) for v in VERDICTS}
+    summary = {"schema": "nabla-security-audit-verification/v1", "date": day.isoformat(), "repo": repo,
+               "verifier": verifier, "independent_verification": "PASS",
+               "manifest_sha256": hashlib.sha256(read_file(run / "manifest.json")).hexdigest(),
+               "verification_sha256": hashlib.sha256(data).hexdigest(),
+               "confirmed_findings": counts["confirmed"], "rejected_findings": counts["rejected"],
+               "needs_validation_findings": counts["needs_validation"]}
+    write_json(run / "verification-summary.json", summary)
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("plan", "prepare", "finish"))
+    parser.add_argument("action", choices=("plan", "prepare", "finish", "verify"))
     parser.add_argument("--day", type=dt.date.fromisoformat, default=today())
     parser.add_argument("--target", type=Path)
     parser.add_argument("--skill", type=Path)
     parser.add_argument("--from", dest="source", type=Path)
+    parser.add_argument("--verified", type=Path, help="verify : verdicts du vérificateur indépendant")
+    parser.add_argument("--verifier", help="verify : identité moteur:agent du vérificateur")
     args = parser.parse_args()
     os.umask(0o077)
     # Not Path.home(): sandbox exec sets HOME to its workspace, pruned after 24 h (02/12).
@@ -425,6 +490,8 @@ def main():
             result = prepare(root, args.day, args.target, args.skill)
         elif args.action == "finish" and args.skill:
             result = finish(root, args.day, args.skill, args.source)
+        elif args.action == "verify" and args.skill and args.verified:
+            result = verify(root, args.day, args.skill, args.verified, args.verifier)
         else:
             parser.error("target and/or skill missing")
         print(json.dumps(result))
