@@ -74,6 +74,13 @@ truenas-apply-coder:
 truenas-apply-coder-cron job="fastapi-sample-daily-improvement":
     scripts/coder/apply-cron-truenas.sh {{job}}
 
+# Score des PR de l'agent (Workstation : gh + ControlMaster TrueNAS) : historique, tendance, et
+# tendance publiée dans la devbox pour le rapport de passe. footer=apply met à jour le pied de chaque PR.
+pass-scorecard footer="" dir="~/w/nabla-ops/logs/openclaw-scorecard":
+    mkdir -p {{dir}}
+    python3 scripts/coder/pr-scorecard.py --history {{dir}}/history.jsonl --trend {{dir}}/trend.json {{ if footer == "apply" { "--apply-footer" } else { "" } }}
+    ssh -o BatchMode=yes truenas "sudo -n install -o 0 -g 1001 -m 0440 /dev/stdin /mnt/cpool/openclaw-devbox/home/.openclaw-scorecard.json" < {{dir}}/trend.json
+
 # TrueNAS Gateway restart between coder passes only: check (read-only, default) or apply.
 truenas-restart-gateway mode="check":
     scripts/coder/restart-gateway-truenas.sh {{mode}}

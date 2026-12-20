@@ -1212,6 +1212,19 @@ def triage(repo, root, clone, tdir, phase):
     ])}
 
 
+SCORECARD = Path("/home/coder/.openclaw-scorecard.json")
+
+
+def scorecard_line(repo, path=SCORECARD):
+    """Tendance des PR du job, écrite par scripts/coder/pr-scorecard.py (Workstation) ; jamais calculée ici."""
+    try:
+        lines = json.loads(path.read_text(encoding="utf-8"))["lines"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "Tendance : NOT_RUN (aucun relevé pr-scorecard)"
+    line = lines.get(f"job:{repo}-roadmap-pass") or lines.get("tout") or "Tendance : NOT_RUN"
+    return str(line)[:300]
+
+
 def report(repo, context=None):
     local = context is not None
     root, clone, tdir = context or where(repo)
@@ -1377,6 +1390,7 @@ def report(repo, context=None):
            "PR : " + (current[0].get("url", "NOT_RUN") if current else "NOT_RUN (aucune Draft confirmée)"),
            "Commits : " + (" ; ".join(commits.splitlines()) or "aucun"),
            "DEPLOYED : NOT_RUN | ACCEPTED : NOT_RUN",
+           scorecard_line(repo),
            "Empêchements de publication vérifiés : " + (" ; ".join(publication_reasons) or "aucun"),
            "Réserves de validation (pas nécessairement des échecs) : " + (" ; ".join(reasons) or "aucune")]
     if fastapi_pilot(st):
