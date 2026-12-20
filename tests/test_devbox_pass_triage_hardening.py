@@ -177,6 +177,13 @@ class Flow(unittest.TestCase):
         out=self.run_triage('start'); self.assertIn('ITEM : PORTE : FAIL',out)
         self.assertIn('NO_REPLY : interdit',self.run_triage('report'))
 
+    def test_clean_tree_gate_lets_roadmap_through_but_not_publication(self):
+        # 20/12 : `just offline` sur arbre propre (files=0, exit 0) imposait « PORTE : NOT_RUN ».
+        self.set(gate_code=0,gate_out='OK: offline L1 syntax + whitespace checks passed, files=0, parsed=0')
+        out=self.run_triage('start'); self.assertNotIn('ITEM : PORTE',out); self.assertIn('ITEM : ROADMAP',out)
+        rep=self.run_triage('report'); self.assertNotIn('PUBLICATION_AUTORISÉE',rep); self.assertIn('NO_REPLY : interdit',rep)
+        self.assertIn('PORTE : FAIL',triage.choose_item(self.repo,{"merge":"déjà à jour"},{"status":"FAIL"}))
+
     def test_wait_uses_one_gate_and_same_result(self):
         self.set(gate_sleep=2)
         first=subprocess.Popen(self.command('start'),cwd=self.ws,env=self.env,stdout=subprocess.PIPE,text=True)

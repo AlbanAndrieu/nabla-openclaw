@@ -875,7 +875,10 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
         status = "NOT_RUN"
         notes.append("BetterLeaks absent : test de sécurité non exécuté")
     if code == 0 and re.search(r"\bfiles=0\b", out):
-        status = "NOT_RUN"  # nabla-compose `just offline` before any change: nothing checked
+        # nabla-compose `just offline` avant tout changement : rien à vérifier. Ce n'est ni une
+        # preuve de publication ni une panne à corriger (20/12 : la passe Astra restait bloquée sur
+        # « PORTE : NOT_RUN » sans cause à corriger) ; la roadmap passe, la publication reste refusée.
+        status = "NO_CHANGES"
     result = {"status": status, "exit": code, "line": lines[-1][:200] if lines else "", "notes": notes, "tests": {}, "sha": sha, "base": base, "command": cmd}
     text = [f"Porte : {status} (`{cmd}`, HEAD {sha[:7]})" + ('' if local else f": {result['line']}") , *notes]
     if status == "FAIL":
@@ -1004,7 +1007,7 @@ def choose_item(repo, st, chk):
 
     if st["merge"] == "CONFLIT":
         return f"CONFLIT_BRANCHE : cd {repo} && git status --short ; réconcilier avec le propriétaire, aucun merge automatique"
-    if chk.get("status") != "PASS":
+    if chk.get("status") not in ("PASS", "NO_CHANGES"):
         return f"PORTE : {chk.get('status', 'NOT_RUN')} ; lire le journal, corriger la cause, commit, puis {check_cmd}"
     red = [k for k, v in chk.get("tests", {}).items() if v != "VERT"]
     if red:
