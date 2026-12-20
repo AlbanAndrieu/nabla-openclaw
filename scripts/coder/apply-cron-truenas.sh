@@ -83,6 +83,44 @@ os.replace(f.name, home / ".nabla-security-audit-run.py")
 REMOTE
 )
   ssh -o BatchMode=yes truenas "$install_cmd" < scripts/coder/security-audit-run.py
+
+  # OpenGrep épinglé par nabla-compose (pins jamais redéfinis ici). Le runner reste
+  # hors réseau : le binaire est téléchargé ici, vérifié, puis installé comme le runner.
+  pins=${NABLA_COMPOSE_DIR:-$HOME/w/nabla-compose}/config/security/opengrep-pins.json
+  if [[ -f $pins ]]; then
+    read -r og_version og_sha og_url < <(python3 -c 'import json, sys
+s = json.load(open(sys.argv[1]))["scanner"]
+print(s["version"], s["sha256"], s["url"])' "$pins")
+    # Valeurs interpolées dans la commande distante : forme stricte obligatoire.
+    [[ $og_version =~ ^v?[0-9]+(\.[0-9]+){1,3}$ && $og_sha =~ ^[0-9a-f]{64}$ ]] \
+      || { echo "opengrep_pins=invalid"; exit 2; }
+    og_bin=$(mktemp)
+    trap 'rm -f "$og_bin"' EXIT
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$og_bin" "$og_url"
+    echo "$og_sha  $og_bin" | sha256sum -c --quiet - || { echo "opengrep_sha=mismatch"; exit 2; }
+    og_cmd=$(cat <<'REMOTE'
+sudo -n docker exec -i -u 1001:1001 openclaw-devbox python3 -c '
+import hashlib, os, sys, tempfile
+from pathlib import Path
+data = sys.stdin.buffer.read()
+if hashlib.sha256(data).hexdigest() != sys.argv[2]:
+    sys.exit("opengrep_sha=mismatch")
+home = Path("/home/coder/.local/opengrep") / sys.argv[1]
+home.mkdir(parents=True, exist_ok=True)
+with tempfile.NamedTemporaryFile(dir=home, prefix=".opengrep-", delete=False) as f:
+    f.write(data)
+    f.flush()
+    os.fchmod(f.fileno(), 0o755)
+    os.fsync(f.fileno())
+os.replace(f.name, home / "opengrep")
+'
+REMOTE
+)
+    ssh -o BatchMode=yes truenas "$og_cmd $og_version $og_sha" < "$og_bin"
+    echo "opengrep=$og_version installed"
+  else
+    echo "opengrep=NOT_PROVISIONED (no nabla-compose pins)"
+  fi
 fi
 
 # gpt-5.3-codex without reasoning (05/12 13:43): 71 output tokens for a whole pass, NO_REPLY after

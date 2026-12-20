@@ -56,6 +56,30 @@ vers une route applicative ; Vercel et FastAPI Cloud restent hors du périmètre
 faute de jeton en lecture seule. Un finding reste `needs_validation` même
 après une telle lecture : seule la vérification indépendante confirme.
 
+**OpenGrep en indices (décision du 20/12)** : `prepare` lance OpenGrep sur les
+chemins approuvés du dépôt du jour. Binaire et règles sont épinglés par
+nabla-compose (`config/security/opengrep-pins.json`, règles vendorisées
+`config/security/opengrep/rules.yml`) et lus dans son clone vérifié (origine,
+checkout propre), jamais redéfinis ici ; règles et binaire sont contrôlés par
+SHA-256, sans récupération distante. Le contrat d'egress autoriserait GitHub
+via le proxy, mais le runner reste hors réseau : `just truenas-apply-coder-cron
+security-audit-daily` télécharge le binaire sur la workstation, vérifie son
+SHA-256 contre les pins du checkout `~/w/nabla-compose` (`NABLA_COMPOSE_DIR`),
+puis l'installe comme le runner dans `/home/coder/.local/opengrep/<version>/opengrep`
+(0755, remplacement atomique, sans montage ni egress nouveau). Le scan tourne
+avec un HOME temporaire, sans variable de proxy, `--metrics=off` et un délai de
+300 s ; avec `unshare -rn` si le conteneur l'autorise, sinon le réseau Docker
+`internal` sans proxy n'offre aucune route sortante (champ `network` du
+résumé). Le SARIF complet (`opengrep.sarif`) et `opengrep-leads.json` (au plus
+50 indices : règle, niveau, chemin relatif, ligne, sans extrait) restent dans
+le run privé, en 0600. Pins absents ou binaire non installé :
+`OPENGREP_NOT_PROVISIONED` ; empreinte fausse ou échec : `OPENGREP_FAILED`
+avec une raison fixe. Aucun de ces cas ne bloque la revue. Un indice n'est
+jamais un finding : il ne peut donner qu'une hypothèse `needs_validation`
+sourcée par l'agent. **Pas d'import DefectDojo depuis ce chemin** : les
+résultats OpenGrep bruts sont importés par le cron TrueNAS séparé de
+nabla-compose, pour éviter les doublons.
+
 ## Application et recette (workstation autorisée)
 
 Après revue du checkout exact et tests :

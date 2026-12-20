@@ -189,6 +189,114 @@ class AuditRun(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare()
 
+    # --- OpenGrep (décision du 20/12) : indices non bloquants, pins lus dans nabla-compose.
+    def opengrep_fixture(self, binary=b"BIN", rules=b"rules: []\n", pins=True, bad_sha=False):
+        import hashlib
+        compose = Path(self.dir.name) / "nabla-compose"
+        (compose / "config/security/opengrep").mkdir(parents=True)
+        (compose / "config/security/opengrep/rules.yml").write_bytes(rules)
+        home = Path(self.dir.name) / "og-home"
+        (home / "1.2.3").mkdir(parents=True)
+        (home / "1.2.3/opengrep").write_bytes(binary)
+        if pins:
+            (compose / audit.OPENGREP_PINS).write_text(json.dumps({
+                "schemaVersion": 1,
+                "scanner": {"version": "1.2.3", "url": "https://example.invalid/og",
+                            "sha256": "0" * 64 if bad_sha else hashlib.sha256(binary).hexdigest()},
+                "rules": {"source": "x", "commit": "y", "path": "config/security/opengrep/rules.yml",
+                          "sha256": hashlib.sha256(rules).hexdigest()}}))
+        run = Path(self.dir.name) / "run"
+        run.mkdir(mode=0o700)
+        git = patch.object(audit, "git", side_effect=lambda path, *a: {
+            ("remote", "get-url", "origin"): "https://github.com/AlbanAndrieu/nabla-compose.git",
+            ("status", "--porcelain"): ""}[a])
+        git.start()
+        self.addCleanup(git.stop)
+        return run, compose, home
+
+    def leads_file(self, run):
+        return json.loads((run / "opengrep-leads.json").read_text())
+
+    def test_opengrep_without_pins_is_not_provisioned(self):
+        run, compose, home = self.opengrep_fixture(pins=False)
+        with patch.object(audit.subprocess, "run") as scan:
+            result = audit.opengrep(run, compose, self.target, ["app"], home)
+        scan.assert_not_called()
+        self.assertEqual(result["status"], "OPENGREP_NOT_PROVISIONED")
+        self.assertEqual(self.leads_file(run)["leads"], [])
+        self.assertEqual((run / "opengrep-leads.json").stat().st_mode & 0o777, 0o600)
+
+    def test_opengrep_wrong_sha_is_refused(self):
+        run, compose, home = self.opengrep_fixture(bad_sha=True)
+        with patch.object(audit.subprocess, "run") as scan:
+            result = audit.opengrep(run, compose, self.target, ["app"], home)
+        scan.assert_not_called()
+        self.assertEqual((result["status"], result["reason"]), ("OPENGREP_FAILED", "pin_mismatch"))
+        # Binaire conforme mais règles modifiées dans le clone : même refus, sans scanner.
+        import hashlib
+        (run / "opengrep-leads.json").unlink()
+        (compose / "config/security/opengrep/rules.yml").write_bytes(b"rules: [evil]\n")
+        pins = json.loads((compose / audit.OPENGREP_PINS).read_text())
+        pins["scanner"]["sha256"] = hashlib.sha256(b"BIN").hexdigest()
+        (compose / audit.OPENGREP_PINS).write_text(json.dumps(pins))
+        with patch.object(audit.subprocess, "run") as scan:
+            result = audit.opengrep(run, compose, self.target, ["app"], home)
+        scan.assert_not_called()
+        self.assertEqual(result["reason"], "pin_mismatch")
+
+    def test_opengrep_leads_are_minimised(self):
+        run, compose, home = self.opengrep_fixture()
+        secret = "AKIA_SNIPPET_MUST_NOT_LEAK"
+        results = [{"ruleId": f"rule-{i}", "level": "error" if i % 2 else "note",
+                    "message": {"text": secret},
+                    "locations": [{"physicalLocation": {
+                        "artifactLocation": {"uri": f"app/f{i:02}.py"},
+                        "region": {"startLine": i + 1, "snippet": {"text": secret}}}}]}
+                   for i in range(60)]
+        results.append({"ruleId": "outside", "locations": [{"physicalLocation": {
+            "artifactLocation": {"uri": "/etc/passwd"}, "region": {"startLine": 1}}}]})
+
+        def fake(cmd, **kw):
+            if cmd[0] == "unshare":
+                return subprocess.CompletedProcess(cmd, 1)
+            self.assertEqual(kw["cwd"], self.target)
+            self.assertNotIn("HTTPS_PROXY", kw["env"])
+            for flag in ("--metrics=off", "--disable-version-check", "--no-rewrite-rule-ids", "--sarif"):
+                self.assertIn(flag, cmd)
+            out = Path(cmd[cmd.index("--output") + 1])
+            out.write_text(json.dumps({"runs": [{"results": results}]}))
+            return subprocess.CompletedProcess(cmd, 1)
+        with patch.object(audit.subprocess, "run", side_effect=fake):
+            result = audit.opengrep(run, compose, self.target, ["app"], home)
+        self.assertEqual(result, {"status": "OPENGREP_OK", "total": 60, "truncated": True})
+        data = self.leads_file(run)
+        self.assertEqual(len(data["leads"]), audit.MAX_LEADS)
+        self.assertEqual(data["network"], "no-proxy-internal-network")
+        self.assertEqual(data["leads"][0]["level"], "error")
+        self.assertNotIn(secret, (run / "opengrep-leads.json").read_text())
+        for lead in data["leads"]:
+            self.assertEqual(set(lead), {"ruleId", "level", "path", "line"})
+            self.assertFalse(lead["path"].startswith("/"))
+        self.assertEqual((run / "opengrep.sarif").stat().st_mode & 0o777, 0o600)
+        self.assertEqual([p.name for p in run.iterdir() if p.name.startswith("opengrep-")], ["opengrep-leads.json"])
+
+    def test_opengrep_failure_does_not_block_prepare(self):
+        _, compose, home = self.opengrep_fixture()
+        skill = compose / ".agents/skills/security-audit"
+        skill.mkdir(parents=True)
+        # Faux git par chemin : la cible du jour et le clone nabla-compose.
+        with patch.object(audit, "git", side_effect=lambda path, *a: {
+                    ("remote", "get-url", "origin"): "https://github.com/AlbanAndrieu/"
+                    + ("nabla-compose" if path == compose else self.repo) + ".git",
+                    ("rev-parse", "HEAD"): self.sha, ("status", "--porcelain"): ""}[a]), \
+                patch.object(audit, "OPENGREP_HOME", home), \
+                patch.object(audit.subprocess, "run", return_value=subprocess.CompletedProcess([], 2)):
+            result = audit.prepare(self.root, self.day, self.target, skill)
+        self.assertEqual(result["opengrep"], {"status": "OPENGREP_FAILED", "reason": "scan_failed",
+                                              "total": 0, "truncated": False})
+        self.assertEqual(result["run_status"], "incomplete")
+        self.assertTrue((Path(result["run"]) / "run-metadata.json").is_file())
+
     def test_declaration_installs_runner_before_cron(self):
         # Fake SSH records calls and stdin. No LAN contact.
         base = Path(self.dir.name)
@@ -199,7 +307,8 @@ class AuditRun(unittest.TestCase):
         ssh.chmod(0o700)
         calls = base / "calls"
         env = {**os.environ, "PATH": f"{base}:{os.environ['PATH']}",
-               "CALLS": str(calls), "CODER_TELEGRAM_GROUP_ID": "-100123456"}
+               "CALLS": str(calls), "CODER_TELEGRAM_GROUP_ID": "-100123456",
+               "NABLA_COMPOSE_DIR": str(base / "no-compose")}
         # Le reprovisionnement réel est désormais verrouillé ; exerçons le
         # chemin historique uniquement dans un checkout de fixture explicite.
         import shutil
@@ -223,6 +332,39 @@ class AuditRun(unittest.TestCase):
         self.assertIn("--declaration-key security-audit-daily", records[1][0][-1])
         self.assertIn("Première action obligatoire", records[1][1])
         self.assertIn("declared", result.stdout)
+        self.assertIn("opengrep=NOT_PROVISIONED", result.stdout)
+
+        # Pins présents : binaire téléchargé sur la workstation, vérifié puis installé.
+        import hashlib
+        compose = base / "compose"
+        (compose / "config/security").mkdir(parents=True)
+        pins = compose / audit.OPENGREP_PINS
+        curl = base / "curl"
+        curl.write_text("#!/usr/bin/env python3\nimport sys\n"
+                        "open(sys.argv[sys.argv.index('-o') + 1], 'wb').write(b'OPENGREP')\n")
+        curl.chmod(0o700)
+        env["NABLA_COMPOSE_DIR"] = str(compose)
+        for sha, ok in (("0" * 64, False), (hashlib.sha256(b"OPENGREP").hexdigest(), True)):
+            calls.unlink()
+            pins.write_text(json.dumps({"schemaVersion": 1, "scanner": {
+                "version": "1.2.3", "url": "https://github.com/opengrep/og", "sha256": sha}}))
+            result = subprocess.run(["bash", str(legacy / "scripts/coder/apply-cron-truenas.sh"),
+                                     "security-audit-daily"], env=env, text=True,
+                                    capture_output=True, timeout=10)
+            records = [json.loads(line) for line in calls.read_text().splitlines()]
+            if not ok:
+                # Empreinte fausse : arrêt avant toute installation du binaire et du cron.
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("opengrep_sha=mismatch", result.stdout)
+                self.assertEqual(len(records), 1)
+                continue
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(records), 3)
+            args = shlex.split(records[1][0][-1])
+            self.assertEqual(args[-2:], ["1.2.3", sha])
+            compile(args[-3], "<opengrep-installer>", "exec")
+            self.assertIn("/home/coder/.local/opengrep", args[-3])
+            self.assertEqual(records[1][1], "OPENGREP")
 
     def test_cron_is_private_and_registered(self):
         script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text()
@@ -236,7 +378,9 @@ class AuditRun(unittest.TestCase):
         self.assertNotIn("Path.home()", runner.replace("Not Path.home()", ""))
         message = (ROOT / "policies/cron/security-audit-daily.message.md").read_text()
         for marker in ("Aucune autorisation de commit, push", "sessions_spawn", "prepare --day",
-                       "finish --day", "--from audit", "AUDIT_CONTENT_INVALID", "findings.json doit être", "aucun verdict indépendant"):
+                       "finish --day", "--from audit", "AUDIT_CONTENT_INVALID", "findings.json doit être", "aucun verdict indépendant",
+                       "opengrep-leads.json", "jamais un finding confirmé", "OPENGREP_NOT_PROVISIONED",
+                       "indices examinés"):
             self.assertIn(marker, message)
 
 

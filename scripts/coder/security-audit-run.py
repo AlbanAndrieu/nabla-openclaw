@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Private, source-only daily audit state. No network, upload or target execution."""
+"""Private, source-only daily audit state. No network, upload or target execution.
+
+OpenGrep (pinned, offline) only scans the target as read-only leads for the review.
+"""
 import argparse
 import datetime as dt
 import hashlib
@@ -7,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+from urllib.parse import unquote
 import shutil
 import stat
 import subprocess
@@ -35,6 +39,21 @@ FILES = ("architecture.md", "coverage-ledger.json", "findings.json", "REPORT.md"
          "FINDINGS-DETAIL.md", "NEEDS-VALIDATION.md")
 MAX = 2 * 1024 * 1024
 MAX_UNVERIFIED = 12
+
+
+# OpenGrep : binaire et règles épinglés par nabla-compose (jamais redéfinis ici).
+# Ses résultats sont des indices pour la revue, jamais des findings ; l'import
+# DefectDojo des résultats bruts appartient au cron TrueNAS de nabla-compose.
+OPENGREP_PINS = "config/security/opengrep-pins.json"
+OPENGREP_HOME = Path("/home/coder/.local/opengrep")
+OPENGREP_TIMEOUT = 300
+OPENGREP_MAX = 64 * 1024 * 1024  # règles et SARIF, bornés en mémoire
+MAX_LEADS = 50
+LEVELS = {"error": 0, "warning": 1, "note": 2, "none": 3}
+
+
+class PinMismatch(ValueError):
+    """Empreinte du binaire ou des règles OpenGrep différente des pins."""
 
 
 class MissingFiles(ValueError):
@@ -98,6 +117,127 @@ def git(target, *args):
                           text=True, timeout=30).stdout.strip()
 
 
+def read_bounded(path, limit=OPENGREP_MAX):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("not a regular file")
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("oversized file")
+    return data
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("not a regular file")
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def netns_available():
+    # Docker refuse souvent unshare(CLONE_NEWUSER) ; sinon, repli documenté sans proxy.
+    try:
+        return subprocess.run(["unshare", "-rn", "true"], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def minimise(sarif, target):
+    """Projection sans extrait de code : règle, niveau, chemin relatif, ligne ; 50 au plus."""
+    base = target.resolve()
+    leads = []
+    for run in sarif.get("runs") or []:
+        for result in run.get("results") or []:
+            loc = ((result.get("locations") or [{}])[0] or {}).get("physicalLocation") or {}
+            path = Path(unquote(str((loc.get("artifactLocation") or {}).get("uri", ""))
+                                .removeprefix("file://")))
+            if path.is_absolute():
+                try:
+                    path = path.relative_to(base)
+                except ValueError:
+                    continue
+            if not path.parts or ".." in path.parts:
+                continue
+            line = (loc.get("region") or {}).get("startLine")
+            level = result.get("level")
+            leads.append({"ruleId": str(result.get("ruleId", ""))[:200],
+                          "level": level if level in LEVELS else "warning",
+                          "path": path.as_posix()[:300],
+                          "line": line if isinstance(line, int) and line > 0 else 0})
+    leads.sort(key=lambda x: (LEVELS[x["level"]], x["path"], x["line"], x["ruleId"]))
+    return len(leads), leads[:MAX_LEADS]
+
+
+def opengrep(run, compose, target, scopes, home=None):
+    """Indices OpenGrep dans le run privé. Jamais bloquant : la revue continue sans eux."""
+    result = {"schema": "nabla-opengrep-leads/v1", "status": "OPENGREP_NOT_PROVISIONED",
+              "total": 0, "truncated": False, "leads": []}
+    try:
+        if (git(compose, "remote", "get-url", "origin") != "https://github.com/AlbanAndrieu/nabla-compose.git"
+                or git(compose, "status", "--porcelain")):
+            raise ValueError("unverified nabla-compose checkout")
+        if (compose / OPENGREP_PINS).is_file():
+            pins = json.loads(read_file(compose / OPENGREP_PINS, private=False))
+            scanner, rules = pins["scanner"], pins["rules"]
+            rules_path = Path(rules["path"])
+            if (pins.get("schemaVersion") != 1
+                    or not re.fullmatch(r"v?[0-9]+(\.[0-9]+){1,3}", scanner["version"])
+                    or not all(re.fullmatch(r"[0-9a-f]{64}", h) for h in (scanner["sha256"], rules["sha256"]))
+                    or rules_path.is_absolute() or ".." in rules_path.parts):
+                raise ValueError("invalid OpenGrep pins")
+            binary = (home or OPENGREP_HOME) / scanner["version"] / "opengrep"
+            if binary.is_file():
+                result.update(scanner_version=scanner["version"], rules_sha256=rules["sha256"])
+                if sha256_file(binary) != scanner["sha256"]:
+                    raise PinMismatch("binary")
+                rules_data = read_bounded(compose / rules_path)
+                if hashlib.sha256(rules_data).hexdigest() != rules["sha256"]:
+                    raise PinMismatch("rules")
+                result.update(scan(run, binary, rules_data, target, scopes))
+    except PinMismatch:
+        result.update(status="OPENGREP_FAILED", reason="pin_mismatch")
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError):
+        # Raison fixe : ni sortie du scanner ni chemin privé.
+        result.update(status="OPENGREP_FAILED", reason="scan_failed")
+    write_json(run / "opengrep-leads.json", result)
+    return {k: result[k] for k in ("status", "reason", "total", "truncated") if k in result}
+
+
+def scan(run, binary, rules_data, target, scopes):
+    network = "netns" if netns_available() else "no-proxy-internal-network"
+    with tempfile.TemporaryDirectory(prefix="opengrep-", dir=run) as tmp:
+        tmp = Path(tmp)
+        # Copie des règles vérifiées : le scanner ne relit pas le fichier du clone.
+        (tmp / "rules.yml").write_bytes(rules_data)
+        sarif_tmp = tmp / "opengrep.sarif"
+        cmd = [str(binary), "scan", "--config", str(tmp / "rules.yml"), "--sarif",
+               "--output", str(sarif_tmp), "--metrics=off", "--disable-version-check",
+               "--no-rewrite-rule-ids", *scopes]
+        if network == "netns":
+            cmd = ["unshare", "-rn", *cmd]
+        # HOME temporaire, aucune variable de proxy : sans proxy, le réseau Docker
+        # internal de la devbox n'a pas de route vers l'extérieur.
+        proc = subprocess.run(cmd, cwd=target, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp),
+                                   "XDG_CACHE_HOME": str(tmp), "XDG_CONFIG_HOME": str(tmp)},
+                              timeout=OPENGREP_TIMEOUT)
+        if proc.returncode not in (0, 1):
+            raise ValueError("OpenGrep failed")
+        sarif = json.loads(read_bounded(sarif_tmp))
+        os.chmod(sarif_tmp, 0o600)
+        os.replace(sarif_tmp, run / "opengrep.sarif")
+    total, leads = minimise(sarif, target)
+    return {"status": "OPENGREP_OK", "network": network, "total": total,
+            "truncated": total > len(leads), "leads": leads}
+
+
 def prepare(root, day, target, skill):
     repo = selected(day)
     checked_skill(skill)
@@ -149,9 +289,12 @@ def prepare(root, day, target, skill):
         "mode": "partial_source_review", "target_execution": "NOT_RUN",
         "independent_verification": "NOT_RUN",
     })
+    # Le skill vendored vit dans le clone nabla-compose : <compose>/.agents/skills/security-audit.
+    leads = opengrep(run, skill.resolve().parents[2], target, scopes)
     return {"run": str(run), "repo": repo, "source_ref": sha, "scope_paths": scopes,
             "prior_run_paths": prior, "prior_invalid_count": prior_invalid_count,
-            "historical_source_paths": historical, "run_status": "incomplete"}
+            "historical_source_paths": historical, "run_status": "incomplete",
+            "opengrep": leads}
 
 
 def take_files(run, source):
