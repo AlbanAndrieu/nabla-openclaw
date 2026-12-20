@@ -619,10 +619,28 @@ def ci_run_ok(r, latest, required):
                     for o in latest.values()))
 
 
+def ci_sha(clone, base):
+    """Dernier commit de la première lignée de `base` dont la CI n'est pas sautée.
+
+    20/12 (Astra, nabla-compose) : master pointait sur une release `[skip ci]`, sans
+    aucun run ; la passe entière est partie dans CI_NON_VÉRIFIÉE au lieu de la roadmap.
+    La CI d'une release sautée est celle du dernier commit réellement construit.
+    """
+    code, out = git(clone, "log", "--first-parent", "-n", "20", "--format=%H%x1f%B%x1e", base)
+    if code:
+        return base
+    for entry in out.split("\x1e"):
+        sha, _, body = entry.strip().partition("\x1f")
+        if valid_sha(sha) and not SKIP_CI.search(body):
+            return sha
+    return base
+
+
 def master_ci(clone, base_branch="master", required=()):
-    base = ref(clone, f"origin/{base_branch}")
-    if not base:
+    tip = ref(clone, f"origin/{base_branch}")
+    if not tip:
         return None
+    base = ci_sha(clone, tip)
     runs = gh_json(clone, "run", "list", "--branch", base_branch, "--commit", base, "--limit", "100",
                    "--json", "workflowName,conclusion,databaseId,headSha,status")
     if not isinstance(runs, list) or not runs or len(runs) >= 100:
@@ -936,8 +954,42 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
     return result
 
 
+def sync_base(clone, st, base):
+    """Rejoue les commits non poussés de la passe sur le nouveau master. None si fait.
+
+    20/12 (Astra, nabla-compose) : master a avancé pendant la passe et cinq commits sont
+    restés locaux (PR_GUARD_BASE_STALE). Seuls des commits jamais poussés sont rejoués :
+    jamais de réécriture d'une branche publiée ni de force-push. Une Draft reprise garde
+    le merge neutre de prepare_branch sous les commits de la passe.
+    """
+    branch, start = st["branch"], st["start_head"]
+    code, out = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+    remote = out.split()[0] if code == 0 and out.strip() else None
+    if code or remote != st.get("remote_head"):
+        return "PR_GUARD_BASE_STALE : commits de la passe déjà poussés ou branche distante illisible ; nouvelle passe requise"
+    new_start = base
+    if start != st.get("base"):
+        if git(clone, "switch", "-q", "--detach", start)[0]:
+            return "PR_GUARD_BASE_STALE : point de départ de la passe illisible"
+        merged = run(["git", "merge", "--no-edit", "-m", "chore: synchroniser avec master", base], clone, 120)[0] == 0
+        new_start = ref(clone, "HEAD") if merged else None
+        if not merged:
+            git(clone, "merge", "--abort")
+        git(clone, "switch", "-q", branch)
+        if not new_start:
+            return f"PR_GUARD_BASE_CONFLICT : cd {clone.name} && git merge origin/master ; conflit de la Draft avec master, sans force-push"
+    if run(["git", "rebase", "-q", "--onto", new_start, start, branch], clone, 120)[0]:
+        git(clone, "rebase", "--abort")
+        return (f"PR_GUARD_BASE_CONFLICT : cd {clone.name} && git rebase --onto origin/master {start[:12]} ; "
+                "conflit des commits de la passe avec master, à résoudre puis relancer check")
+    st.update(base=base, start_head=new_start, synced_head=ref(clone, "HEAD"))
+    return None
+
+
 def check_head(repo, root, clone, tdir, local=False):
     st = load(tdir / "state.json") or {}
+    if not local and st.get("branch"):
+        git(clone, "fetch", "-q", "origin", "master")  # échec : la base en cache reste la référence
     sha = ref(clone, "HEAD")
     base = ref(clone, f"origin/{LOCAL_BASE.get(repo, 'master') if local else 'master'}")
     branch = git(clone, "branch", "--show-current")[1].strip()
@@ -948,7 +1000,11 @@ def check_head(repo, root, clone, tdir, local=False):
     if not sha or not base or st.get("repo") != repo or branch != st.get("branch") or not branch_allowed(branch):
         return {"status": "NOT_RUN", "text": "BRANCHE/HEAD NON VÉRIFIÉ : reprendre start dans l'espace de travail"}
     if base != st.get("base"):
-        return {"status": "NOT_RUN", "text": "PR_GUARD_BASE_STALE : nouvelle passe requise"}
+        error = "PR_GUARD_BASE_STALE : nouvelle passe requise" if local else sync_base(clone, st, base)
+        if error:
+            return {"status": "NOT_RUN", "text": error}
+        save(tdir / "state.json", st)
+        sha = ref(clone, "HEAD")
     cache = proof_path(tdir, sha, st)
     return job(cache, lambda phase: gate(repo, root, clone, tdir, sha, phase, local))
 
@@ -969,7 +1025,8 @@ def iterate(repo, clone, tdir, chk, local=False, ident=None):
             or sha != ref(clone, "HEAD") or "item" not in st):
         return ""
     proven = st.setdefault("iterations", [])
-    if sha not in proven and len(proven) < ITERATIONS:
+    # Un HEAD rejoué sur le nouveau master n'est pas une itération de plus.
+    if sha not in proven and sha != st.get("synced_head") and len(proven) < ITERATIONS:
         proven.append(sha)
         st.setdefault("issued", []).append(st.get("pending") or {
             "item": st["item"], "source": ((st.get("roadmap") or {}).get("next") or {}).get("source")})
@@ -1095,7 +1152,7 @@ def choose_item(repo, st, chk):
         return "ATTENTE_EXTERNE : tous les items identifiés sont parqués ; vérifier la réception ou demander une décision, sans commit artificiel"
     else:
         focus = f"code des sources {', '.join(rec['sources'])} (aucun item CODE identifié automatiquement)"
-    return f"ROADMAP : {focus} ; cd {repo} && git status --short ; implémenter ou prouver la part code (une doc seule ne compte pas), puis {check_cmd}"
+    return f"ROADMAP : {focus} ; cd {repo} && git status --short ; implémenter ou prouver la part code (une doc seule ne compte pas et n'ouvre pas de Draft), puis {check_cmd}"
 
 
 FEEDBACK_OPEN = "<!-- nabla-feedback:v1 OPEN -->"
@@ -1259,10 +1316,11 @@ def report(repo, context=None):
         reasons.append("base non intégrée")
     diff_code, paths = git(clone, "diff", "--name-only", "-z", st["start_head"], "HEAD")
     changed = [p for p in paths.split("\0") if p] if diff_code == 0 else []
-    if diff_code == 0 and forbidden_paths(clone, st["start_head"]):
+    forbidden = diff_code == 0 and forbidden_paths(clone, st["start_head"])
+    if forbidden:
         reasons.append("GARDE_FOU : fichiers protégés ou historique non vérifié")
-    if diff_code == 0:
-        reasons += publish_violations(repo, clone, st["start_head"])
+    violations = publish_violations(repo, clone, st["start_head"]) if diff_code == 0 else []
+    reasons += violations
     if diff_code:
         reasons.append("diff non vérifié")
     code = any(not path.startswith("docs/") and not path.endswith((".md", ".rst")) for path in changed)
@@ -1273,6 +1331,9 @@ def report(repo, context=None):
     due = sorted({i["source"] for i in processed if i["item"].startswith("ROADMAP") and i.get("source")} - set(changed))
     if not local and code and due:
         reasons.append("CONSOLIDATION_REQUISE : actualiser la preuve du lot dans " + ", ".join(due))
+    # 20/12 : 40 % des PR des passes ne touchaient que la documentation. Une passe sans
+    # code ne crée pas de Draft ; ses commits sont sauvegardés (voir push_backup).
+    doc_only = not local and bool(changed) and not code
     full = local and fastapi_pilot(st) and (bool(st.get("pr_number")) or sha != base)
     if full and proof.get("l2") != "PASS":
         reasons.append("qualité L2 non vérifiée")
@@ -1292,6 +1353,8 @@ def report(repo, context=None):
         reasons.append("PR ouvertes non vérifiées")
         prs = []
     current = [p for p in prs if p.get("headRefName") == branch and not p.get("isCrossRepository")]
+    if doc_only and not current:
+        reasons.append("DOC_SEULE : aucune modification de code ; pas de nouvelle Draft pour une documentation seule")
     if st.get("pr_number") is not None and (len(current) != 1 or current[0].get("number") != st["pr_number"]):
         reasons.append("PR d'origine fermée ou remplacée")
     if current and (len(current) != 1 or not current[0].get("isDraft") or current[0].get("headRefOid") != remote_head
@@ -1411,10 +1474,30 @@ def report(repo, context=None):
         # bababou 13/12 : branche poussée, aucune PR ; sans cette ligne la passe s'arrêtait là.
         out.append(f"PR_DRAFT_À_CRÉER : cd {repo} && {draft_cmd} ; relancer report")
     elif local_ahead:
-        out.append("PUBLICATION_BLOQUÉE : conserver les commits locaux et corriger les preuves")
+        out.append("PUBLICATION_BLOQUÉE : corriger les preuves ; " + (
+            push_backup(clone, branch, sha) if not forbidden and not violations and diff_code == 0
+            else "SAUVEGARDE_REFUSÉE : garde-fou de publication, commits conservés localement"))
+    if rc == 0 and remote.get(f"refs/heads/{base_branch}") not in (None, base) and not local:
+        out.append(f"BASE_AVANCÉE : /home/coder/bin/pass-triage check {repo} rejoue les commits de la passe sur {base_branch}, puis relancer report")
     if silence:
         out.append("FINAL : NO_REPLY")
     return "\n".join(out)
+
+
+def push_backup(clone, branch, sha):
+    """Pousse les commits d'une publication bloquée sur une branche de sauvegarde, sans PR.
+
+    20/12 (Astra, nabla-compose) : cinq commits sont restés dans la devbox, purgée après
+    24 h d'inactivité. Seulement après les garde-fous de publication (fichiers protégés,
+    secrets, `[skip ci]`) ; jamais sur la branche de la PR ni en force.
+    """
+    name = f"openclaw/backup/{branch.removeprefix('openclaw/')}-{sha[:8]}"
+    if not branch_allowed(name):
+        return "SAUVEGARDE_REFUSÉE : nom de branche invalide"
+    rc, out = run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{name}"], clone, 60)
+    if rc:
+        return "SAUVEGARDE_ÉCHOUÉE : " + (out.strip().splitlines() or ["git push refusé"])[-1]
+    return f"SAUVEGARDE : commits poussés sur origin/{name}, sans PR"
 
 
 def forbidden_paths(clone, start):
@@ -1675,6 +1758,7 @@ def pr_guard(body_path, cwd):
 def current_ci_green(clone, base, base_branch="master", required=()):
     if not base:
         return False
+    base = ci_sha(clone, base)
     code, out = run(["gh", "run", "list", "--branch", base_branch, "--commit", base, "--limit", "100",
                      "--json", "workflowName,conclusion,headSha,status"], clone, 20)
     try:

@@ -342,6 +342,65 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.git(self.clone, 'status', '--porcelain'), '')
         self.assertNotIn('PUBLICATION_AUTORISÉE', self.run_triage('report'))
 
+    def advance_master(self, path, text, message):
+        self.git(self.src, 'switch', '-q', 'master'); (self.src/path).write_text(text)
+        self.git(self.src, 'add', '.'); self.git(self.src, 'commit', '-qm', message)
+        self.git(self.src, 'push', '-q', str(self.fake/'origin.git'), 'master')
+        return self.git(self.src, 'rev-parse', 'HEAD')
+
+    def test_skip_ci_release_reads_the_last_built_commit(self):
+        # 20/12 (Astra) : master sur une release `[skip ci]` sans run imposait CI_NON_VÉRIFIÉE.
+        self.advance_master('docs/CHANGELOG.md', '1.0.0\n', 'chore(release): 1.0.0 [skip ci]')
+        self.assertNotIn('CI_NON_VÉRIFIÉE', self.run_triage('start'))
+        self.assertNotIn('CI master rouge ou non vérifiée', self.run_triage('report'))
+        # Négatif : le dernier commit construit est rouge, la release sautée ne le masque pas.
+        self.data(runs=[self.ci('failure')], logs={'1': 'error: build failed'})
+        self.assertIn('CI master rouge ou non vérifiée', self.run_triage('report'))
+
+    def test_master_advancing_during_the_pass_replays_unpushed_commits(self):
+        # 20/12 (Astra) : master a avancé pendant la passe, cinq commits sont restés locaux.
+        self.run_triage('start'); self.commit()
+        new = self.advance_master('docs/other.md', 'x\n', 'docs: master advanced')
+        out = self.run_triage('check')
+        self.assertIn('Porte : PASS', out); self.assertNotIn('PR_GUARD_BASE', out)
+        self.assertEqual(self.git(self.clone, 'rev-parse', 'HEAD^'), new)
+        self.assertEqual(self.git(self.clone, 'log', '-1', '--format=%s'), 'fix: real code')
+        self.assertIn('PUBLICATION_AUTORISÉE', self.run_triage('report'))
+
+    def test_master_conflicting_with_the_pass_is_left_untouched(self):
+        self.run_triage('start'); self.commit(); head = self.git(self.clone, 'rev-parse', 'HEAD')
+        self.advance_master('app.js', 'const x = 10;\n', 'feat: master conflict')
+        out = self.run_triage('check')
+        self.assertIn('PR_GUARD_BASE_CONFLICT', out); self.assertIn('git rebase --onto origin/master', out)
+        self.assertEqual(self.git(self.clone, 'rev-parse', 'HEAD'), head)
+        self.assertEqual(self.git(self.clone, 'status', '--porcelain'), '')
+
+    def backups(self):
+        return self.git(self.fake/'origin.git', 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads/openclaw/backup')
+
+    def test_blocked_publication_is_backed_up_without_pr(self):
+        self.site(); self.run_triage('start'); self.commit(); self.set(publish_code=1); self.run_triage('check')
+        out = self.run_triage('report'); head = self.git(self.clone, 'rev-parse', 'HEAD')
+        self.assertIn('PUBLICATION_BLOQUÉE', out); self.assertIn('SAUVEGARDE : commits poussés sur origin/openclaw/backup/', out)
+        self.assertIn(head, self.backups())
+        branch = self.git(self.clone, 'branch', '--show-current')
+        self.assertEqual(self.git(self.fake/'origin.git', 'branch', '--list', branch), '')
+
+    def test_forbidden_history_is_never_backed_up(self):
+        self.run_triage('start')
+        path = self.clone/'.github/workflows/x.yml'; path.parent.mkdir(parents=True); path.write_text('name: x\n')
+        self.git(self.clone, 'add', '.'); self.git(self.clone, 'commit', '-qm', 'ci: forbidden')
+        self.run_triage('check'); out = self.run_triage('report')
+        self.assertIn('SAUVEGARDE_REFUSÉE', out); self.assertEqual(self.backups(), '')
+
+    def test_doc_only_pass_opens_no_draft_but_keeps_its_commits(self):
+        # 20/12 : 40 % des PR des passes ne touchaient que la documentation.
+        self.run_triage('start'); (self.clone/'docs/note.md').write_text('note\n')
+        self.git(self.clone, 'add', '.'); self.git(self.clone, 'commit', '-qm', 'docs: note')
+        self.run_triage('check'); out = self.run_triage('report')
+        self.assertIn('DOC_SEULE', out); self.assertNotIn('PUBLICATION_AUTORISÉE', out)
+        self.assertNotIn('gh pr create', out); self.assertIn('SAUVEGARDE :', out)
+
     def test_a_pass_iterates_on_the_same_branch_within_the_bound(self):
         # 16/12 : après un check PASS, l'item suivant vient dans la même passe et la même PR.
         self.data(runs=[self.ci('failure')], logs={'1': 'error: build failed'})
