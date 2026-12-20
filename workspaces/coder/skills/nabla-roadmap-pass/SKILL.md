@@ -73,8 +73,17 @@ code ou de CI hors workflows, refactoring, item de roadmap), commit, puis
 `check` à nouveau. Arrête-toi sur `ITEM SUIVANT : aucun` (borne atteinte ou
 rien d'ouvert) et passe à la publication.
 Traite les sources et l'item que le script indique. Sépare `CODE` (implémenter),
-`RUNTIME` (commande de réception) et `DÉCISION` (arbitrage). Avance la part code
+`RUNTIME` (recette Workstation) et `DÉCISION` (action réservée). Avance la part code
 faisable d'un item externe, sans fabriquer de réussite opérationnelle.
+Un choix ouvert n'arrête pas la passe : prends l'option par défaut la plus
+réversible, code-la et pose la question dans `## Questions` de la PR. Seule une
+action réservée au propriétaire se parque `DÉCISION (<catégorie>)`, catégorie
+parmi `fusion`, `matériel` (PIN, clé), `secret` (rotation), `WAN` (nouvelle
+exposition), `suppression` (données), `dépense`, `publication` (bascule publique).
+Une recette `RUNTIME` devient une fiche `docs/recettes/<item>.md` (sections
+`## Item`, `## Préconditions`, `## Commandes`, `## Critères d'acceptation`,
+`## Reçu`), inscrite dans `docs/roadmap-recettage.md`, que la roadmap principale
+lie dans ses 40 premières lignes : l'agent de recette de la Workstation l'exécute.
 Réconcilie les éléments livrés sur master avec leurs références réelles ;
 les éléments historiques ne sont pas des réalisations de cette passe.
 
@@ -85,11 +94,13 @@ doublons/obsolètes, recommandations priorisées. Mets à jour la ligne du lot m
 propose pas cette mise à jour si elle est faisable. La date de réconciliation
 ne prouve pas cette consolidation. Les blocages vont dans
 `<repo>/docs/runbooks/<date>-openclaw-roadmap-pass.md` :
-`item | classe | blocage | question ou commande de réception`.
+`item | classe | blocage | fiche de recette ou question` ; une ligne `RUNTIME`
+cite sa fiche `docs/recettes/<item>.md`.
 N'inscris dans ce tableau qu'une dépendance précise : preuve réellement
 observée, ou réception NOT_RUN et raison. Ne qualifie pas de panne une
 vérification non exécutée. Les questions de décision sont regroupées à la
-fin, pas en cours de passe.
+fin, dans `## Questions` du corps de PR (choix fait, alternative, comment
+revenir), pas en cours de passe.
 
 ## 6. Publier
 

@@ -735,8 +735,10 @@ def roadmap(clone, sources):
     items = [dict(i, source=s) for s in sources if (clone / s).is_file()
              for i in open_items((clone / s).read_text(encoding="utf-8", errors="replace"))]
     books = sorted(clone.glob("docs/runbooks/*roadmap*.md"))
-    parked, titles = set(), set()
+    parked, titles, unfiled = set(), set(), []
     for line in books[-1].read_text(encoding="utf-8", errors="replace").splitlines() if books else []:
+        if line.startswith("|") and re.search(r"\|\s*RUNTIME\b", line) and RECETTE_DIR not in line:
+            unfiled.append(line.split("|")[1].replace("**", "").replace("`", "").strip()[:40])
         if line.startswith("|") and re.search(r"RUNTIME|DÉCISION", line):
             cell = line.split("|")[1].replace("**", "").replace("`", "").strip()
             # Un rang ou un lot sans identifiant H05 (`| 10 |`, `| 0b |`) se parque par égalité exacte.
@@ -755,7 +757,7 @@ def roadmap(clone, sources):
                      and not any(i["id"][:50].startswith(t[:50]) or t.startswith(i["id"][:50]) for t in titles)
                      and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
             "parked": sorted(parked | {t[:50] for t in titles}), "runbook": str(books[-1].relative_to(clone)) if books else None,
-            "todo": [line[:160] for line in todo.splitlines()[:3]]}
+            "todo": [line[:160] for line in todo.splitlines()[:3]], "unfiled": unfiled}
 
 
 def services(root):
@@ -1181,6 +1183,13 @@ def choose_item(repo, st, chk):
     if not st.get("plugin") and rec.get("accepted") and not rm.get("open") and not rm.get("todo") and not st["prs"] and not st["ci"] and not st.get("feedback"):
         return "NONE : aucune action ouverte dans les sources vérifiées"
     feedback = st.get("feedback")
+    if rm.get("unfiled") and not handled("RECETTES"):
+        # 20/12 : 42 recettes RUNTIME restaient dans des runbooks que personne ne relisait.
+        return (f"RECETTES : {len(rm['unfiled'])} ligne(s) RUNTIME de {rm.get('runbook')} sans fiche "
+                f"({', '.join(rm['unfiled'][:5])}) ; pour chacune encore utile, écrire {RECETTE_DIR}<item>.md "
+                f"(sections {', '.join(RECETTE_SECTIONS)}, commande de réception de la ligne), l'indexer dans "
+                f"{RECETTE_ROADMAP}, lier cet index en tête de la roadmap principale et citer la fiche dans la ligne ; "
+                f"supprimer les lignes périmées (item ACCEPTED ou fusionné) ; commit, puis {check_cmd}")
     if feedback and not handled("RETOUR_PR"):
         ids = ", ".join(str(i) for i in feedback)
         return (f"RETOUR_PR : commentaire(s) {ids} de la PR #{st['pr_number']} ; "
@@ -1201,9 +1210,12 @@ def choose_item(repo, st, chk):
         # a été réimposé à chaque passe du 10-11/12 sans travail possible.
         book = rm.get("runbook") or "docs/runbooks/<date>-openclaw-roadmap-pass.md"
         focus = (f"traite l'item `{target['id']}` ({target['title']}, `{target['source']}`) ; lire {repo}/{target['source']} ; "
-                 f"si la part code est faite et que le reste est une recette ou une décision du propriétaire, "
-                 f"parquer l'item par une ligne `| {target['id']} | RUNTIME ou DÉCISION | blocage | réception |` dans {book}, "
-                 f"commit et {check_cmd}, qui donne l'item suivant")
+                 f"si la part code est faite et qu'il reste une recette, écrire {RECETTE_DIR}<item>.md "
+                 f"(sections {', '.join(RECETTE_SECTIONS)}), l'inscrire dans {RECETTE_ROADMAP}, lier ce fichier en tête "
+                 f"de la roadmap principale, puis parquer par `| {target['id']} | RUNTIME | blocage | {RECETTE_DIR}<item>.md |` "
+                 f"dans {book} ; un choix qui n'est pas une action réservée ({', '.join(RESERVED)}) se tranche par "
+                 f"l'option par défaut, codée, avec sa question dans `## Questions` de la PR ; seule une action réservée "
+                 f"se parque en `DÉCISION (<catégorie>)` ; commit et {check_cmd}, qui donne l'item suivant")
     elif rm.get("todo"):
         focus = f"TODO : {rm['todo'][0]}"
     elif rm.get("open") and rm.get("parked"):
@@ -1331,6 +1343,66 @@ def triage(repo, root, clone, tdir, phase, mode="roadmap"):
         "Retours PR à examiner : " + ("UNVERIFIED" if st["feedback"] is None else ", ".join(map(str, st["feedback"])) or "aucun"),
         f"Ensuite : étapes 3 et 4 de la skill si le temps le permet, puis `/home/coder/bin/pass-triage report {repo}`.",
     ])}
+
+
+# 20/12 (propriétaire) : une passe tranche elle-même et pose ses questions en fin de PR ; seule une action
+# réservée au propriétaire se parque en DÉCISION. Une recette RUNTIME devient une fiche exécutable par l'agent
+# de recette de la Workstation (docs/recette-workstation.md de nabla-openclaw).
+RESERVED = ("fusion", "matériel", "secret", "WAN", "suppression", "dépense", "publication")
+RECETTE_DIR = "docs/recettes/"
+RECETTE_ROADMAP = "docs/roadmap-recettage.md"
+RECETTE_SECTIONS = ("## Item", "## Préconditions", "## Commandes", "## Critères d'acceptation", "## Reçu")
+DECISION_ROW = re.compile(r"\|\s*DÉCISION\b(?!\s*\((?:" + "|".join(RESERVED) + r")\))")
+RECETTE_REF = re.compile(re.escape(RECETTE_DIR) + r"[A-Za-z0-9._-]+\.md")
+
+
+def recette_errors(path, text):
+    """Fiche de recette lisible par l'agent Workstation : sections dans l'ordre, au moins une commande."""
+    positions = [text.find("\n" + s + "\n") for s in RECETTE_SECTIONS]
+    errors = [f"{path} : section {s} absente" for s, i in zip(RECETTE_SECTIONS, positions) if i < 0]
+    if not errors and positions != sorted(positions):
+        errors.append(f"{path} : sections hors de l'ordre {' → '.join(RECETTE_SECTIONS)}")
+    if not errors and "```" not in text[positions[2]:positions[3]]:
+        errors.append(f"{path} : aucun bloc de commande dans ## Commandes")
+    return errors
+
+
+def parking_violations(clone, start, sources):
+    """Lignes de parquage ajoutées par la passe : DÉCISION réservée, RUNTIME adossé à une fiche de recette."""
+    rc, diff = git(clone, "diff", "-U0", start, "HEAD", "--", "docs/runbooks/")
+    if rc:
+        return ["parquage de la passe non vérifié"]
+    added = [line[1:] for line in diff.splitlines() if line.startswith("+|")]
+    reasons = [f"DÉCISION_NON_RÉSERVÉE : `{line.split('|')[1].strip()[:40]}` ; trancher par défaut et poser la question "
+               f"dans ## Questions, ou écrire DÉCISION ({'|'.join(RESERVED)})"
+               for line in added if DECISION_ROW.search(line)]
+    recettes = set()
+    for line in added:
+        if re.search(r"\|\s*RUNTIME\b", line):
+            refs = RECETTE_REF.findall(line)
+            if not refs:
+                reasons.append(f"RECETTE_ABSENTE : `{line.split('|')[1].strip()[:40]}` parqué RUNTIME sans fiche {RECETTE_DIR}<item>.md")
+            recettes |= set(refs)
+    rc, touched = git(clone, "diff", "--name-only", start, "HEAD", "--", RECETTE_DIR)
+    recettes |= {p for p in touched.splitlines() if p.endswith(".md")}
+    if not recettes:
+        return reasons
+    index = (clone / RECETTE_ROADMAP).read_text(encoding="utf-8", errors="replace") if (clone / RECETTE_ROADMAP).is_file() else ""
+    for ref in sorted(recettes):
+        path = clone / ref
+        if not path.is_file():
+            reasons.append(f"RECETTE_ABSENTE : {ref} cité mais absent")
+            continue
+        reasons += [f"RECETTE_FORMAT : {e}" for e in recette_errors(ref, path.read_text(encoding="utf-8", errors="replace"))]
+        if ref not in index:
+            reasons.append(f"RECETTE_NON_INDEXÉE : {ref} absent de {RECETTE_ROADMAP}")
+    # Les recettes en attente passent avant le reste : lien dans les 40 premières lignes de la roadmap principale.
+    main = next((clone / s for s in sources if (clone / s).is_file()), None)
+    head = "\n".join(main.read_text(encoding="utf-8", errors="replace").splitlines()[:40]) if main else ""
+    if "roadmap-recettage.md" not in head:
+        reasons.append(f"RECETTES_EN_TÊTE : lier {RECETTE_ROADMAP} dans les 40 premières lignes de "
+                       f"{main.relative_to(clone) if main else 'la roadmap principale'}")
+    return reasons
 
 
 # 20/12, nabla-yubikey#25 : 8 commits sur 10 « revérifiaient » des lots inchangés, runbook +205 lignes.
@@ -1489,6 +1561,7 @@ def report(repo, context=None):
     # Une passe OpenSpec ne produit que des specs : le refus du bruit documentaire ne la vise pas.
     if not local and diff_code == 0 and not openspec:
         reasons += doc_churn(clone, st["start_head"])
+        reasons += parking_violations(clone, st["start_head"], profile.sources)
     if openspec:
         reasons += spec_violations(clone)
         outside = [path for path in changed if not path.startswith("openspec/")]
