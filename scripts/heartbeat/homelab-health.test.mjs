@@ -6,7 +6,7 @@ const NOON = Date.parse("2026-11-04T11:00:00Z");
 
 test("only changes are reported, then silence", () => {
   const first = diff({}, [["gatus:a", "warn", "Sonde a en échec"]], NOON);
-  assert.match(render(first, NOON), /^🟠 \*\*Homelab : 1 nouvelle anomalie\*\* · 04\/11 12:00\n\n\*\*Nouveau\*\*\n🟠 Sonde a en échec\n🔗 \[Gatus\]\(https:\/\/gatus\.albandrieu\.com\)$/);
+  assert.equal(render(first, NOON), "🟠 **Homelab : 1 nouvelle anomalie** · 04/11 12:00\n\n**Nouveau**\n🟠 Sonde a en échec\n\n🔗 [Gatus](https://gatus.albandrieu.com)");
   const second = diff({ seen: first.seen }, [["gatus:a", "warn", "Sonde a en échec"]], NOON + 1);
   assert.equal(render(second, NOON + 1), "NO_REPLY");
   assert.equal(second.seen["gatus:a"].since, NOON);
@@ -171,7 +171,7 @@ test("coder runs: the latest ok run of a coder job that ran no tool is flagged",
   const flagged = hollowCoderRuns(entries);
   assert.deepEqual(flagged.map(([key, sev]) => [key, sev]),
     [["coderruns:daily", "warn"], ["coderruns:terse", "warn"], ["coderruns:onecall", "warn"], ["coderruns:silent", "warn"]]);
-  assert.equal(flagged[0][2], "Run coder daily « ok » en 23 s, 180 tokens de sortie : aucun outil exécuté, compte rendu non fondé");
+  assert.equal(flagged[0][2], "Job coder daily : compte rendu non fiable, aucun outil exécuté (23 s, 180 tokens)");
   assert.deepEqual(hollowCoderRuns([...entries, run("daily", 4, 300_000, 4_000)]).map(([key]) => key),
     ["coderruns:terse", "coderruns:onecall", "coderruns:silent"]);
 
@@ -314,13 +314,15 @@ test("the Telegram message groups unreachable sources and stays plain Markdown",
     "**Nouveau**",
     "🟠 Workstation : disque /workspace plein à 85 %",
     "⚪ Sources injoignables (délai dépassé) : targets, coderjobs",
-    "🔗 [Cibles Prometheus](https://prometheus.albandrieu.com/targets)",
     "",
     "**Résolu**",
     "✅ Conteneur TrueNAS tika : unhealthy",
     "✅ Source injoignable (connexion impossible) : docker",
     "",
-    "_1 anomalie toujours en cours : détail dans le briefing du matin._",
+    "**Toujours en cours**",
+    "🟠 Alerte X",
+    "",
+    "🔗 [Cibles Prometheus](https://prometheus.albandrieu.com/targets) · [Alertes Prometheus](https://prometheus.albandrieu.com/alerts)",
   ].join("\n"));
   assert.doesNotMatch(text, /text_markup|^\{|```/);
 });
@@ -335,6 +337,30 @@ test("the title states the worst new anomaly; links name each dashboard once", (
   // Seules les sources injoignables : état inconnu, pas une panne.
   assert.match(render(diff({}, [["docker:unreachable", "unknown", "Source docker injoignable (délai dépassé)"]], NOON), NOON),
     /^⚪ \*\*Homelab : 1 nouvelle anomalie\*\*/);
+});
+
+test("ongoing anomalies are listed, five at most, instead of pointing to the morning briefing", () => {
+  const prev = { seen: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`gatus:${i}`, { sev: "warn", text: `Sonde ${i} en échec`, since: 1 }])) };
+  const text = render(diff(prev, [...Object.keys(prev.seen).map((k) => [k, "warn", prev.seen[k].text]), ["smart:x", "crit", "Disque sdb : SMART en échec"]], NOON), NOON);
+  assert.match(text, /\*\*Toujours en cours\*\*\n(🟠 Sonde \d en échec\n){5}… et 2 autres\n\n🔗 \[Scrutiny\]\(.*\) · \[Gatus\]/);
+  assert.doesNotMatch(text, /briefing|_/);
+});
+
+test("litellm: an unreachable relay says why, an unhealthy one shows its state, never « ? »", async () => {
+  const get = async (url) => {
+    if (url.includes("172.17.0.57")) throw new TypeError("fetch failed");
+    return { status: "unhealthy" };
+  };
+  assert.deepEqual(await checks.litellm(get), [
+    ["litellm:TrueNAS", "crit", "LiteLLM TrueNAS : état unhealthy, base inconnue"],
+    ["litellm:Workstation", "crit", "LiteLLM Workstation indisponible (connexion impossible)"]]);
+  assert.deepEqual(await checks.litellm(async () => ({ status: "healthy", db: "connected" })), []);
+});
+
+test("coder jobs: OpenClaw's how-to after the first sentence of the error is dropped", () => {
+  const [[, , text]] = failingCoderJobs([{ id: "a", name: "nabla-site-alban-roadmap-pass", state: { consecutiveErrors: 3,
+    lastError: "Couldn't connect to the AI service. Check your connection, then try again. For details, open Settings → Logs" } }]);
+  assert.equal(text, "Job coder nabla-site-alban-roadmap-pass en échec 3 fois de suite : Couldn't connect to the AI service.");
 });
 
 test("timeouts and network failures share one wording", () => {

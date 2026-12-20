@@ -15,16 +15,19 @@ du même item ; ne transforme pas un correctif réalisable en proposition.
 Recopie les faits et la sortie finale du script de ce tour, sans les recalculer,
 dans ce compte rendu Telegram en français, 8 lignes au plus, lisible sur un téléphone :
 
-1. `<icône de la ligne Icône :> **<repo>** : <résultat en quelques mots>` ;
-2. `PR : [<repo>#<n>](<URL de la ligne PR :>)`, ou `PR : aucune` ;
-3. `Pourquoi :` l'item et la raison de ce choix, en une phrase ;
+1. la ligne `Titre Telegram :` du script, sans ce préfixe (icône, dépôt, résultat, lien de PR) ;
+2. `Pourquoi :` l'item et la raison de ce choix, en une phrase ;
+3. `Bloqué par :` la cause d'un blocage en quelques mots (par exemple « proxy 403 sur nodejs.org »), sinon rien ;
 4. `Vérifié :` état code et tests, et la vérification du code en une phrase
    (hors ligne = sans recette matérielle ni déploiement) ;
 5. `Reste :` au plus 3 suites non exécutées, chacune avec raison et responsable.
 
+Si le script donne une ligne `RÉPÉTITION :`, ta réponse tient en une ligne :
+le titre, puis « même cause depuis <heure de la ligne RÉPÉTITION> ».
 SHA, commits, compteurs et réserves détaillées vont dans le corps de la PR,
-jamais sur Telegram. Si le script donne une sortie finale `FINAL :`, ta
-réponse est exactement sa valeur, sans autre texte.
+jamais sur Telegram, ni dans un bloc de code (```) : Telegram l'afficherait
+avec une étiquette « Plain text » (20/12). Si le script donne une sortie finale
+`FINAL :`, ta réponse est exactement sa valeur, sans autre texte.
 
 Ce message autorise une seule publication groupée en PR Draft sur la branche
 choisie par le script. Respecte `AGENTS.md` du dépôt et les garde-fous du coder.

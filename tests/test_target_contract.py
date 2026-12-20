@@ -15,6 +15,8 @@ class Boundary(unittest.TestCase):
         scratch = (ROOT / "policies/HEARTBEAT.md").read_text()
         self.assertIn("`node /home/node/.openclaw/workspace/scripts/homelab-health.mjs`", scratch)
         self.assertIn("réponds `NO_REPLY`", scratch)
+        # 20/12 13:57 : réponse dans un bloc de code, `**` bruts et étiquette « Plain text » sur Telegram.
+        self.assertIn("ni dans un bloc de code (```)", scratch)
         self.assertNotIn("\ntasks:\n", scratch)
 
     def test_target_is_not_source(self):

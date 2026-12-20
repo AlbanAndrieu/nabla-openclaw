@@ -304,7 +304,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   `policies/cron/fastapi-sample-daily-improvement.message.md`. Installation ou
   mise à jour (idempotente) :
   `just truenas-apply-coder-cron` (groupe Telegram du coder lu dans la
-  configuration du Gateway, ou `CODER_TELEGRAM_GROUP_ID=-100...`). Arrêt :
+  configuration du Gateway, ou `CODER_TELEGRAM_GROUP_ID=-100...` ; un sujet de
+  forum par dépôt avec `CODER_TELEGRAM_THREADS="<dépôt>=<id> …"`). Arrêt :
   `openclaw cron disable <id>` dans le Gateway, avant tout rollback de l'agent.
 - **Passes de roadmap** : un job `<repo>-roadmap-pass` par dépôt de l'agent,
   **toutes les heures de 08:00 à 23:00** depuis le 27/11 (demande du

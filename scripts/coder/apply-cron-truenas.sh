@@ -72,10 +72,17 @@ group=${CODER_TELEGRAM_GROUP_ID:-$(ssh -o BatchMode=yes truenas \
   | node -e 'const g = JSON.parse(require("fs").readFileSync(0));
 console.log(Object.keys(g).find((id) => g[id]?.topics?.["*"]?.agentId === "coder") ?? "")')}
 [[ "$group" =~ ^-100[0-9]{6,}$ ]] || { echo "telegram_group_id=invalid"; exit 2; }
+# Un sujet de forum par dépôt (20/12 : toutes les passes arrivaient dans « General »).
+# CODER_TELEGRAM_THREADS="nabla-compose=12 fastapi-sample=34" (identifiants hors Git) ;
+# un job sans sujet de son dépôt garde CODER_TELEGRAM_THREAD_ID, ou le sujet par défaut.
+thread_id=${CODER_TELEGRAM_THREAD_ID:-}
+for pair in ${CODER_TELEGRAM_THREADS:-}; do
+  [[ $name == "${pair%%=*}"-* ]] && thread_id=${pair#*=}
+done
 thread=""
-if [ -n "${CODER_TELEGRAM_THREAD_ID:-}" ]; then
-  [[ "$CODER_TELEGRAM_THREAD_ID" =~ ^[0-9]+$ ]] || { echo "telegram_thread_id=invalid"; exit 2; }
-  thread="--thread-id $CODER_TELEGRAM_THREAD_ID"
+if [ -n "$thread_id" ]; then
+  [[ "$thread_id" =~ ^[0-9]+$ ]] || { echo "telegram_thread_id=invalid"; exit 2; }
+  thread="--thread-id $thread_id"
 fi
 
 # Install only the reviewed runner from this checkout, as the unprivileged coder.
