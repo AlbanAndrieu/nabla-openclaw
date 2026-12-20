@@ -22,6 +22,11 @@ factory-evaluation:
 factory-evaluation-receipt $receipt:
     python3 scripts/coder/evaluate-factory.py --receipt "$receipt"
 
+# SF-03 : banc simulé (sans modèle ni réseau) puis évaluation ; NOT_RUN attendu (sortie 3).
+factory-bench-simulated $receipt:
+    python3 scripts/factory/bench_simulated.py --out "$receipt"
+    python3 scripts/coder/evaluate-factory.py --receipt "$receipt"
+
 # Préparer les requêtes natives, sans effectuer de requête HTTP ni démarrer de tâche.
 factory-plan:
     python3 scripts/factory/adapters.py plan
