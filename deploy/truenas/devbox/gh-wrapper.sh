@@ -1,9 +1,8 @@
 #!/bin/sh
 # gh wrapper: SSH sessions do not inherit the container environment, so the
-# fine-grained token is read from the read-only Compose secret at each call.
+# token (App installation token, else legacy PAT) is minted at each call.
 set -eu
-if [ -s /run/secrets/github_token ]; then
-  GH_TOKEN=$(cat /run/secrets/github_token)
+if GH_TOKEN=$(github-token-devbox); then
   export GH_TOKEN
 fi
 export GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
