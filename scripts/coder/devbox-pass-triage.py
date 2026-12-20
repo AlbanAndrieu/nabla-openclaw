@@ -1264,9 +1264,34 @@ def triage(repo, root, clone, tdir, phase):
         "Cibles code (TODO/FIXME) : " + (" ; ".join(st["roadmap"]["todo"]) or "aucune"),
         f"ITEM : {st['item']}",
         "Pourquoi ce choix : " + selection_reason(st["item"], st),
+        *filter(None, [scorecard_line(repo), efficiency_note(scorecard_line(repo))]),
         "Retours PR à examiner : " + ("UNVERIFIED" if st["feedback"] is None else ", ".join(map(str, st["feedback"])) or "aucun"),
         f"Ensuite : étapes 3 et 4 de la skill si le temps le permet, puis `/home/coder/bin/pass-triage report {repo}`.",
     ])}
+
+
+# 20/12, nabla-yubikey#25 : 8 commits sur 10 « revérifiaient » des lots inchangés, runbook +205 lignes.
+DOC_COMMITS_MAX = 2
+RUNBOOK_ADDED_MAX = 120
+
+
+def doc_churn(clone, start):
+    """Refuse le bruit documentaire d'une passe : commits de documentation seule et runbook verbeux."""
+    rc, out = git(clone, "log", "--no-merges", "--format=%x01", "--name-only", f"{start}..HEAD")
+    rc2, stat = git(clone, "diff", "--numstat", start, "HEAD", "--", "docs/runbooks/")
+    if rc or rc2:
+        return ["journal documentaire de la passe non vérifié"]
+    commits = [[f for f in chunk.splitlines() if f.strip()] for chunk in out.split("\x01")[1:]]
+    docs = sum(1 for files in commits if files and all(f.startswith("docs/") or f.endswith((".md", ".rst")) for f in files))
+    added = sum(int(cols[0]) for cols in (line.split("\t") for line in stat.splitlines()) if cols[0].isdigit())
+    reasons = []
+    if docs > DOC_COMMITS_MAX:
+        reasons.append(f"COMMITS_DOCUMENTAIRES : {docs} commits de documentation seule (max {DOC_COMMITS_MAX}) ; "
+                       f"`git reset --soft {start[:12]}` puis un seul commit, sans revérifier un lot inchangé")
+    if added > RUNBOOK_ADDED_MAX:
+        reasons.append(f"RUNBOOK_VERBEUX : +{added} lignes dans docs/runbooks/ (max {RUNBOOK_ADDED_MAX}) ; "
+                       "garder les seuls constats nouveaux")
+    return reasons
 
 
 SCORECARD = Path("/home/coder/.openclaw-scorecard.json")
@@ -1280,6 +1305,15 @@ def scorecard_line(repo, path=SCORECARD):
         return "Tendance : NOT_RUN (aucun relevé pr-scorecard)"
     line = lines.get(f"job:{repo}-roadmap-pass") or lines.get("tout") or "Tendance : NOT_RUN"
     return str(line)[:300]
+
+
+def efficiency_note(line):
+    """Consigne de triage quand le job publie surtout du parquage (au moins 3 PR, efficacité < 3)."""
+    m = re.search(r"(\d+) PR, .*?efficacité ([0-9.]+)", line)
+    if m and int(m.group(1)) >= 3 and float(m.group(2)) < 3:
+        return ("EFFICACITÉ_BASSE : ce job publie surtout de la documentation ; ne traiter qu'un item "
+                "codable avec test, sinon rapport sans commit")
+    return None
 
 
 def report(repo, context=None):
@@ -1334,6 +1368,8 @@ def report(repo, context=None):
     # 20/12 : 40 % des PR des passes ne touchaient que la documentation. Une passe sans
     # code ne crée pas de Draft ; ses commits sont sauvegardés (voir push_backup).
     doc_only = not local and bool(changed) and not code
+    if not local and diff_code == 0:
+        reasons += doc_churn(clone, st["start_head"])
     full = local and fastapi_pilot(st) and (bool(st.get("pr_number")) or sha != base)
     if full and proof.get("l2") != "PASS":
         reasons.append("qualité L2 non vérifiée")
