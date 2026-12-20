@@ -1,0 +1,29 @@
+#!/bin/sh
+# Imprime le jeton GitHub de la devbox : jeton d'installation de la GitHub App
+# nabla-openclaw-devbox (valide 1 h) si sa clé est montée, sinon l'ancien PAT.
+# N'écrit jamais le jeton ni la clé sur disque.
+# shortcut: un jeton frappé à chaque appel (pas de cache) ; ajouter un cache
+# 0600 si le quota de 5 000 requêtes/h de l'App devient un problème.
+set -eu
+pem=/run/secrets/github_app_pem
+ids=/etc/devbox-github-app
+mint() {
+  . "$ids"
+  [ -n "${GITHUB_APP_ID:-}" ] && [ -n "${GITHUB_APP_INSTALLATION_ID:-}" ] || return 1
+  b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+  now=$(date +%s)
+  head=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+  body=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$GITHUB_APP_ID" | b64)
+  sig=$(printf '%s.%s' "$head" "$body" | openssl dgst -sha256 -sign "$pem" -binary | b64)
+  curl -fsS -X POST -H "Authorization: Bearer $head.$body.$sig" \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/app/installations/$GITHUB_APP_INSTALLATION_ID/access_tokens" \
+    | jq -er .token
+}
+# Repli sur le PAT si l'App n'est pas encore configurée ou si la frappe échoue.
+if [ -s "$pem" ] && [ -r "$ids" ] && minted=$(mint); then
+  echo "$minted"
+  exit 0
+fi
+[ -s /run/secrets/github_token ] || exit 1
+cat /run/secrets/github_token

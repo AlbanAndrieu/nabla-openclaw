@@ -193,12 +193,17 @@ propriétaire, qui n'est plus l'auteur.
    dépôts du contrat (`fastapi-sample`, `nabla-compose`, `nabla-site-alban`,
    `nabla-site-bababou`, `nabla-yubikey`), jamais `nabla-memo`. Noter
    l'`installation_id`.
-5. Reste à coder (autre PR) : les deux helpers frappent un jeton
-   d'installation (JWT RS256 signé par le `pem`, puis
-   `POST /app/installations/<id>/access_tokens`) au lieu de lire
-   `github_token`, avec le contrat, le test et le préflight adaptés ; puis
-   révoquer l'ancien token fine-grained et activer 1 approbation requise sur
-   les rulesets (entrée 7 du runbook opérateur).
+5. Renseigner `GITHUB_APP_ID` et `GITHUB_APP_INSTALLATION_ID` dans
+   [`github-app.env`](../deploy/truenas/devbox/github-app.env) (publics), PR,
+   fusion, puis reconstruire l'image. `github-token-devbox` (appelé par
+   `gh` et le helper Git) frappe à chaque appel un jeton d'installation
+   (JWT RS256 signé par le `pem` via `openssl`, puis
+   `POST /app/installations/<id>/access_tokens`, valide 1 h). Il revient à
+   l'ancien `github_token` tant que les identifiants sont vides ou si la
+   frappe échoue. Le préflight exige le `pem` en `1001:1001 0400`.
+6. Une fois une PR de la devbox ouverte au nom de l'App : **révoquer** le
+   token fine-grained (pas de rotation, il n'a plus d'usage), puis activer
+   1 approbation requise sur les rulesets (entrée 7 du runbook opérateur).
 
 ## Prérequis opérateur
 

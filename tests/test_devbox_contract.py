@@ -400,3 +400,70 @@ class DevboxSessions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GitHubAppToken(unittest.TestCase):
+    """16/12 (fastapi-sample#559) : la PR du coder portait le compte du propriétaire ; l'App le remplace."""
+
+    def run_helper(self, temp, pem=True, ids_text="GITHUB_APP_ID=123\nGITHUB_APP_INSTALLATION_ID=456\n", curl_rc=0):
+        secrets = Path(temp, "secrets")
+        secrets.mkdir()
+        Path(secrets, "github_token").write_text("github_pat_legacy")
+        key = Path(secrets, "github_app_pem")
+        if pem:
+            subprocess.run(["openssl", "genrsa", "-out", str(key), "2048"], check=True, capture_output=True)
+        ids = Path(temp, "ids")
+        ids.write_text(ids_text)
+        bindir = Path(temp, "bin")
+        bindir.mkdir()
+        # Faux curl : garde le JWT et l'URL, répond comme l'API GitHub.
+        curl = Path(bindir, "curl")
+        curl.write_text('#!/bin/sh\nfor a; do case "$a" in "Authorization: Bearer "*) printf %s "${a#*Bearer }" >"$T/jwt";;'
+                        ' https://*) printf %s "$a" >"$T/url";; esac; done\n[ "$RC" = 0 ] || exit "$RC"\necho \'{"token":"ghs_app"}\'\n')
+        curl.chmod(0o755)
+        helper = Path(temp, "helper")
+        helper.write_text((ROOT / "deploy/truenas/devbox/github-token-devbox").read_text()
+                          .replace("/run/secrets", str(secrets)).replace("/etc/devbox-github-app", str(ids)))
+        env = {"PATH": f"{bindir}:/usr/bin:/bin", "T": temp, "RC": str(curl_rc)}
+        return subprocess.run(["sh", str(helper)], capture_output=True, text=True, env=env, check=False), key
+
+    def test_app_key_mints_an_installation_token_with_a_valid_rs256_jwt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run, key = self.run_helper(temp)
+            self.assertEqual((run.returncode, run.stdout.strip()), (0, "ghs_app"), run.stderr)
+            self.assertEqual(Path(temp, "url").read_text(),
+                             "https://api.github.com/app/installations/456/access_tokens")
+            head, body, sig = Path(temp, "jwt").read_text().split(".")
+            unb64 = lambda s: __import__("base64").urlsafe_b64decode(s + "=" * (-len(s) % 4))
+            claims = json.loads(unb64(body))
+            self.assertEqual((json.loads(unb64(head))["alg"], claims["iss"]), ("RS256", "123"))
+            self.assertLessEqual(claims["exp"] - claims["iat"], 600)
+            pub = Path(temp, "pub")
+            subprocess.run(["openssl", "rsa", "-in", str(key), "-pubout", "-out", str(pub)], check=True, capture_output=True)
+            Path(temp, "sig").write_bytes(unb64(sig))
+            Path(temp, "data").write_text(f"{head}.{body}")
+            verify = subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(pub), "-signature",
+                                     str(Path(temp, "sig")), str(Path(temp, "data"))], capture_output=True, text=True)
+            self.assertEqual(verify.returncode, 0, verify.stdout + verify.stderr)
+
+    def test_without_app_key_the_legacy_pat_is_served(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run, _ = self.run_helper(temp, pem=False)
+            self.assertEqual((run.returncode, run.stdout), (0, "github_pat_legacy"))
+            self.assertFalse(Path(temp, "jwt").exists())
+
+    def test_unconfigured_or_failing_app_falls_back_to_the_pat(self):
+        for kwargs in ({"ids_text": "GITHUB_APP_ID=\nGITHUB_APP_INSTALLATION_ID=\n"}, {"curl_rc": 22}):
+            with self.subTest(**kwargs), tempfile.TemporaryDirectory() as temp:
+                run, _ = self.run_helper(temp, **kwargs)
+                self.assertEqual((run.returncode, run.stdout), (0, "github_pat_legacy"), run.stderr)
+
+    def test_wrapper_and_credential_helper_use_the_shared_helper(self):
+        for name in ("gh-wrapper.sh", "git-credential-devbox"):
+            with self.subTest(name=name):
+                text = (ROOT / "deploy/truenas/devbox" / name).read_text()
+                self.assertIn("github-token-devbox", text)
+                self.assertNotIn("cat /run/secrets/github_token", text)
+        dockerfile = Path(ROOT, mod.DOCKERFILE).read_text()
+        self.assertIn("/usr/local/bin/github-token-devbox", dockerfile)
+        self.assertRegex(dockerfile, r" openssl ")

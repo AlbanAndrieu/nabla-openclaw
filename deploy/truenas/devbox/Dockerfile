@@ -17,7 +17,7 @@ LABEL name="openclaw-devbox" version="0.2.0"
 # hadolint ignore=DL3008
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      bash ca-certificates coreutils curl gawk gh git jq just make openssh-server tar tini xz-utils \
+      bash ca-certificates coreutils curl gawk gh git jq just make openssh-server openssl tar tini xz-utils \
  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
  && groupadd --gid 1001 coder \
  && useradd --uid 1001 --gid coder --home-dir /home/coder --no-create-home --shell /bin/bash coder \
@@ -63,6 +63,8 @@ COPY --chmod=0444 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0444 gitconfig /etc/gitconfig
 COPY --chmod=0555 entrypoint.sh /usr/local/bin/devbox-entrypoint
 COPY --chmod=0555 git-credential-devbox /usr/local/bin/git-credential-devbox
+COPY --chmod=0555 github-token-devbox /usr/local/bin/github-token-devbox
+COPY --chmod=0444 github-app.env /etc/devbox-github-app
 COPY --chmod=0555 gh-wrapper.sh /usr/local/bin/gh
 
 # Must match `user:` in compose.yml and the dataset owner (scripts/coder/bootstrap-truenas.sh).

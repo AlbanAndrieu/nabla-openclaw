@@ -44,6 +44,9 @@ token=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/secrets/runtime/openclaw-d
 key_file=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/openclaw/state/credentials/litellm/coder.key 2>/dev/null" || true)
 echo "dataset=${dataset:-missing} github_token=${token:-missing} gateway_key_file=${key_file:-missing}"
 [ "$token" = "1001:1001 400" ] || fail "github_token: fine-grained PAT expected at 1001:1001 0400"
+app_pem=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/secrets/runtime/openclaw-devbox/github_app.pem 2>/dev/null" || true)
+echo "github_app_pem=${app_pem:-missing}"
+[ "$app_pem" = "1001:1001 400" ] || fail "github_app_pem: GitHub App key expected at 1001:1001 0400 (docs/coder-agent.md)"
 cf_mode=$(remote "sudo -n stat -c '%u:%g %a' /mnt/cpool/secrets/runtime/openclaw-devbox/cloudflare_readonly_token 2>/dev/null" || true)
 echo "cloudflare_file_mode=${cf_mode:-missing}"
 [ "$cf_mode" = "1001:1001 400" ] || fail "cloudflare read-only API token file expected at 1001:1001 0400"
