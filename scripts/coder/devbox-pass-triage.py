@@ -449,7 +449,11 @@ def job(path, work, fresh=False):
                     return {"status": "EN_COURS", "text": "EN_COURS : relance exactement la même commande"}
                 time.sleep(min(0.2, max(0, deadline - time.monotonic())))
         st = load(path) or {}
-        if "result" in st and (not fresh or waited):
+        # 20/12 : une porte sortie en 127 (just absent du PATH) restait en cache pour
+        # ce HEAD ; l'outil installé, start et check rendaient encore NOT_RUN. Code 127 =
+        # environnement, pas code : on recalcule.
+        stale = 127 in (st.get("result", {}).get("exit"), st.get("result", {}).get("gate_exit"))
+        if "result" in st and (not fresh or waited) and not stale:
             return st["result"]
 
         def phase(name):
@@ -2144,7 +2148,7 @@ def local_start(repo, context, phase, identity=None):
     item = localize(repo, clone, choose_item(repo, st, chk), identity["id"] if identity else None)
     st["item"] = item
     save(tdir / "state.json", st)
-    return {"text": "\n".join([f"TRIAGE {repo} local | HEAD {st['start_head']} | base {st['base']}",
+    return {"gate_exit": chk.get("exit"), "text": "\n".join([f"TRIAGE {repo} local | HEAD {st['start_head']} | base {st['base']}",
                                 "Runtime : NOT_RUN (aucun accès LAN, matériel ou HOME)",
                                 chk["text"], f"ITEM : {item}",
                                 "Pourquoi ce choix : " + selection_reason(item, st),
