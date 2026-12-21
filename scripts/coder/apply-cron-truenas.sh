@@ -51,11 +51,15 @@ case $name in
   # scorecard (efficacité 9,8 pour 3,16 USD/PR, Astra 10 pour 6,42 USD/PR et 0,076 USD/requête).
   # LiteLLM bascule ensuite sur codex-plus, Astra, puis gpt-4.1 (nabla-compose #694). Astra reste
   # le modèle de l'audit et de l'arbitre.
-  nabla-compose-roadmap-pass) schedule="0 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  fastapi-sample-roadmap-pass) schedule="12 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-alban-roadmap-pass) schedule="24 8-20/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-yubikey-roadmap-pass) schedule="48 8-20/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  # Semaine répartie (propriétaire, 21/12) : 112 passes par semaine coûtaient 50 USD par jour sur
+  # Astra (repli sans crédit codex). Deux dépôts par jour, deux passes chacun à 10 h et 15 h :
+  # lun alban+compose, mar fastapi+yubikey, mer alban+bababou, jeu compose+yubikey,
+  # ven alban+fastapi, sam compose+yubikey, dim fastapi+bababou (28 passes par semaine).
+  nabla-compose-roadmap-pass) schedule="0 10,15 * * 1,4,6" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  fastapi-sample-roadmap-pass) schedule="12 10,15 * * 0,2,5" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-alban-roadmap-pass) schedule="24 10,15 * * 1,3,5" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 10,15 * * 0,3" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-yubikey-roadmap-pass) schedule="48 10,15 * * 2,4,6" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
   # Passe OpenSpec (propriétaire, 20/12), pilote sur fastapi-sample : gpt-4.1 choisi
   # explicitement, tâche documentaire vérifiée (chaque scénario cite un test existant).
   # 22:00, après l'audit de 21:30 (chaîne de nuit, 21/12).

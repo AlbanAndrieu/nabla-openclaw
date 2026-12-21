@@ -341,7 +341,11 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   propriétaire), chaque passe roadmap tourne toutes les 3 h : 30 passes par
   jour, environ 9 USD. Depuis le 20/12 (décision du propriétaire, scorecard),
   les passes nabla-compose, fastapi-sample et nabla-site-bababou ne tournent
-  plus qu'à 9 h et 18 h : 18 passes par jour.
+  plus qu'à 9 h et 18 h : 18 passes par jour. Depuis le 21/12 (décision du
+  propriétaire, 50 USD par jour sur le repli Astra), la semaine est répartie :
+  deux dépôts par jour, deux passes chacun à 10 h et 15 h, soit 28 passes par
+  semaine (lun alban+compose, mar fastapi+yubikey, mer alban+bababou, jeu
+  compose+yubikey, ven alban+fastapi, sam compose+yubikey, dim fastapi+bababou).
 
   **Modèle** : le daily (04/12) et les passes roadmap (05/12, décision du
   propriétaire) tournent sur `litellm-coder/gpt-5.3-codex` ; l'arbitre et
