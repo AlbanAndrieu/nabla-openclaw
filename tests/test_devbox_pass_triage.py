@@ -242,7 +242,40 @@ class Parsing(unittest.TestCase):
         item = triage.choose_item("nabla-yubikey", st, {"status": "PASS"})
         self.assertIn("docs/roadmap.md:46", triage.selection_reason(item, st))
         st["roadmap"].update(next=None, parked=["H05"])
-        self.assertIn("ATTENTE_EXTERNE", triage.choose_item("nabla-yubikey", st, {"status": "PASS"}))
+        # 21/12 : tout parqué -> amélioration du code plutôt qu'une passe vide.
+        item = triage.choose_item("nabla-yubikey", st, {"status": "PASS"})
+        self.assertTrue(item.startswith("AMÉLIORATION"), item)
+        self.assertIn("aucune action réservée", item)
+
+    def test_unchanged_roadmap_item_turns_into_improvement_until_its_row_changes(self):
+        # Porté de fastapi-sample#612 (21/12) : même comportement sur toutes les devbox.
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp) / "clone"
+            (clone / "docs").mkdir(parents=True)
+            source = clone / "docs/roadmap.md"
+            source.write_text("# Roadmap\n| H05 | CODED | recette |\n", encoding="utf-8")
+            target = {"id": "H05", "title": "recette", "source": "docs/roadmap.md", "line": 2}
+
+            def state(started):
+                return {"merge": "déjà à jour", "branch": "b", "today": "20261221", "prs": [], "ci": [],
+                        "started": started, "clone": str(clone), "roadmap": {"open": [target], "next": target},
+                        "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}}
+
+            with patch.object(triage, "IDLE_DIR", Path(tmp) / "state"):
+                first = state(1000)
+                first["item"] = triage.choose_item("nabla-yubikey", first, {"status": "PASS"})
+                self.assertTrue(first["item"].startswith("ROADMAP"))
+                triage.record_proposal("nabla-yubikey", first)
+                # Les itérations de la même passe gardent l'item.
+                self.assertTrue(triage.choose_item("nabla-yubikey", first, {"status": "PASS"}).startswith("ROADMAP"))
+                item = triage.choose_item("nabla-yubikey", state(2000), {"status": "PASS"})
+                self.assertTrue(item.startswith("AMÉLIORATION"), item)
+                self.assertIn("refactoring, sécurité, accessibilité, performance", item)
+                self.assertIn("amélioration du code", triage.selection_reason(item, state(2000)))
+                with patch.object(triage, "UNCHANGED_HOURS", 0):
+                    self.assertTrue(triage.choose_item("nabla-yubikey", state(2000), {"status": "PASS"}).startswith("ROADMAP"))
+                source.write_text("# Roadmap\n| H05 | TESTED | recette |\n", encoding="utf-8")
+                self.assertTrue(triage.choose_item("nabla-yubikey", state(2000), {"status": "PASS"}).startswith("ROADMAP"))
 
 
 class Contract(unittest.TestCase):

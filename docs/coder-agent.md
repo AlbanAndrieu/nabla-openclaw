@@ -610,6 +610,12 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   sensibles, motifs de secret, plus de 300 fichiers). La purge passe à 3 jours
   (propriétaire, 21/12) pour reprendre un espace à la main ; jamais plus (219 Go
   avec 7 j, 30/11).
+- **Mode amélioration** (porté de fastapi-sample#612, même comportement sur tous les
+  dépôts) : un item roadmap déjà proposé par une passe précédente et inchangé depuis
+  moins de 24 h (`PASS_TRIAGE_UNCHANGED_HOURS`, 0 désactive), ou des items tous parqués,
+  donnent `ITEM : AMÉLIORATION` (refactoring, sécurité, accessibilité, performance ;
+  un petit changement réversible avec test négatif dans la Draft de la passe). Registre :
+  `~/.pass-triage/<dépôt>/roadmap-proposals.json`.
 - **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
   persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,
   `storage.googleapis.com`, `get.helm.sh`, `dl.k8s.io`, `cache.agilebits.com` et
