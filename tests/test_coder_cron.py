@@ -187,7 +187,7 @@ class RoadmapPassCron(unittest.TestCase):
         for repo in REPOS:
             with self.subTest(repo=repo):
                 # 20/12 : deux passes par jour pour les jobs peu efficaces (scorecard), toutes les 3 h sinon.
-                hours = "9,18" if repo in ("nabla-compose", "fastapi-sample", "nabla-site-bababou") else "8-23/3"
+                hours = "9,18" if repo in ("nabla-compose", "fastapi-sample", "nabla-site-bababou") else "8-20/3"
                 self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ {hours} \* \* \*" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertNotIn(f"\n| `{repo}` | `", skill)
@@ -226,6 +226,20 @@ class RoadmapPassCron(unittest.TestCase):
             self.assertFalse(any(s < end and start < e for s, e in roadmap))
 
 
+    def test_night_jobs_run_one_after_the_other_after_the_passes(self):
+        # 20/12 : passes de jour et jobs de nuit se chevauchaient et ont épuisé la clé ensemble.
+        jobs = schedules()
+        night = sorted((starts[0], starts[0] + t, name) for name, (starts, t) in jobs.items()
+                       if name in ("security-audit-daily", "fastapi-sample-openspec-pass", REFEREE, NAME))
+        self.assertEqual(len(night), 4)
+        for (_, end, a), (start, _, b) in zip(night, night[1:]):
+            with self.subTest(before=a, after=b):
+                self.assertLessEqual(end, start)
+        last_pass = max(s + t for name, (starts, t) in jobs.items() if name.endswith(ROADMAP) for s in starts)
+        self.assertLessEqual(last_pass, night[0][0])
+        self.assertLessEqual(night[-1][1], 24 * 60)
+
+
 class InfraReferee(unittest.TestCase):
     """fastapi-sample and nabla-compose passes talk through one persistent referee session."""
 
@@ -236,8 +250,10 @@ class InfraReferee(unittest.TestCase):
         minute, hour, timeout, key = match.groups()
         # OpenClaw stores cron target session:<id> as agent:<agentId>:<id>.
         self.assertEqual(f"agent:coder:{key}", REFEREE_SESSION)
-        first_pass = min(min(starts) for name, (starts, _) in schedules().items() if name.endswith(ROADMAP))
-        self.assertLessEqual(int(hour) * 60 + int(minute) + int(timeout) // 60, first_pass)
+        passes = [(s, s + t) for name, (starts, t) in schedules().items() if name.endswith(ROADMAP) for s in starts]
+        start = int(hour) * 60 + int(minute)
+        # Avant la première passe du jour, ou le soir après la dernière (chaîne de nuit, 21/12).
+        self.assertTrue(start + int(timeout) // 60 <= min(s for s, _ in passes) or start >= max(e for _, e in passes))
         self.assertIn(REFEREE, script.split("  all)", 1)[1].split("exit 0", 1)[0])
         self.assertIn("--session $session", script)
         message = (ROOT / f"policies/cron/{REFEREE}.message.md").read_text(encoding="utf-8")

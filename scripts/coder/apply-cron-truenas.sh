@@ -23,17 +23,20 @@ case $name in
   # (26-31 slow SQLite/stall logs per hour, 0 at 21-22 h) timed out a Gateway worker at 623 s.
   # Ends by 21:55, before the 23:00 pass.
   # claude-sonnet-5-5 (owner, 07/12): on gpt-4.1 the 21:30 run skipped the runner and made up its summary.
+  # Chaîne de nuit séquentielle (propriétaire, 21/12) : audit 21:30-21:55, OpenSpec 22:00-22:24,
+  # arbitre 22:30-22:45, amélioration 22:50-23:20, une après l'autre et après la dernière passe roadmap
+  # (20:48-21:12). Le pré-triage des passes de jour garde le budget de ces quatre jobs.
   security-audit-daily) schedule="30 21 * * *" timeout=1500 model=litellm-coder/gpt-6-astra ;;
   # Persistent session (not isolated), primed before the passes: they ask it, by
   # sessions_send, whether a failing probe comes from fastapi-sample or nabla-compose.
   # claude-sonnet-5-5 (15/12): on gpt-4.1 every run since 09/12 lasted 9-27 s with 43 output
   # tokens and no cache read, repeating the REFEREE_READY of SHA d620ee0b from its session.
-  nabla-compose-infra-referee) schedule="30 0 * * *" timeout=900 model=litellm-coder/gpt-6-astra session=session:nabla-compose-infra ;;
-  # After the referee and the 23:48 pass, before the night window; never with the fastapi-sample pass.
+  nabla-compose-infra-referee) schedule="30 22 * * *" timeout=900 model=litellm-coder/gpt-6-astra session=session:nabla-compose-infra ;;
+  # Dernier de la chaîne de nuit, après l'arbitre ; jamais en même temps que la passe fastapi-sample.
   # gpt-4.1 (owner, 05/12): no gpt-5.3-codex credit left. Also a deliberate weaker-model run, to keep
   # the improvement skill working on a model less capable than the passes' Claude (owner wants to
   # check that compatibility; gpt-4.1 skipped written rules in roadmap passes that day, see below).
-  fastapi-sample-daily-improvement) schedule="45 0 * * *" timeout=1800 model=litellm-coder/gpt-4.1 ;;
+  fastapi-sample-daily-improvement) schedule="50 22 * * *" timeout=1800 model=litellm-coder/gpt-4.1 ;;
   # Every 3 h (owner, 05/12): hourly passes cost 22-28 USD/day and drained the 90 USD/7 days key.
   # gpt-5.3-codex (owner, 05/12): gpt-4.1 skipped written rules in three passes that day (NOT_RUN
   # too early, NO_REPLY on red CI, red master test filed as a proposal). LiteLLM falls back
@@ -50,13 +53,13 @@ case $name in
   # le modèle de l'audit et de l'arbitre.
   nabla-compose-roadmap-pass) schedule="0 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
   fastapi-sample-roadmap-pass) schedule="12 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-alban-roadmap-pass) schedule="24 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-site-alban-roadmap-pass) schedule="24 8-20/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
   nabla-site-bababou-roadmap-pass) schedule="36 9,18 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-yubikey-roadmap-pass) schedule="48 8-23/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  nabla-yubikey-roadmap-pass) schedule="48 8-20/3 * * *" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
   # Passe OpenSpec (propriétaire, 20/12), pilote sur fastapi-sample : gpt-4.1 choisi
   # explicitement, tâche documentaire vérifiée (chaque scénario cite un test existant).
-  # 22:06, après l'audit de 21:30, avant la passe de 23:24.
-  fastapi-sample-openspec-pass) schedule="6 22 * * *" timeout=1440 model=litellm-coder/gpt-4.1 ;;
+  # 22:00, après l'audit de 21:30 (chaîne de nuit, 21/12).
+  fastapi-sample-openspec-pass) schedule="0 22 * * *" timeout=1440 model=litellm-coder/gpt-4.1 ;;
   all)
     for job in security-audit-daily nabla-compose-infra-referee fastapi-sample-daily-improvement nabla-compose-roadmap-pass fastapi-sample-roadmap-pass \
                nabla-site-alban-roadmap-pass nabla-site-bababou-roadmap-pass nabla-yubikey-roadmap-pass \

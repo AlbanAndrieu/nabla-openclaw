@@ -29,3 +29,16 @@ bababou.albandrieu.com
 # Cloudflare API: configuration reads (DNS, WAF, Access, Tunnel) with the read-only
 # token of contract.json readonly_tokens; the token, not the proxy, enforces read-only.
 api.cloudflare.com
+# Outils des hooks et de mise (propriétaire, 21/12, option B) : refusés par le proxy le 21/12,
+# ils bloquaient L3 dans toutes les passes. Hôtes exacts, pas de sous-domaines.
+# Node épinglé par pre-commit (nodeenv, nabla-site-*) ; dépôts de hooks hébergés sur GitLab.
+nodejs.org
+gitlab.com
+# Téléchargements Go/BetterLeaks redirigés par dl.google.com (13 refus le 21/12). Lecture de
+# binaires publics ; l'écriture dans un bucket exige des identifiants absents de la devbox.
+storage.googleapis.com
+# Outils mise de nabla-compose : helm, kubectl, 1Password CLI (op), AWS CLI.
+get.helm.sh
+dl.k8s.io
+cache.agilebits.com
+awscli.amazonaws.com

@@ -588,6 +588,28 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   puis `openclaw cron run <id du référent>` une fois pour créer la session
   et vérifier `REFEREE_READY` sur Telegram.
 
+### Budget, chaîne de nuit et travail préservé (21/12)
+
+- **Cause du 20/12** : la clé `openclaw-coder` (90 USD / 7 j) a été épuisée par les
+  passes de jour. `gpt-5.3-codex` (clé NABLA_FREE) n'a plus de crédit OpenAI : LiteLLM
+  bascule sur `gpt-6-astra` payant (48,57 USD le 20/12, 40,91 USD le 21/12 à 18 h).
+- **Chaîne de nuit séquentielle** : audit 21:30, OpenSpec 22:00, arbitre 22:30,
+  amélioration 22:50, après la dernière passe roadmap (20:48-21:12).
+- **Réserve budgétaire** : le heartbeat copie chaque heure le budget de la clé dans la
+  devbox (`~/.pass-triage-budget.json`, montants seulement). `pass-triage precheck`
+  saute une passe roadmap tant que le reste ne couvre pas 8 USD par nuit jusqu'à la
+  remise à zéro (`PASS_TRIAGE_NIGHT_RESERVE_USD`). Les jobs de nuit n'ont pas de
+  pré-triage.
+- **Travail préservé** : `pass-triage start|precheck|salvage` pousse sur
+  `origin/openclaw/backup/salvage/...` les commits et modifications non commitées des
+  sandboxes inactives depuis 45 min, avec les refus de la publication (chemins
+  sensibles, motifs de secret, plus de 300 fichiers). La purge reste à 24 h (219 Go
+  avec 7 j, 30/11).
+- **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
+  persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,
+  `storage.googleapis.com`, `get.helm.sh`, `dl.k8s.io`, `cache.agilebits.com` et
+  `awscli.amazonaws.com`, refusés le 21/12.
+
 ## Rollback
 
 ```bash

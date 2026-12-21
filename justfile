@@ -63,6 +63,10 @@ devbox-pin *args:
 truenas-deploy-coder *args:
     scripts/coder/deploy-truenas.sh {{ args }}
 
+# Préchauffe mise et pre-commit des dépôts agents dans le home persistant de la devbox (sans redémarrage).
+devbox-prewarm *repos:
+    bash scripts/coder/devbox-prewarm.sh {{repos}}
+
 # Runtime egress proof of the devbox (read-only): direct route blocked, allowlist only.
 devbox-egress-check:
     scripts/coder/check-devbox-egress.sh

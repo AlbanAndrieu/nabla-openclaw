@@ -63,7 +63,8 @@ class Flow(unittest.TestCase):
         self.env={**os.environ,'PATH':str(self.bin)+':'+os.environ['PATH'],'FAKE':str(self.fake),
                   'CLONE_REPO':str(self.bin/'clone-repo'),'PASS_TRIAGE_WAIT':'0.3',
                   'PASS_TRIAGE_PROMETHEUS':'http://127.0.0.1:9','GIT_CONFIG_GLOBAL':str(d/'gitconfig'),
-                  'PASS_TRIAGE_STATE':str(d/'state'),'PASS_TRIAGE_REMOTE':str(self.fake/'origin.git'),
+                  'PASS_TRIAGE_STATE':str(d/'state'),'PASS_TRIAGE_BUDGET':str(d/'budget.json'),
+                  'PASS_TRIAGE_SANDBOXES':str(d/'sandboxes'),'PASS_TRIAGE_REMOTE':str(self.fake/'origin.git'),
                   'GIT_CONFIG_NOSYSTEM':'1','GIT_AUTHOR_NAME':'fixture','GIT_AUTHOR_EMAIL':'fixture@example.invalid',
                   'GIT_COMMITTER_NAME':'fixture','GIT_COMMITTER_EMAIL':'fixture@example.invalid'}
         self.src=d/'src'; self.src.mkdir()
@@ -457,6 +458,54 @@ class Flow(unittest.TestCase):
         self.data(pr_fail=False)
         path.write_text(json.dumps(dict(idle, at=idle['at'] - 25 * 3600)))
         self.assertIn('FIRE (dernière passe à vide il y a plus de 24 h', self.precheck())
+
+    def budget(self, spend, at=None, reset_days=2):
+        reset = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + reset_days * 86400 - 60))
+        Path(self.env['PASS_TRIAGE_BUDGET']).write_text(json.dumps(
+            {'spend': spend, 'max_budget': 90, 'budget_reset_at': reset, 'at': at or int(time.time())}))
+
+    def test_low_budget_keeps_the_night_reserve(self):
+        # 20/12 : les passes de jour ont épuisé la clé coder ; les quatre jobs de nuit ont échoué.
+        self.budget(80)  # reste 10 USD < 2 nuits x 8 USD
+        self.assertIn('IDLE (BUDGET : budget coder 80.00/90 USD, reste 10.00 < réserve de 2 nuit(s)', self.precheck())
+        self.budget(70)  # reste 20 USD : la passe part
+        self.assertIn('FIRE (aucune passe à vide', self.precheck())
+        self.budget(89, at=int(time.time()) - 4 * 3600)  # budget périmé : le doute lance la passe
+        self.assertIn('FIRE (aucune passe à vide', self.precheck())
+
+    def sandbox(self, name, age=3600):
+        clone = Path(self.env['PASS_TRIAGE_SANDBOXES'])/name/'workspace'/self.repo
+        clone.parent.mkdir(parents=True)
+        self.git(clone.parent, 'clone', '-q', str(self.fake/'origin.git'), self.repo)
+        self.git(clone, 'checkout', '-qb', 'openclaw/roadmap-pass-20261221')
+        return clone
+
+    def age(self, clone, seconds):
+        old = time.time() - seconds
+        for p in (clone/'.git/index', clone/'.git/HEAD'):
+            os.utime(p, (old, old))
+
+    def remote_branches(self):
+        return self.git(self.fake/'origin.git', 'branch', '--list', 'openclaw/backup/*').split()
+
+    def test_salvage_pushes_interrupted_work_once_and_refuses_secrets(self):
+        # 21/12 : passes coupées (timeout, budget, proxy) avant report ; la purge de 24 h perdait leur travail.
+        work = self.sandbox('sb-work')
+        (work/'app.js').write_text('const x = 3;\n'); (work/'new.md').write_text('wip\n')
+        self.git(work, 'add', 'app.js'); self.git(work, 'commit', '-qm', 'fix: partial')
+        (work/'app.js').write_text('const x = 4;\n')  # modification non commitée
+        self.age(work, 3600)
+        fresh = self.sandbox('sb-running'); (fresh/'app.js').write_text('const x = 5;\n')  # passe en cours
+        secret = self.sandbox('sb-secret'); (secret/'conf.py').write_text('T = "ghp_' + 'a' * 36 + '"\n'); self.age(secret, 3600)
+        out = self.run_triage('salvage')
+        self.assertIn('SAUVEGARDE : travail d\'une passe interrompue poussé sur origin/openclaw/backup/salvage/roadmap-pass-20261221-', out)
+        self.assertIn('SAUVEGARDE_REFUSÉE : sb-secret (chemin sensible ou motif de secret)', out)
+        [branch] = [b for b in self.remote_branches() if b.startswith('openclaw/backup/salvage/')]
+        tree = self.git(self.fake/'origin.git', 'show', f'{branch}:app.js')
+        self.assertEqual(tree, 'const x = 4;')
+        self.assertEqual(self.git(self.fake/'origin.git', 'show', f'{branch}:new.md'), 'wip')
+        self.assertEqual(self.git(work, 'status', '--porcelain'), 'M app.js\n?? new.md'.replace('\n', '\n'))
+        self.assertEqual(self.run_triage('salvage').strip(), 'SAUVEGARDE_REFUSÉE : sb-secret (chemin sensible ou motif de secret)')
 
     def write_spec(self, ref, extra=''):
         spec = self.clone/'openspec/specs/x/spec.md'; spec.parent.mkdir(parents=True, exist_ok=True)
