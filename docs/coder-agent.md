@@ -282,7 +282,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
 ## Exploitation
 
 - **Nouvelle tâche** : nouveau sujet du groupe (nouvelle session, nouvel espace
-  de travail). Les espaces inactifs sont purgés après 7 jours
+  de travail). Les espaces inactifs sont purgés après 3 jours
   (`sandbox.prune`) : pousser la branche avant.
 - **Mise à jour de la skill ou de `AGENTS.md`** : modifier `workspaces/coder/`,
   puis `just truenas-apply-coder`. Les sessions existantes gardent l'ancienne
@@ -603,7 +603,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
 - **Travail préservé** : `pass-triage start|precheck|salvage` pousse sur
   `origin/openclaw/backup/salvage/...` les commits et modifications non commitées des
   sandboxes inactives depuis 45 min, avec les refus de la publication (chemins
-  sensibles, motifs de secret, plus de 300 fichiers). La purge reste à 24 h (219 Go
+  sensibles, motifs de secret, plus de 300 fichiers). La purge passe à 3 jours
+  (propriétaire, 21/12) pour reprendre un espace à la main ; jamais plus (219 Go
   avec 7 j, 30/11).
 - **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
   persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,

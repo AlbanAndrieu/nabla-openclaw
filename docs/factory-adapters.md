@@ -267,6 +267,10 @@ Les jobs existants continuent tant qu'ils ne sont pas arrêtés sur l'hôte ;
 le garde source ne neutralise ni un vieux checkout, ni Compose autostart, ni
 un accès direct au CLI. Aucun script de suppression n'est lancé ici.
 
+**21/12/2026 :** le propriétaire a levé le verrou (`legacy_provisioning=true`)
+pour redéployer la devbox historique (budget, egress, salvage, PR #113). Le
+remettre à `false` rétablit le garde.
+
 Ordre opérateur (après recette fixture et validation du plan exact) :
 
 1. Préparer l'instance inactive, profil local-only et identité de publication
