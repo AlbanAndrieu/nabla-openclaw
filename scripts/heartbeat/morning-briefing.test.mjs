@@ -28,7 +28,8 @@ test("infra: one line per alert name, hosts without anomaly omitted", () => {
     "🔴 1 critique · 🟠 1 à surveiller",
     "Workstation :", "🔴 Alerte NodeDown (workstation_node)",
     "TrueNAS et services :", "🟠 Alerte NablaExporterTargetDown : opensearch, haproxy",
-    "🔗 [Alertes Prometheus](https://prometheus.albandrieu.com/alerts)"]);
+    "🔗 [NablaExporterTargetDown](https://prometheus.albandrieu.com/alerts?search=NablaExporterTargetDown)"
+      + " · [NodeDown](https://prometheus.albandrieu.com/alerts?search=NodeDown)"]);
 });
 
 test("source failure shows the tool's last stderr line, account masked", async () => {

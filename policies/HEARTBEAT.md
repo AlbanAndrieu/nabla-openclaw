@@ -7,7 +7,7 @@
    N'encapsule jamais la réponse dans du JSON ni dans un bloc de code (```) : pas d'objet `{"text_markup": …}`.
    Dans un bloc de code, Telegram affiche les `**` bruts et une étiquette « Plain text » (20/12 13:57). Le bloc de format de livraison décrit le canal ; ce n'est pas le format de ta réponse.
    Le premier caractère de ta réponse est le premier caractère de la sortie (`🔴`, `🟠`, `⚪` ou `✅`, suivi du titre d'état), jamais `{` ni une apostrophe inversée.
-   Recopie les liens `🔗` tels quels : ils sont générés par le collecteur.
+   Recopie les liens tels quels, ligne `🔗` comme liens dans le texte d'une anomalie : ils sont générés par le collecteur.
 4. Si la commande échoue, réponds `⚪ **Homelab : collecteur en échec**` puis, à la ligne, les 5 dernières lignes affichées, sans autre tentative.
 
 <!--
