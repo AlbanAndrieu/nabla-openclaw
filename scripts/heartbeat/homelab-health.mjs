@@ -3,7 +3,7 @@
 // Read-only HTTP probes. Prints NO_REPLY unless an anomaly appeared or cleared;
 // the model only relays this text. Ongoing anomalies are recalled (5 at most) under
 // each change and listed in full by the morning briefing.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -460,7 +460,32 @@ export function coderStatus(seen, now, budget = coderBudgetSeen) {
     coder_budget: budget };
 }
 
+// Copie du budget dans la devbox (21/12) : le pré-triage des passes roadmap y saute une passe tant
+// que le reste ne couvre pas les jobs de nuit. Montants et date seulement, jamais la clé.
+export const DEVBOX_SSH = (process.env.CODER_DEVBOX_SSH ?? "coder@openclaw-devbox:2222");
+const DEVBOX_CRED = join(process.env.HOME ?? ".", ".openclaw/credentials/devbox");
+
+export function devboxBudgetArgs(target = DEVBOX_SSH, cred = DEVBOX_CRED) {
+  const [, user, host, port] = target.match(/^([a-z_][a-z0-9_-]*)@([A-Za-z0-9.-]+):([0-9]{1,5})$/) ?? [];
+  if (!user) return null;
+  return ["-p", port, "-i", join(cred, "id_ed25519"), "-o", `UserKnownHostsFile=${join(cred, "known_hosts")}`,
+    "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", `${user}@${host}`,
+    "umask 077 && cat > .pass-triage-budget.json.tmp && mv .pass-triage-budget.json.tmp .pass-triage-budget.json"];
+}
+
+function pushDevboxBudget(budget, now) {
+  const args = budget && existsSync(join(DEVBOX_CRED, "id_ed25519")) ? devboxBudgetArgs() : null;
+  if (!args) return;
+  // Au mieux : le heartbeat ne dépend jamais de la devbox.
+  try {
+    execFileSync("ssh", args, { input: JSON.stringify({ ...budget, at: Math.floor(now / 1000) }), timeout: 15_000, stdio: ["pipe", "ignore", "ignore"] });
+  } catch {
+    // devbox arrêtée ou injoignable : le pré-triage ignore un budget de plus de 3 h.
+  }
+}
+
 function writeCoderStatus(seen, now) {
+  pushDevboxBudget(coderBudgetSeen, now);
   if (!existsSync(dirname(dirname(CODER_STATUS)))) return; // no coder agent on this Gateway
   try {
     mkdirSync(dirname(CODER_STATUS), { recursive: true, mode: 0o700 });

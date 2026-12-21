@@ -3,7 +3,7 @@
   "preferred_backend": "openhands",
   "alternative_backend": "fabro",
   "activation": "NOT_RUN",
-  "legacy_provisioning": false,
+  "legacy_provisioning": true,
   "control_plane": "talos-private",
   "worker_placements": ["talos-cpu-isolated", "workstation-isolated"],
   "model_policy": "local-only",

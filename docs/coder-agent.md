@@ -282,7 +282,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
 ## Exploitation
 
 - **Nouvelle tâche** : nouveau sujet du groupe (nouvelle session, nouvel espace
-  de travail). Les espaces inactifs sont purgés après 7 jours
+  de travail). Les espaces inactifs sont purgés après 3 jours
   (`sandbox.prune`) : pousser la branche avant.
 - **Mise à jour de la skill ou de `AGENTS.md`** : modifier `workspaces/coder/`,
   puis `just truenas-apply-coder`. Les sessions existantes gardent l'ancienne
@@ -341,7 +341,11 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   propriétaire), chaque passe roadmap tourne toutes les 3 h : 30 passes par
   jour, environ 9 USD. Depuis le 20/12 (décision du propriétaire, scorecard),
   les passes nabla-compose, fastapi-sample et nabla-site-bababou ne tournent
-  plus qu'à 9 h et 18 h : 18 passes par jour.
+  plus qu'à 9 h et 18 h : 18 passes par jour. Depuis le 21/12 (décision du
+  propriétaire, 50 USD par jour sur le repli Astra), la semaine est répartie :
+  deux dépôts par jour, deux passes chacun à 10 h et 15 h, soit 28 passes par
+  semaine (lun alban+compose, mar fastapi+yubikey, mer alban+bababou, jeu
+  compose+yubikey, ven alban+fastapi, sam compose+yubikey, dim fastapi+bababou).
 
   **Modèle** : le daily (04/12) et les passes roadmap (05/12, décision du
   propriétaire) tournent sur `litellm-coder/gpt-5.3-codex` ; l'arbitre et
@@ -587,6 +591,29 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   `just truenas-apply-coder` (skill), `just truenas-apply-coder-cron all`,
   puis `openclaw cron run <id du référent>` une fois pour créer la session
   et vérifier `REFEREE_READY` sur Telegram.
+
+### Budget, chaîne de nuit et travail préservé (21/12)
+
+- **Cause du 20/12** : la clé `openclaw-coder` (90 USD / 7 j) a été épuisée par les
+  passes de jour. `gpt-5.3-codex` (clé NABLA_FREE) n'a plus de crédit OpenAI : LiteLLM
+  bascule sur `gpt-6-astra` payant (48,57 USD le 20/12, 40,91 USD le 21/12 à 18 h).
+- **Chaîne de nuit séquentielle** : audit 21:30, OpenSpec 22:00, arbitre 22:30,
+  amélioration 22:50, après la dernière passe roadmap (20:48-21:12).
+- **Réserve budgétaire** : le heartbeat copie chaque heure le budget de la clé dans la
+  devbox (`~/.pass-triage-budget.json`, montants seulement). `pass-triage precheck`
+  saute une passe roadmap tant que le reste ne couvre pas 8 USD par nuit jusqu'à la
+  remise à zéro (`PASS_TRIAGE_NIGHT_RESERVE_USD`). Les jobs de nuit n'ont pas de
+  pré-triage.
+- **Travail préservé** : `pass-triage start|precheck|salvage` pousse sur
+  `origin/openclaw/backup/salvage/...` les commits et modifications non commitées des
+  sandboxes inactives depuis 45 min, avec les refus de la publication (chemins
+  sensibles, motifs de secret, plus de 300 fichiers). La purge passe à 3 jours
+  (propriétaire, 21/12) pour reprendre un espace à la main ; jamais plus (219 Go
+  avec 7 j, 30/11).
+- **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
+  persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,
+  `storage.googleapis.com`, `get.helm.sh`, `dl.k8s.io`, `cache.agilebits.com` et
+  `awscli.amazonaws.com`, refusés le 21/12.
 
 ## Rollback
 

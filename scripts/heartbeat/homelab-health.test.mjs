@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync } from "node:fs";
-import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
+import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
 
 const NOON = Date.parse("2026-11-04T11:00:00Z");
 
@@ -415,4 +415,13 @@ test("links: a Prometheus alert opens the alerts page filtered on its name", () 
       + " · [NodeDown](https://prometheus.albandrieu.com/alerts?search=NodeDown)"]);
   // Nom hors grammaire Prometheus : page non filtrée.
   assert.deepEqual(linksLine(["alerts:alertname=a b&c=d"]), ["🔗 [Alertes Prometheus](https://prometheus.albandrieu.com/alerts)"]);
+});
+
+test("budget copied to the devbox through a strict ssh target, never the key", () => {
+  const args = devboxBudgetArgs("coder@openclaw-devbox:2222", "/cred");
+  assert.deepEqual(args.slice(0, 4), ["-p", "2222", "-i", "/cred/id_ed25519"]);
+  assert.ok(args.includes("StrictHostKeyChecking=yes") && args.includes("BatchMode=yes"));
+  assert.equal(args.at(-2), "coder@openclaw-devbox");
+  assert.match(args.at(-1), /^umask 077 && cat > \.pass-triage-budget\.json\.tmp && mv /);
+  for (const bad of ["coder@host", "coder@host:22;rm -rf /", "-oProxyCommand=x@h:1"]) assert.equal(devboxBudgetArgs(bad), null);
 });

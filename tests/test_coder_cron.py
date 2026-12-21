@@ -12,7 +12,8 @@ REPOS = ("nabla-compose", "fastapi-sample", "nabla-site-alban", "nabla-site-baba
 REFEREE = "nabla-compose-infra-referee"
 REFEREE_SESSION = "agent:coder:nabla-compose-infra"
 REFEREE_SKILL = "skills/nabla-infra-referee/SKILL.md"
-SCHEDULE = re.compile(r'\n  ([a-z-]+)\) schedule="(\d+) (\d+(?:,\d+)*|\d+-\d+(?:/\d+)?) \* \* \*" timeout=(\d+)')
+SCHEDULE = re.compile(r'\n  ([a-z-]+)\) schedule="(\d+) (\d+(?:,\d+)*|\d+-\d+(?:/\d+)?) \* \* (?:\*|[0-6](?:,[0-6])*)" timeout=(\d+)')
+WEEKDAYS = re.compile(r'\n  ([a-z-]+)-roadmap-pass\) schedule="\d+ [\d,]+ \* \* ([0-6](?:,[0-6])*)"')
 
 
 def hours(field):
@@ -164,7 +165,9 @@ class RoadmapPassCron(unittest.TestCase):
             "XDG_CACHE_HOME": "/home/coder/.cache", "npm_config_cache": "/home/coder/.npm", "UV_LINK_MODE": "hardlink",
             "CODER_ENV_MODE": "persistent"})
         # 30/11: a cron run never reuses its sandbox; a 7-day idle prune kept 298 of them, 219 GB on HDD.
-        self.assertLessEqual(sandbox["prune"]["idleHours"], 24)
+        # 21/12 (propriétaire) : 3 jours, pour reprendre le travail d'une passe en échec ; jamais plus.
+        self.assertLessEqual(sandbox["prune"]["idleHours"], 72)
+        self.assertLessEqual(sandbox["prune"]["maxAgeDays"], 3)
         # 01-02/12: exec backgrounds after 10 s by default; passes then ended on "en cours" mid-gate.
         self.assertEqual(seed["agents"]["entries"]["coder"]["tools"]["exec"], {"backgroundMs": 120000})
         sshd =(ROOT / "deploy/truenas/devbox/sshd_config").read_text(encoding="utf-8")
@@ -186,9 +189,8 @@ class RoadmapPassCron(unittest.TestCase):
         self.assertEqual(sorted(f"AlbanAndrieu/{repo}" for repo in REPOS), sorted(repos))
         for repo in REPOS:
             with self.subTest(repo=repo):
-                # 20/12 : deux passes par jour pour les jobs peu efficaces (scorecard), toutes les 3 h sinon.
-                hours = "9,18" if repo in ("nabla-compose", "fastapi-sample", "nabla-site-bababou") else "8-23/3"
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ {hours} \* \* \*" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;')
+                # 21/12 : deux passes (10 h, 15 h) les jours attribués au dépôt.
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 10,15 \* \* [0-6,]+" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertNotIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)
@@ -226,6 +228,33 @@ class RoadmapPassCron(unittest.TestCase):
             self.assertFalse(any(s < end and start < e for s, e in roadmap))
 
 
+    def test_roadmap_passes_are_spread_over_the_week(self):
+        # 21/12 : 112 passes par semaine (50 USD par jour sur Astra) ; deux dépôts par jour au plus.
+        script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
+        days = {repo: {int(d) for d in field.split(",")} for repo, field in WEEKDAYS.findall(script)}
+        self.assertEqual(sorted(days), sorted(REPOS))
+        for day in range(7):
+            with self.subTest(day=day):
+                self.assertEqual(len([r for r, d in days.items() if day in d]), 2)
+        for repo, d in days.items():
+            with self.subTest(repo=repo):
+                self.assertGreaterEqual(len(d), 2)
+        self.assertLessEqual(sum(2 * len(d) for d in days.values()), 28)
+
+    def test_night_jobs_run_one_after_the_other_after_the_passes(self):
+        # 20/12 : passes de jour et jobs de nuit se chevauchaient et ont épuisé la clé ensemble.
+        jobs = schedules()
+        night = sorted((starts[0], starts[0] + t, name) for name, (starts, t) in jobs.items()
+                       if name in ("security-audit-daily", "fastapi-sample-openspec-pass", REFEREE, NAME))
+        self.assertEqual(len(night), 4)
+        for (_, end, a), (start, _, b) in zip(night, night[1:]):
+            with self.subTest(before=a, after=b):
+                self.assertLessEqual(end, start)
+        last_pass = max(s + t for name, (starts, t) in jobs.items() if name.endswith(ROADMAP) for s in starts)
+        self.assertLessEqual(last_pass, night[0][0])
+        self.assertLessEqual(night[-1][1], 24 * 60)
+
+
 class InfraReferee(unittest.TestCase):
     """fastapi-sample and nabla-compose passes talk through one persistent referee session."""
 
@@ -236,8 +265,10 @@ class InfraReferee(unittest.TestCase):
         minute, hour, timeout, key = match.groups()
         # OpenClaw stores cron target session:<id> as agent:<agentId>:<id>.
         self.assertEqual(f"agent:coder:{key}", REFEREE_SESSION)
-        first_pass = min(min(starts) for name, (starts, _) in schedules().items() if name.endswith(ROADMAP))
-        self.assertLessEqual(int(hour) * 60 + int(minute) + int(timeout) // 60, first_pass)
+        passes = [(s, s + t) for name, (starts, t) in schedules().items() if name.endswith(ROADMAP) for s in starts]
+        start = int(hour) * 60 + int(minute)
+        # Avant la première passe du jour, ou le soir après la dernière (chaîne de nuit, 21/12).
+        self.assertTrue(start + int(timeout) // 60 <= min(s for s, _ in passes) or start >= max(e for _, e in passes))
         self.assertIn(REFEREE, script.split("  all)", 1)[1].split("exit 0", 1)[0])
         self.assertIn("--session $session", script)
         message = (ROOT / f"policies/cron/{REFEREE}.message.md").read_text(encoding="utf-8")

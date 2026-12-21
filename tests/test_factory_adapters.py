@@ -148,7 +148,8 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.policy["worker_placements"],
                          ["talos-cpu-isolated", "workstation-isolated"])
         self.assertEqual(self.policy["activation"], "NOT_RUN")
-        self.assertFalse(self.policy["legacy_provisioning"])
+        # 21/12 : le propriétaire a levé le verrou pour redéployer la devbox historique.
+        self.assertTrue(self.policy["legacy_provisioning"])
         self.assertEqual(self.policy["model_policy"], "local-only")
 
     def test_native_plans_and_common_identity(self):
@@ -246,6 +247,15 @@ class Adapters(unittest.TestCase):
 
     def test_legacy_provisioning_fails_before_network(self):
         with tempfile.TemporaryDirectory() as tmp:
+            # Le garde reste testé sur une copie où le verrou est remis.
+            import shutil
+            legacy = Path(tmp) / "checkout"
+            for directory in ("scripts/coder", "scripts/factory", "policies"):
+                shutil.copytree(ROOT / directory, legacy / directory)
+            policy_path = legacy / "policies/factory/execution.v1.json"
+            policy = json.loads(policy_path.read_text())
+            policy["legacy_provisioning"] = False
+            policy_path.write_text(json.dumps(policy))
             marker = Path(tmp) / "ssh-contacted"
             ssh = Path(tmp) / "ssh"
             ssh.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 99\n")
@@ -253,7 +263,7 @@ class Adapters(unittest.TestCase):
             env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
             for command in (("apply-cron-truenas.sh", "all"), ("apply-truenas.sh",),
                             ("bootstrap-truenas.sh",), ("deploy-truenas.sh", "--apply")):
-                run = subprocess.run(["bash", str(ROOT / "scripts/coder" / command[0]), *command[1:]],
+                run = subprocess.run(["bash", str(legacy / "scripts/coder" / command[0]), *command[1:]],
                                      env=env, capture_output=True, timeout=5)
                 self.assertEqual(run.returncode, 2, command)
                 self.assertIn(b"DEVBOX_REPROVISIONNEMENT_INTERDIT", run.stderr)

@@ -25,6 +25,7 @@ import selectors
 import tempfile
 import shlex
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -1457,12 +1458,49 @@ def fingerprint(repo):
     return hashlib.sha256(json.dumps([out.split()[0], rows]).encode()).hexdigest()
 
 
+# Réserve budgétaire (21/12) : le 20/12 les passes de jour ont épuisé la clé coder (90 USD / 7 j,
+# repli payant sur Astra faute de crédit gpt-5.3-codex) et les quatre jobs de nuit ont échoué.
+# Le heartbeat copie chaque heure le budget de la clé ici ; une passe roadmap est sautée tant que
+# le reste ne couvre pas les nuits jusqu'à la remise à zéro. Les jobs de nuit n'ont pas de pré-triage.
+BUDGET_FILE = Path(os.environ.get("PASS_TRIAGE_BUDGET", str(Path.home() / ".pass-triage-budget.json")))
+NIGHT_RESERVE_USD = float(os.environ.get("PASS_TRIAGE_NIGHT_RESERVE_USD", "8"))
+BUDGET_MAX_AGE = 3 * 3600
+
+
+def budget_short(now=None):
+    """Raison de sauter la passe si le budget restant ne couvre pas la réserve des nuits, sinon None.
+
+    Budget absent, illisible ou de plus de 3 h : None (le doute lance la passe, comme le reste).
+    """
+    now = now or time.time()
+    b = load(BUDGET_FILE) or {}
+    try:
+        at, spend, cap = float(b["at"]), float(b["spend"]), float(b["max_budget"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not 0 <= now - at < BUDGET_MAX_AGE or cap <= 0:
+        return None
+    try:
+        reset = datetime.fromisoformat(str(b.get("budget_reset_at")).replace("Z", "+00:00")).timestamp()
+        nights = max(1, min(7, math.ceil((reset - now) / 86400)))
+    except ValueError:
+        nights = 7
+    reserve, left = nights * NIGHT_RESERVE_USD, cap - spend
+    if left >= reserve:
+        return None
+    return (f"budget coder {spend:.2f}/{cap:.0f} USD, reste {left:.2f} < réserve de {nights} nuit(s) "
+            f"à {NIGHT_RESERVE_USD:.0f} USD pour les jobs de nuit")
+
+
 def precheck(repo, now=None):
     """Une ligne `PRECHECK : IDLE|FIRE (raison)` en quelques secondes, sans modèle ni clone.
 
     IDLE seulement si la dernière passe n'a rien produit, il y a moins de IDLE_HOURS, et que
     master et les PR ouvertes n'ont pas bougé depuis. Tout doute lance la passe.
     """
+    short = budget_short(now)
+    if short:
+        return f"PRECHECK : IDLE (BUDGET : {short})"
     idle = load(IDLE_DIR / repo / "idle.json") or {}
     age = (now or time.time()) - idle.get("at", 0)
     if not idle.get("fingerprint"):
@@ -1770,6 +1808,88 @@ def push_backup(clone, branch, sha):
     if rc:
         return "SAUVEGARDE_ÉCHOUÉE : " + (out.strip().splitlines() or ["git push refusé"])[-1]
     return f"SAUVEGARDE : commits poussés sur origin/{name}, sans PR"
+
+
+# Récupération du travail des passes interrompues (21/12) : une passe coupée par son timeout, le
+# budget LiteLLM ou un proxy n'atteint jamais `report`, et son espace de sandbox est purgé ensuite.
+SANDBOXES = Path(os.environ.get("PASS_TRIAGE_SANDBOXES", "/home/coder/sandboxes"))
+SALVAGE_MAX_FILES = 300
+SALVAGE_MIN_AGE = 45 * 60  # au-delà du timeout d'une passe (24 min) : jamais une passe en cours
+SECRET_LINE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}"
+                         r"|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abpr]-[A-Za-z0-9-]{10,}")
+
+
+def snapshot(clone):
+    """Commit (sans toucher l'index ni la branche) de l'arbre de travail, fichiers non suivis compris.
+
+    None si rien n'est à sauver : arbre propre et HEAD déjà présent sur origin.
+    """
+    env_index = clone / ".git" / "pass-triage-salvage.index"
+    env = {**os.environ, "GIT_INDEX_FILE": str(env_index)}
+    try:
+        for args in (["read-tree", "HEAD"], ["add", "-A"]):
+            if subprocess.run(["git", *args], cwd=clone, env=env, capture_output=True, timeout=60).returncode:
+                return None
+        tree = subprocess.run(["git", "write-tree"], cwd=clone, env=env, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        env_index.unlink(missing_ok=True)
+    head_tree = ref(clone, "HEAD^{tree}")
+    if tree.returncode or not tree.stdout.strip():
+        return None
+    pushed = git(clone, "branch", "-r", "--contains", "HEAD")[1].strip()
+    if tree.stdout.strip() == head_tree:
+        return None if pushed else ref(clone, "HEAD")
+    code, sha = git(clone, "commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m",
+                    "wip(openclaw): sauvegarde automatique d'une passe interrompue")
+    return sha.strip() if code == 0 and sha.strip() else None
+
+
+def salvage(repo, now=None):
+    """Pousse sur origin/openclaw/backup/salvage/... le travail laissé par les passes précédentes.
+
+    Commits non poussés et modifications non commitées des sandboxes inactives depuis
+    SALVAGE_MIN_AGE ; mêmes refus que la publication (chemins sensibles, motifs de secret).
+    Une ligne par sauvegarde ; rien si tout est déjà sur origin.
+    """
+    now = now or time.time()
+    lines = []
+    for clone in sorted(SANDBOXES.glob(f"*/workspace/{repo}")):
+        stamps = [p.stat().st_mtime for p in (clone / ".git" / "index", clone / ".git" / "HEAD") if p.exists()]
+        if not stamps or now - max(stamps) < SALVAGE_MIN_AGE:
+            continue
+        marker = clone / ".git" / "pass-triage-salvaged"
+        sha = snapshot(clone)
+        if not sha or (marker.exists() and marker.read_text().strip() == sha):
+            continue
+        base = ref(clone, "origin/master") or ref(clone, "origin/HEAD")
+        if not base:
+            continue
+        code, paths = git(clone, "diff", "--name-only", "-z", base, sha)
+        _, added = git(clone, "diff", "-U0", base, sha)
+        if len([p for p in paths.split("\0") if p]) > SALVAGE_MAX_FILES:
+            lines.append(f"SAUVEGARDE_REFUSÉE : {clone.parent.parent.name[:30]} (plus de {SALVAGE_MAX_FILES} fichiers, probablement générés)")
+            continue
+        bad = code or any(p.startswith(".github/workflows/") or any(
+            part == ".env" or part.startswith(".env.") and part not in (".env.example", ".env.sample")
+            or part.endswith((".pem", ".key", ".p12", ".pfx")) for part in Path(p).parts)
+            for p in paths.split("\0") if p) or SECRET_LINE.search(
+            "\n".join(l for l in added.splitlines() if l.startswith("+")))
+        if bad:
+            lines.append(f"SAUVEGARDE_REFUSÉE : {clone.parent.parent.name[:30]} (chemin sensible ou motif de secret)")
+            continue
+        branch = git(clone, "branch", "--show-current")[1].strip() or "detached"
+        name = f"openclaw/backup/salvage/{branch.removeprefix('openclaw/')}-{sha[:8]}"
+        if not branch_allowed(name):
+            name = f"openclaw/backup/salvage/{repo}-{sha[:8]}"
+        rc, out = run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{name}"], clone, 60)
+        if rc:
+            lines.append("SAUVEGARDE_ÉCHOUÉE : " + (out.strip().splitlines() or ["git push refusé"])[-1])
+            continue
+        marker.write_text(sha + "\n")
+        lines.append(f"SAUVEGARDE : travail d'une passe interrompue poussé sur origin/{name}")
+    return lines
 
 
 def forbidden_paths(clone, start):
@@ -2253,7 +2373,21 @@ def main(argv):
         if repo not in REPOS:
             print(f"pass-triage: {repo} is not an agent repository", file=sys.stderr)
             return 2
+        # Récupération détachée : une passe sautée par le pré-triage ne doit pas laisser la purge
+        # de 24 h emporter le travail d'une passe interrompue (le contrat trigger laisse 30 s).
+        try:
+            subprocess.Popen([sys.executable, os.path.abspath(argv[0]), "salvage", repo], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
         print(precheck(repo))
+        return 0
+    if len(argv) == 3 and argv[1] == "salvage":
+        repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
+        if repo not in REPOS:
+            print(f"pass-triage: {repo} is not an agent repository", file=sys.stderr)
+            return 2
+        print("\n".join(salvage(repo)) or "SAUVEGARDE : rien à sauver")
         return 0
     if len(argv) == 3 and argv[1] == "pr-guard":
         reasons = pr_guard(argv[2], Path.cwd())
@@ -2270,7 +2404,7 @@ def main(argv):
         print(result["text"])
         return 0 if result["text"].startswith(("PR_DRAFT", "EN_COURS")) else 1
     if len(argv) != 3 or argv[1] not in ("start", "spec-start", "check", "report"):
-        print("usage: pass-triage start|spec-start|check|report|precheck <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
+        print("usage: pass-triage start|spec-start|check|report|precheck|salvage <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
         return 2
     repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
     if repo not in REPOS:
@@ -2290,6 +2424,8 @@ def main(argv):
                     or ref(clone, "origin/master") != st["base"]):
                 print(f"ITEM : BLOCAGE_CACHE : HEAD/branche/base changé ; /home/coder/bin/pass-triage check {repo}")
                 return 0
+        for line in salvage(repo):
+            print(line)
         print(job(start_path, lambda phase: triage(repo, root, clone, tdir, phase, mode))["text"])
     elif busy(start_path):
         print("EN_COURS : relance exactement la même commande")
