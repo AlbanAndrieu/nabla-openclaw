@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, linksLine, listLines, masterPushRuns, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
+import { readdirSync } from "node:fs";
+import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
 
 const NOON = Date.parse("2026-11-04T11:00:00Z");
 
@@ -247,10 +248,10 @@ test("coder budget: spend and cap from /key/info, nothing else, junk refused", (
     budget_duration: "7d", budget_reset_at: "2026-11-25T00:00:00Z", token: "never-copied" } };
   const budget = coderBudgetFrom(payload);
   assert.deepEqual(budget, { spend: 3.14, max_budget: 11, budget_duration: "7d", budget_reset_at: "2026-11-25T00:00:00.000Z" });
-  assert.match(coderBudgetLine(budget), /^✅ Budget LiteLLM du coder : 3\.14 \/ 11 USD \(29 %\), remise à zéro le 25\/11\/2026$/);
+  assert.match(coderBudgetLine(budget), /^✅ \[Budget LiteLLM\]\(http:\/\/172\.17\.0\.24:4000\/ui\/api-keys\/\) du coder : 3\.14 \/ 11 USD \(29 %\), remise à zéro le 25\/11\/2026$/);
   assert.match(coderBudgetLine({ ...budget, spend: 9 }), /^🟠 /);
   assert.match(coderBudgetLine({ ...budget, spend: 11 }), /^🔴 /);
-  assert.equal(coderBudgetLine(null), "⚪ Budget LiteLLM du coder : non mesuré");
+  assert.equal(coderBudgetLine(null), "⚪ [Budget LiteLLM](http://172.17.0.24:4000/ui/api-keys/) du coder : non mesuré");
   for (const info of [{}, { spend: -1, max_budget: 11 }, { spend: 1, max_budget: 0 }, { spend: Number.NaN, max_budget: 11 }]) {
     assert.equal(coderBudgetFrom({ info }), null);
   }
@@ -272,7 +273,7 @@ test("coder budget check: silent without a key file, warns from 80 %", async (t)
   assert.equal(auth, "Bearer sk-test");
   assert.equal(key, "coderbudget:high");
   assert.equal(sev, "warn");
-  assert.match(text, /^Budget LiteLLM du coder : 9\.50 \/ 11 USD \(86 %\)$/);
+  assert.match(text, /^\[Budget LiteLLM\]\(.*\) du coder : 9\.50 \/ 11 USD \(86 %\)$/);
   assert.equal(coderStatus({}, 0).coder_budget.spend, 9.5);
 });
 
@@ -360,11 +361,58 @@ test("litellm: an unreachable relay says why, an unhealthy one shows its state, 
 test("coder jobs: OpenClaw's how-to after the first sentence of the error is dropped", () => {
   const [[, , text]] = failingCoderJobs([{ id: "a", name: "nabla-site-alban-roadmap-pass", state: { consecutiveErrors: 3,
     lastError: "Couldn't connect to the AI service. Check your connection, then try again. For details, open Settings → Logs" } }]);
-  assert.equal(text, "Job coder nabla-site-alban-roadmap-pass en échec 3 fois de suite : Couldn't connect to the AI service.");
+  assert.equal(text, "Job coder [nabla-site-alban-roadmap-pass](https://github.com/AlbanAndrieu/nabla-openclaw/blob/master/policies/cron/roadmap-pass.message.md)"
+    + " en échec 3 fois de suite : Couldn't connect to the AI service.");
 });
 
 test("timeouts and network failures share one wording", () => {
   assert.equal(unreachableReason(new Error("The operation was aborted due to timeout")), "délai dépassé");
   assert.equal(unreachableReason(new Error("fetch failed")), "connexion impossible");
   assert.equal(unreachableReason(new Error("HTTP 500")), "HTTP 500");
+});
+
+test("links: the LiteLLM key page, without any key identifier", () => {
+  assert.equal(LITELLM_UI, "http://172.17.0.24:4000/ui/api-keys/");
+  assert.doesNotMatch(coderBudgetLine({ spend: 1, max_budget: 2, budget_reset_at: null }), /sk-|key=|token/);
+});
+
+test("links: a « Budget dépassé » job points to LiteLLM, another failure does not", () => {
+  const [[, , over], [, , other]] = failingCoderJobs([
+    { id: "a", name: "x", state: { consecutiveErrors: 6, lastError: "Budget dépassé" } },
+    { id: "b", name: "y", state: { consecutiveErrors: 2, lastError: "timeout" } }]);
+  assert.equal(over, "Job coder x en échec 6 fois de suite : Budget dépassé · [LiteLLM](http://172.17.0.24:4000/ui/api-keys/)");
+  assert.doesNotMatch(other, /LiteLLM/);
+});
+
+test("links: a coder job links to its policy file, like apply-cron-truenas.sh picks it", () => {
+  const files = readdirSync(new URL("../../policies/cron/", import.meta.url))
+    .filter((f) => f.endsWith(".message.md")).map((f) => f.replace(/\.message\.md$/, ""));
+  assert.deepEqual([...CRON_MESSAGES].sort(), files.sort());
+  const blob = "https://github.com/AlbanAndrieu/nabla-openclaw/blob/master/policies/cron";
+  assert.equal(jobRef("nabla-compose-infra-referee"), `[nabla-compose-infra-referee](${blob}/nabla-compose-infra-referee.message.md)`);
+  assert.equal(jobRef("nabla-yubikey-openspec-pass"), `[nabla-yubikey-openspec-pass](${blob}/openspec-pass.message.md)`);
+  // Nom inconnu, identifiant ou caractères Markdown : jamais de lien.
+  for (const name of ["daily", "0f6c2d9e-1b2a-4c3d-9e8f-001122334455", "x](https://evil.example)", "../roadmap-pass", undefined]) {
+    assert.equal(jobRef(name), name);
+  }
+  const [[, , text]] = hollowCoderRuns([{ jobId: "u", jobName: "nabla-compose-infra-referee", status: "ok", ts: 1,
+    sessionKey: "agent:coder:x", durationMs: 25_000, usage: { output_tokens: 43 } }]);
+  assert.match(text, /^Job coder \[nabla-compose-infra-referee\]\(https:\/\/github\.com\/.*\) : compte rendu non fiable/);
+  const [[, , push]] = masterPushRuns([{ jobId: "u", jobName: "nabla-site-alban-roadmap-pass", ts: NOON, summary: "GH013",
+    sessionKey: "agent:coder:x" }], NOON);
+  assert.match(push, /^Run coder \[nabla-site-alban-roadmap-pass\]\(.*\/roadmap-pass\.message\.md\) du /);
+});
+
+test("links: the Vercel evidence anomaly points to its recipe", () => {
+  assert.deepEqual(linksLine(["vercel:evidence:missing", "vercel:evidence:stale"]),
+    ["🔗 [Recette Vercel](https://github.com/AlbanAndrieu/nabla-openclaw/blob/master/docs/recettes/vercel-fluid-memory.md)"]);
+  assert.deepEqual(linksLine(["vercel:cpu:WATCH"]), []);
+});
+
+test("links: a Prometheus alert opens the alerts page filtered on its name", () => {
+  assert.deepEqual(linksLine(["alerts:alertname=LiteLLMRouteBudgetLow,job=litellm", "alerts:job=x,alertname=NodeDown"]),
+    ["🔗 [LiteLLMRouteBudgetLow](https://prometheus.albandrieu.com/alerts?search=LiteLLMRouteBudgetLow)"
+      + " · [NodeDown](https://prometheus.albandrieu.com/alerts?search=NodeDown)"]);
+  // Nom hors grammaire Prometheus : page non filtrée.
+  assert.deepEqual(linksLine(["alerts:alertname=a b&c=d"]), ["🔗 [Alertes Prometheus](https://prometheus.albandrieu.com/alerts)"]);
 });

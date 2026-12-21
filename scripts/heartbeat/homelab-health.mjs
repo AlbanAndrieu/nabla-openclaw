@@ -39,6 +39,7 @@ const ONGOING_LINES = 5;
 // Tableau de bord à ouvrir pour chaque contrôle : hostnames publics du catalogue nabla-compose
 // (catalog/generated/entities.json), derrière Cloudflare Access. Sans interface exposée, pas de lien.
 const GRAFANA = ["Grafana", "https://grafana.albandrieu.com"];
+const REPO = "https://github.com/AlbanAndrieu/nabla-openclaw/blob/master";
 export const DASHBOARDS = {
   alerts: ["Alertes Prometheus", "https://prometheus.albandrieu.com/alerts"],
   targets: ["Cibles Prometheus", "https://prometheus.albandrieu.com/targets"],
@@ -46,7 +47,20 @@ export const DASHBOARDS = {
   gatus: ["Gatus", "https://gatus.albandrieu.com"],
   docker: ["Portainer", "https://portainer.albandrieu.com"],
   smart: ["Scrutiny", "https://scrutiny.albandrieu.com"],
+  "vercel:evidence": ["Recette Vercel", `${REPO}/docs/recettes/vercel-fluid-memory.md`],
 };
+// Interface LiteLLM de TrueNAS, qui porte la clé du coder : réseau local seulement, la route publique
+// litellm.albandrieu.com est retirée depuis le 05/11/2026. En v1.114.2, /ui/api-keys/ liste les clés,
+// leur dépense et leur budget ; aucun identifiant de clé dans l'URL.
+export const LITELLM_UI = `http://${TRUENAS}:4000/ui/api-keys/`;
+// Consignes des jobs cron (policies/cron/<nom>.message.md) : un test compare cette liste au dépôt.
+export const CRON_MESSAGES = new Set(["daily-tech-news-digest", "fastapi-sample-daily-improvement", "morning-briefing",
+  "nabla-compose-infra-referee", "openspec-pass", "roadmap-pass", "security-audit-daily"]);
+// Nom de job lié à sa consigne, choisie comme dans apply-cron-truenas.sh ; nom inconnu ou douteux : texte seul.
+export function jobRef(name) {
+  const file = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name ?? "") && String(name).replace(/^.+-(roadmap-pass|openspec-pass)$/, "$1");
+  return CRON_MESSAGES.has(file) ? `[${name}](${REPO}/policies/cron/${file}.message.md)` : name;
+}
 // Gateway CLI of the packaged image (`cd /app && node openclaw.mjs`). Not read from
 // $OPENCLAW_CLI: OpenClaw's exec tool sets it to "1" as a child-shell marker, so the
 // heartbeat ran `node 1` and the coderruns check never worked (25/11).
@@ -93,12 +107,12 @@ export function coderBudgetFrom(payload) {
 }
 
 export function coderBudgetLine(budget = coderBudgetSeen) {
-  if (!budget) return "⚪ Budget LiteLLM du coder : non mesuré";
+  if (!budget) return `⚪ [Budget LiteLLM](${LITELLM_UI}) du coder : non mesuré`;
   const pct = (100 * budget.spend) / budget.max_budget;
   const icon = pct >= 100 ? "🔴" : pct >= 80 ? "🟠" : "✅";
   const reset = budget.budget_reset_at
     ? `, remise à zéro le ${new Date(budget.budget_reset_at).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}` : "";
-  return `${icon} Budget LiteLLM du coder : ${budget.spend.toFixed(2)} / ${budget.max_budget} USD (${pct.toFixed(0)} %)${reset}`;
+  return `${icon} [Budget LiteLLM](${LITELLM_UI}) du coder : ${budget.spend.toFixed(2)} / ${budget.max_budget} USD (${pct.toFixed(0)} %)${reset}`;
 }
 
 // Latest "ok" run of each coder job (`cron runs` entries), flagged when it ran no tool.
@@ -118,7 +132,7 @@ export function hollowCoderRuns(entries) {
     .filter((run) => run.usage?.output_tokens < HOLLOW_RUN.minOutputTokens
       || (Number.isFinite(run.usage?.input_tokens) ? !run.usage.cache_read_tokens : run.durationMs < HOLLOW_RUN.minMs))
     // Le constat d'abord, la mesure ensuite (20/12 : « « ok » en 25 s, 43 tokens de sortie » illisible).
-    .map((run) => [`coderruns:${run.jobId}`, "warn", `Job coder ${run.jobName ?? run.jobId} : compte rendu non fiable, `
+    .map((run) => [`coderruns:${run.jobId}`, "warn", `Job coder ${jobRef(run.jobName ?? run.jobId)} : compte rendu non fiable, `
       + `aucun outil exécuté (${Number.isFinite(run.durationMs) ? Math.round(run.durationMs / 1000) : "?"} s, `
       + `${run.usage?.output_tokens ?? "?"} tokens)`]);
 }
@@ -132,7 +146,7 @@ function latestCoderRunsMatching(entries, now, pattern) {
   }
   return [...latest.values()];
 }
-const runLabel = (run) => `Run coder ${run.jobName ?? run.jobId} du `
+const runLabel = (run) => `Run coder ${jobRef(run.jobName ?? run.jobId)} du `
   + new Date(run.ts).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
 
 // A push refused on master: on 27/11 GH013 stopped nabla-site-bababou (09:37) and nabla-yubikey (14:49).
@@ -157,9 +171,12 @@ export function sandboxSyncRuns(entries, now) {
 export function failingCoderJobs(jobs) {
   return jobs
     .filter((job) => job.enabled !== false && job.state?.consecutiveErrors >= 2)
-    .map((job) => [`coderjobs:${job.id}`, "warn", `Job coder ${job.name ?? job.id} en échec `
+    .map((job) => {
       // Première phrase seulement : la suite des erreurs OpenClaw est un mode d'emploi (« Check your connection… »).
-      + `${job.state.consecutiveErrors} fois de suite : ${String(job.state.lastError ?? "cause inconnue").split(/\n|(?<=\.)\s/)[0].trim().slice(0, 160)}`]);
+      const cause = String(job.state.lastError ?? "cause inconnue").split(/\n|(?<=\.)\s/)[0].trim().slice(0, 160);
+      return [`coderjobs:${job.id}`, "warn", `Job coder ${jobRef(job.name ?? job.id)} en échec `
+        + `${job.state.consecutiveErrors} fois de suite : ${cause}${/budget/i.test(cause) ? ` · [LiteLLM](${LITELLM_UI})` : ""}`];
+    });
 }
 
 // execFile's message is the command line; the cause is the CLI's first stderr line.
@@ -394,9 +411,17 @@ export function groupUnreachable(items) {
   return [...rest, ...grouped];
 }
 
+// Prometheus 3.x filtre sa page d'alertes sur le nom de la règle (`?search=`).
+const ALERT_NAME = /^alerts:(?:.*,)?alertname=([A-Za-z_:][\w:]*)(?:,|$)/;
+function dashboard(key) {
+  const alert = ALERT_NAME.exec(key)?.[1];
+  if (alert) return [alert, `${DASHBOARDS.alerts[1]}?search=${alert}`];
+  return DASHBOARDS[key.split(":", 2).join(":")] ?? DASHBOARDS[key.split(":")[0]];
+}
+
 // Une ligne « 🔗 » vers les tableaux de bord des anomalies données, sans doublon.
 export function linksLine(keys) {
-  const links = new Map(keys.map((key) => DASHBOARDS[key.split(":")[0]]).filter(Boolean));
+  const links = new Map(keys.map(dashboard).filter(Boolean));
   return links.size ? [`🔗 ${[...links].map(([name, url]) => `[${name}](${url})`).join(" · ")}`] : [];
 }
 
