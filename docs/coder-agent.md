@@ -630,6 +630,24 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   cache) : le relais Astra ne rapporte plus de lecture de cache depuis le 22/12.
   Une PR de passe sortie de Draft met les passes du dépôt en attente (`PRECHECK : IDLE`)
   jusqu'à sa fusion : sinon chaque passe repartait de master et refaisait le même item.
+- **Reprise par Claude (22/12)** : reprendre 13 passes non publiées a coûté 364 appels
+  d'outils. La plupart servaient à retrouver l'item, le motif du blocage et l'état de la porte.
+  Désormais, chaque sauvegarde poussée par `report` porte une fiche de reprise : trailers
+  `Openclaw-Item`, `-Base`, `-Gate`, `-PR` et `-Blocker`, dans un commit sans changement.
+  Un arbre non commité est sauvegardé dès `report`. Un refus nomme le fichier en cause,
+  jamais la ligne. `~/.pass-triage/<dépôt>/salvage.log` garde le résultat des sauvegardes
+  détachées.
+  Sur la Workstation, `just coder-backups [dépôt…]` (lecture seule) liste les sauvegardes
+  avec une action pour chacune : `INTÉGRÉE`, `DOUBLON`, `CHEVAUCHE #n`, `REPRISE_PROBABLE`
+  ou `À_REPRENDRE`. Commencer toute reprise par cette commande.
+- **Route des passes épuisée** : le 22/12, Astra était à 121/120 USD sur 7 j. Les passes sont
+  tombées, par replis successifs, sur `bonsai-2:9b` local : quatre passes « aucun
+  changement » et des réponses tronquées. Le heartbeat copie désormais dans la devbox la
+  dépense de la route (`litellm:route_spend_usd:7d`, route `CODER_PASS_ROUTE`, par défaut
+  `gpt-6-astra`). `precheck` saute la passe tant que la route est épuisée, et le heartbeat
+  le signale. C'est une estimation sur 7 jours glissants, alors que LiteLLM remet son
+  compteur à zéro par tranche : une passe peut être sautée un peu trop longtemps, mais
+  jamais servie en silence par le modèle local.
 
 ## Rollback
 
