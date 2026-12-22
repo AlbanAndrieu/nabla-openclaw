@@ -88,3 +88,22 @@ Ne pas lancer les gates du HOME de production pour cette recette : les
 fixtures utilisent un origin Git local, des doubles gh/just/mise et un HOME
 temporaire. Runtime Workstation/TrueNAS, trois modèles et installation réelle :
 NOT_RUN tant que la réception n'a pas été constatée.
+
+## Économie de tokens et réservations entre sessions (23/12/2026)
+
+Mesure du 22/12 : une session `/loop` de plusieurs jours a relu 2,2 milliards de tokens de
+cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstation et devbox :
+
+- **Passe planifiée = porte shell, puis session neuve.** Sur la workstation,
+  `scripts/coder/pass-gate.sh <clone>` (une ligne de crontab par dépôt) fait `precheck` et
+  `start` sans modèle ; il n'appelle `claude -p` (opus pour du code, sonnet pour conflit,
+  rebase ou retour de PR) que s'il y a un ITEM. Les devbox ont l'équivalent
+  (`policies/cron/roadmap-pass.trigger.js`). Pas de `/loop` dans une session longue.
+- **Réserver avant de modifier une PR** : `pass-triage claim <dépôt> <PR>` pose le label
+  `claim:<propriétaire>` (session Claude Code, `PASS_TRIAGE_OWNER` ou nom d'hôte) ; code 3 =
+  réservée ailleurs, la sauter. `start` classe une PR réservée par un autre `RÉSERVÉE` et ne
+  la traite pas tant qu'elle a bougé depuis moins de 6 h (`PASS_TRIAGE_CLAIM_HOURS`).
+  `pass-triage release <dépôt> <PR>` après publication. Visible des devbox comme de la
+  workstation : c'est GitHub qui porte la réservation.
+- **Sorties bornées** : journaux complets dans `~/w/nabla-ops/logs/`, seule la fin est lue
+  (`> "$log" 2>&1; tail -n 15 "$log"`), `gh` avec `--json … --jq`, `shellcheck -f gcc`.
