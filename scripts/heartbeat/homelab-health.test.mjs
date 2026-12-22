@@ -282,7 +282,8 @@ test("coder budget check: silent without a key file, warns from 80 %", async (t)
 test("coder budget check: exhausted pass route warns and travels to the devbox", async (t) => {
   // 22/12 : Astra à 121/120 USD sur 7 j, passes servies par bonsai-2:9b local sans alerte côté passes.
   const prom = (v) => [{ metric: {}, value: [0, String(v)] }];
-  assert.deepEqual(passRouteFrom("gpt-6-astra", prom(121.456), prom(120)), { model: "gpt-6-astra", spend: 121.46, max_budget: 120 });
+  assert.deepEqual(passRouteFrom("gpt-6-astra", prom(121.456), prom(120)), { model: "gpt-6-astra", spend: 121.46, max_budget: 120, spend_24h: 0 });
+  assert.equal(passRouteFrom("gpt-6-astra", prom(30), prom(120), prom(17.144)).spend_24h, 17.14);
   for (const [spend, max] of [[[], prom(120)], [prom(1), []], [prom(1), prom(0)], [prom("NaN"), prom(120)]]) {
     assert.equal(passRouteFrom("gpt-6-astra", spend, max), null);
   }
@@ -295,15 +296,16 @@ test("coder budget check: exhausted pass route warns and travels to the devbox",
   const get = async (url) => {
     const expr = decodeURIComponent(String(url).split("query=")[1]);
     queries.push(expr);
-    return { data: { result: prom(expr.startsWith("litellm:route_spend_usd:7d") ? 121 : 120) } };
+    return { data: { result: prom(expr.startsWith("litellm:route_spend_usd:7d") ? 121 : expr.startsWith("sum(") ? 20 : 120) } };
   };
   const [[key, sev, text]] = await checks.coderbudget(get, {}, keyFile);
   assert.deepEqual(queries, ['litellm:route_spend_usd:7d{requested_model="gpt-6-astra"}',
-    'litellm:route_max_budget_usd:7d{requested_model="gpt-6-astra"}']);
+    'litellm:route_max_budget_usd:7d{requested_model="gpt-6-astra"}',
+    'sum(increase(litellm_spend_metric_total{job="litellm_budgets",requested_model="gpt-6-astra"}[24h]))']);
   assert.equal(key, "coderroute:gpt-6-astra");
   assert.equal(sev, "warn");
   assert.match(text, /^Route gpt-6-astra des passes épuisée \(121\/120 USD sur 7 j\)/);
-  assert.deepEqual(coderStatus({}, 0).coder_budget.route, { model: "gpt-6-astra", spend: 121, max_budget: 120 });
+  assert.deepEqual(coderStatus({}, 0).coder_budget.route, { model: "gpt-6-astra", spend: 121, max_budget: 120, spend_24h: 20 });
   // Prometheus injoignable : pas de route, le budget de la clé reste mesuré.
   assert.deepEqual(await checks.coderbudget(async () => { throw new Error("down"); }, {}, keyFile), []);
   assert.equal(coderStatus({}, 0).coder_budget.route, null);

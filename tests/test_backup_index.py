@@ -38,6 +38,17 @@ class BackupIndexTest(unittest.TestCase):
         self.assertEqual(actions, {"same": "INTÉGRÉE", "moved": "REPRISE_PROBABLE", "partial": "À_REPRENDRE",
                                    "big-repo": "À_REPRENDRE"})
 
+    def test_documentation_only_backups_are_rerun_not_recovered(self):
+        # 23/12 : 80 % des lignes sauvegardées étaient de la doc, 28 % reprises ; relancer coûte ~3 USD.
+        rows = bi.classify([row("doc", "2026-12-21T08:00:00Z", {"docs/recettes/bb02.md": "1", "openspec/specs/x/spec.md": "2"}),
+                            row("code", "2026-12-21T09:00:00Z", {"app/main.py": "3", "docs/a.md": "4"})], [])
+        self.assertEqual({r["branch"]: r["action"] for r in rows}, {"doc": "DOC_SEULE", "code": "À_REPRENDRE"})
+        # Fiche de reprise : porte rouge, la reprise referait le travail de la passe ; sans fiche, inconnu.
+        red = dict(row("red", "2026-12-23T08:00:00Z", {"app/x.py": "5"}), gate="FAIL (exit 1)")
+        green = dict(row("green", "2026-12-23T09:00:00Z", {"app/y.py": "6"}), gate="PASS (exit 0)")
+        self.assertEqual({r["branch"]: r["action"] for r in bi.classify([red, green], [])},
+                         {"red": "RELANCER", "green": "À_REPRENDRE"})
+
     def test_recovery_trailers_win_over_the_subject(self):
         msg = ("chore(openclaw): fiche de reprise d'une publication bloquée\n\nOpenclaw-Item: ROADMAP : A1 Node 24\n"
                "Openclaw-Gate: FAIL (exit 1)\nOpenclaw-Blocker: porte FAIL; L3: proxy 403 nodejs.org")

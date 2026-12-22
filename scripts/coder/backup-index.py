@@ -5,12 +5,17 @@ Lecture seule (gh authentifié) : pour chaque branche `openclaw/backup/*` des d�
 compare la sauvegarde à master et aux PR ouvertes, puis propose une action :
 - INTÉGRÉE : rien d'avance sur master, ou mêmes contenus que master : supprimable (par le propriétaire) ;
 - DOUBLON <branche> : mêmes fichiers au même contenu qu'une sauvegarde plus récente ;
+- DOC_SEULE : documentation seule ; ne pas reprendre, relancer la passe si l'item reste utile ;
+- RELANCER : la fiche dit la porte non verte ; corriger le blocage et relancer la passe ;
 - CHEVAUCHE #n : touche des fichiers d'une PR ouverte, reprendre dans cette PR ;
 - REPRISE_PROBABLE : tous ses fichiers ont changé sur master depuis, comparer avant de reprendre ;
 - À_REPRENDRE : travail unique, à rebaser sur master dans une PR Draft.
 
 22/12 : la reprise des passes bloquées par le proxy egress a pris des heures de comparaisons
 manuelles (37 branches pour une dizaine d'états). Rien n'est écrit sur GitHub.
+Bilan du 23/12 : 364 appels d'outils de reprise pour 28 % des lignes reprises telles quelles,
+80 % de documentation ; une passe relancée coûte ~3 USD. Seul un état avec du code et des tests
+uniques vaut une reprise.
 """
 
 from __future__ import annotations
@@ -52,12 +57,18 @@ def collect(repo):
         note = fiche(last.get("message", ""))
         rows.append({"repo": repo, "branch": r["ref"].removeprefix("refs/heads/"), "sha": sha,
                      "date": (last.get("committer") or {}).get("date", ""), "ahead": cmp["ahead_by"],
-                     "behind": cmp["behind_by"], "item": note["Item"], "blocker": note.get("Blocker", "?"),
+                     "behind": cmp["behind_by"], "item": note["Item"], "blocker": note.get("Blocker", "?"), "gate": note.get("Gate", ""),
                      "files": {f["filename"]: None if f["status"] == "removed" else f.get("sha")
                                for f in cmp.get("files") or []},
                      "master": master, "since": set(since or [])})
     prs = gh("pr", "list", "--repo", f"{OWNER}/{repo}", "--state", "open", "--json", "number,files") or []
     return rows, [{"number": p["number"], "files": {f["path"] for f in p.get("files") or []}} for p in prs]
+
+
+def doc_only(files):
+    """Fichiers de documentation seulement (Markdown, docs/, openspec/)."""
+    return bool(files) and all(f.endswith((".md", ".mdx", ".txt")) or f.startswith(("docs/", "openspec/"))
+                               for f in files)
 
 
 def classify(rows, prs):
@@ -72,6 +83,10 @@ def classify(rows, prs):
             row["action"] = "INTÉGRÉE"
         elif key in seen:
             row["action"] = f"DOUBLON {seen[key]}"
+        elif doc_only(row["files"]):
+            row["action"] = "DOC_SEULE"
+        elif row.get("gate") and not row["gate"].startswith("PASS"):
+            row["action"] = "RELANCER"
         elif overlap:
             row["action"] = "CHEVAUCHE " + ", ".join(f"#{n}" for n in overlap)
         elif row["files"].keys() <= row.get("since", set()):

@@ -506,6 +506,12 @@ class Flow(unittest.TestCase):
             path.write_text(json.dumps({'spend': 10, 'max_budget': 90, 'at': int(time.time()),
                                         'route': {'model': 'gpt-6-astra', 'spend': spend, 'max_budget': 120}}))
             self.assertIn(expected, self.precheck())
+        # Rythme : 120 USD sur 7 j font 17,14 USD par 24 h ; 15 + 3 dépasse, 14 + 3 passe.
+        for day, expected in ((15, 'IDLE (BUDGET : rythme de la route gpt-6-astra : 15.00 USD sur 24 h, +3 pour la passe > 17.14'),
+                              (14, 'FIRE (aucune passe à vide')):
+            path.write_text(json.dumps({'spend': 10, 'max_budget': 90, 'at': int(time.time()),
+                                        'route': {'model': 'gpt-6-astra', 'spend': 60, 'max_budget': 120, 'spend_24h': day}}))
+            self.assertIn(expected, self.precheck())
         # Route sans budget de clé : la garde de route vaut quand même.
         path.write_text(json.dumps({'at': int(time.time()), 'route': {'model': 'gpt-6-astra', 'spend': 130, 'max_budget': 120}}))
         self.assertIn('route gpt-6-astra épuisée', self.precheck())
@@ -564,7 +570,7 @@ class Flow(unittest.TestCase):
     def write_spec(self, ref, extra=''):
         spec = self.clone/'openspec/specs/x/spec.md'; spec.parent.mkdir(parents=True, exist_ok=True)
         spec.write_text('# x\n\n## Purpose\nContrat de x.\n\n## Requirements\n\n### Requirement: x passe\n'
-                        f'Le système DOIT passer.\n\n#### Scenario: cas nominal\n- **WHEN** on lance `{ref}`\n- **THEN** il passe\n')
+                        f'Le système SHALL passer.\n\n#### Scenario: cas nominal\n- **WHEN** on lance `{ref}`\n- **THEN** il passe\n')
         self.git(self.clone, 'add', '.'); self.git(self.clone, 'commit', '-qm', 'docs(openspec): spec x' + extra)
 
     def test_openspec_pass_turns_an_uncited_test_into_a_spec(self):
@@ -576,6 +582,18 @@ class Flow(unittest.TestCase):
         out = self.run_triage('check'); self.assertIn('OPENSPEC : capacité `x` ← `unit-tests/x.test.mjs`', out)
         out = self.run_triage('report')
         self.assertNotIn('SPEC_', out); self.assertNotIn('DOC_SEULE', out); self.assertIn('PUBLICATION_AUTORISÉE', out)
+
+    def test_openspec_pass_refuses_what_strict_validation_rejects(self):
+        # 21-22/12 : specs acceptées par le moteur, 30 erreurs à `openspec validate --strict` (adcdfffe, 325f37b9).
+        self.run_triage('spec-start')
+        spec = self.clone/'openspec/specs/x/spec.md'; spec.parent.mkdir(parents=True, exist_ok=True)
+        spec.write_text('# x\n\n## Purpose\nContrat.\n\n## Requirements\n\n### Requirement: x passe\n'
+                        '#### Scenario:\n- Le test passe.\n- Test référent : `tests/test_x.py::test_x`\n')
+        self.git(self.clone, 'add', '.'); self.git(self.clone, 'commit', '-qm', 'docs(openspec): spec x')
+        self.run_triage('check'); out = self.run_triage('report')
+        self.assertIn('exigence « x passe » sans SHALL ni MUST', out)
+        self.assertIn('scénario « sans nom » sans nom ou sans **WHEN**/**THEN**', out)
+        self.assertNotIn('PUBLICATION_AUTORISÉE', out)
 
     def test_openspec_commits_are_not_documentary_noise(self):
         # #105 refuse plus de 2 commits de documentation seule ; une passe OpenSpec n'écrit que des specs.

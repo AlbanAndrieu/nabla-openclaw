@@ -653,6 +653,21 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   le signale. C'est une estimation sur 7 jours glissants, alors que LiteLLM remet son
   compteur à zéro par tranche : une passe peut être sautée un peu trop longtemps, mais
   jamais servie en silence par le modèle local.
+- **Rythme des passes (23/12)** : le 21/12, 17 passes à environ 3 USD chacune ont épuisé en
+  un jour et demi le plafond Astra de la semaine. Le heartbeat copie aussi la dépense de la
+  route sur 24 h. `precheck` saute une passe roadmap si cette dépense, plus le coût d'une passe
+  (`PASS_TRIAGE_PASS_COST_USD`, 3 par défaut), dépasse `max_budget / 7`. Avec 120 USD, la
+  limite est de 17,14 USD sur 24 h glissantes, soit cinq passes par jour au plus, jobs de nuit
+  compris. La dépense ne dépasse donc jamais le plafond de la semaine.
+- **Specs OpenSpec au format strict (23/12)** : `adcdfffe` et `325f37b9` avaient passé le
+  contrôle du moteur, puis échoué à `openspec validate --strict`. Le moteur refuse désormais
+  une exigence sans SHALL ni MUST, et un scénario sans nom ou sans **WHEN**/**THEN**.
+- **Valeur d'une reprise (bilan du 23/12)** : 364 appels d'outils de Claude ont permis de
+  reprendre 28 % des lignes à l'identique, dont 80 % de documentation. Deux états seulement
+  portaient du code testé. Relancer une passe une fois son blocage levé coûte environ 3 USD.
+  `just coder-backups` ne propose donc `À_REPRENDRE` que pour du code ou des tests uniques.
+  Il classe `DOC_SEULE` la documentation seule et `RELANCER` une porte non verte d'après la
+  fiche ; dans ces deux cas, on ne reprend pas.
 
 ## Rollback
 
