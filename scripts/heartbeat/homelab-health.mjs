@@ -111,17 +111,21 @@ export function coderBudgetFrom(payload) {
 // saute la passe tant que la route est épuisée. Mêmes séries que l'alerte LiteLLMRouteBudgetExhausted.
 export const PASS_ROUTE = process.env.CODER_PASS_ROUTE ?? "gpt-6-astra";
 
-export function passRouteFrom(model, spendResult, maxResult) {
+// spend_24h (23/12) : le pré-triage règle le rythme des passes sur max_budget / 7 par 24 h ;
+// le 21/12, 17 passes à ~3 USD avaient épuisé en un jour et demi le plafond de la semaine.
+export function passRouteFrom(model, spendResult, maxResult, dayResult = []) {
   const spend = usd(Number(spendResult?.[0]?.value?.[1]));
   const max = usd(Number(maxResult?.[0]?.value?.[1]));
   if (spend === null || max === null || max === 0) return null;
-  return { model, spend: Math.round(spend * 100) / 100, max_budget: max };
+  const day = usd(Number(dayResult?.[0]?.value?.[1] ?? 0)) ?? 0;
+  return { model, spend: Math.round(spend * 100) / 100, max_budget: max, spend_24h: Math.round(day * 100) / 100 };
 }
 
 async function passRoute(get, model = PASS_ROUTE) {
   const sel = `{requested_model="${model}"}`;
   return passRouteFrom(model, await query(get, `litellm:route_spend_usd:7d${sel}`),
-    await query(get, `litellm:route_max_budget_usd:7d${sel}`));
+    await query(get, `litellm:route_max_budget_usd:7d${sel}`),
+    await query(get, `sum(increase(litellm_spend_metric_total{job="litellm_budgets",requested_model="${model}"}[24h]))`));
 }
 
 export function coderBudgetLine(budget = coderBudgetSeen) {

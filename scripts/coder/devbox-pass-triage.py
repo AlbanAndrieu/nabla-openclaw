@@ -1086,7 +1086,9 @@ def spec_item(repo, clone):
     name = Path(test).name.removeprefix("test_").split(".")[0].replace("_", "-").lower()
     return (f"OPENSPEC : capacité `{name}` ← `{test}` ({len(targets)} fichiers de test sans spec) ; "
             f"cd {repo} && lire `{test}` puis écrire `openspec/specs/{name}/spec.md` en français "
-            "(mots-clés OpenSpec en anglais : `## Purpose`, `## Requirements`, `### Requirement:`, `#### Scenario:`) ; "
+            "(mots-clés OpenSpec en anglais : `## Purpose`, `## Requirements`, `### Requirement: <nom>`, `#### Scenario: <nom>`) ; "
+            "chaque exigence contient SHALL ou MUST, chaque scénario a un nom et des puces `- **WHEN** …` puis `- **THEN** …` "
+            "(format de `openspec validate --strict`) ; "
             f"une exigence par comportement testé, chaque scénario cite son test exact (`{test}::<nom du test>`) ; "
             f"aucune exigence sans test, aucun fichier hors `openspec/` ; commit, puis /home/coder/bin/pass-triage check {repo}")
 
@@ -1100,9 +1102,19 @@ def spec_violations(clone):
         if "### Requirement:" not in text or "#### Scenario:" not in text:
             reasons.append(f"SPEC_INVALIDE : {path} : `### Requirement:` ou `#### Scenario:` absent")
             continue
+        # Règles de `openspec validate --strict` (21-22/12 : deux passes OpenSpec acceptées ici, puis
+        # 30 erreurs strictes, specs réécrites à la main) : SHALL/MUST, scénario nommé, WHEN puis THEN.
+        for req in re.split(r"^### Requirement:", text, flags=re.M)[1:]:
+            name, _, body = req.partition("\n")
+            statement = re.split(r"^#{2,4} ", body, maxsplit=1, flags=re.M)[0]
+            if not re.search(r"\b(SHALL|MUST)\b", statement):
+                reasons.append(f"SPEC_INVALIDE : {path} : exigence « {name.strip()[:60]} » sans SHALL ni MUST")
         for block in text.split("#### Scenario:")[1:]:
             block = re.split(r"^#{2,4} ", block, maxsplit=1, flags=re.M)[0]
-            title = block.strip().splitlines()[0] if block.strip() else "?"
+            title = block.splitlines()[0].strip() if block.strip() else ""
+            if not title or not re.search(r"\*\*WHEN\*\*", block) or not re.search(r"\*\*THEN\*\*", block):
+                reasons.append(f"SPEC_INVALIDE : {path} : scénario « {title[:60] or 'sans nom'} » sans nom ou sans **WHEN**/**THEN**")
+            title = title or "?"
             refs = SPEC_REF.findall(block)
             if not refs:
                 reasons.append(f"SPEC_SANS_TEST : {path} : scénario « {title[:60]} » sans `fichier::test`")
@@ -1518,6 +1530,7 @@ def fingerprint(repo):
 BUDGET_FILE = Path(os.environ.get("PASS_TRIAGE_BUDGET", str(Path.home() / ".pass-triage-budget.json")))
 NIGHT_RESERVE_USD = float(os.environ.get("PASS_TRIAGE_NIGHT_RESERVE_USD", "8"))
 BUDGET_MAX_AGE = 3 * 3600
+PASS_COST_USD = float(os.environ.get("PASS_TRIAGE_PASS_COST_USD", "3"))  # ~3 USD par passe sur Astra, 21/12
 
 
 def budget_short(now=None):
@@ -1542,7 +1555,16 @@ def budget_short(now=None):
         r_spend, r_cap = 0.0, 0.0
     if 0 < r_cap <= r_spend:
         return (f"route {str(route.get('model', '?'))[:40]} épuisée, {r_spend:.0f}/{r_cap:.0f} USD sur 7 j : "
-                "la passe tournerait sur un modèle de repli local")
+                "la passe échouerait au bout de la chaîne de repli")
+    # Rythme (23/12) : au plus max_budget / 7 sur 24 h glissantes, passe suivante comprise ; jamais
+    # plus de max_budget sur 7 j, au lieu d'un plafond épuisé en un jour et demi (21/12).
+    try:
+        day = float(route.get("spend_24h", 0))
+    except (TypeError, ValueError):
+        day = 0.0
+    if r_cap > 0 and day + PASS_COST_USD > r_cap / 7:
+        return (f"rythme de la route {str(route.get('model', '?'))[:40]} : {day:.2f} USD sur 24 h, "
+                f"+{PASS_COST_USD:.0f} pour la passe > {r_cap / 7:.2f} par jour ({r_cap:.0f} USD sur 7 j)")
     try:
         spend, cap = float(b["spend"]), float(b["max_budget"])
     except (KeyError, TypeError, ValueError):
