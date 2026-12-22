@@ -15,6 +15,10 @@ done
 
 ssh -o BatchMode=yes truenas "sudo -n docker exec -i -u 1001:1001 openclaw-devbox bash -s -- ${repos[*]}" <<'REMOTE'
 set -uo pipefail
+# `docker exec` ne passe pas par sshd : reprendre son SetEnv (proxy egress, TMPDIR, uv), comme une passe.
+# shellcheck disable=SC2046
+export $(sed -n 's/^SetEnv //p' /etc/ssh/sshd_config)
+[ -n "${HTTPS_PROXY:-}" ] || { echo "prewarm=NO_PROXY_ENV (SetEnv absent de /etc/ssh/sshd_config)"; exit 1; }
 cd /home/coder
 mkdir -p .tmp
 status=0
