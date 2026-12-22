@@ -628,6 +628,8 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   La sauvegarde date son commit comme HEAD : même arbre, même SHA, une seule branche
   (30 branches pour 13 états le 22/12). Le heartbeat compte les tokens lus (entrée +
   cache) : le relais Astra ne rapporte plus de lecture de cache depuis le 22/12.
+  Une PR de passe sortie de Draft met les passes du dépôt en attente (`PRECHECK : IDLE`)
+  jusqu'à sa fusion : sinon chaque passe repartait de master et refaisait le même item.
 
 ## Rollback
 

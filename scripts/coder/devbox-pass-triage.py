@@ -1545,6 +1545,19 @@ def budget_short(now=None):
             f"à {NIGHT_RESERVE_USD:.0f} USD pour les jobs de nuit")
 
 
+def waiting_pass_pr(repo):
+    """Numéro d'une PR de passe roadmap ouverte hors Draft, sinon None (GitHub illisible compris).
+
+    22/12 (nabla-yubikey #27) : `prepare_branch` ne reprend que les Draft ; chaque passe repartait
+    de master et refaisait l'item déjà livré dans la PR prête. Rien à faire avant sa fusion.
+    """
+    prs = gh_json(Path.home(), "pr", "list", "--repo", f"AlbanAndrieu/{repo}", "--state", "open", "--limit", "100",
+                  "--json", "number,headRefName,isDraft")
+    return min((p["number"] for p in prs if isinstance(p, dict) and p.get("isDraft") is False
+                and str(p.get("headRefName", "")).startswith("openclaw/roadmap-pass-")), default=None) \
+        if isinstance(prs, list) else None
+
+
 def precheck(repo, now=None):
     """Une ligne `PRECHECK : IDLE|FIRE (raison)` en quelques secondes, sans modèle ni clone.
 
@@ -1554,6 +1567,9 @@ def precheck(repo, now=None):
     short = budget_short(now)
     if short:
         return f"PRECHECK : IDLE (BUDGET : {short})"
+    ready = waiting_pass_pr(repo)
+    if ready:
+        return f"PRECHECK : IDLE (PR #{ready} de la passe prête, en attente de fusion)"
     idle = load(IDLE_DIR / repo / "idle.json") or {}
     age = (now or time.time()) - idle.get("at", 0)
     if not idle.get("fingerprint"):

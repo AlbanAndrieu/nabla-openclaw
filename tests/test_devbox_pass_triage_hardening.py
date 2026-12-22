@@ -429,6 +429,14 @@ class Flow(unittest.TestCase):
     def precheck(self):
         return self.run_triage('precheck').strip()
 
+    def test_ready_pass_pr_waits_for_merge(self):
+        # 22/12 : #27 nabla-yubikey sortie de Draft ; chaque passe refaisait P1 depuis master.
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261221', number=27, isDraft=False)])
+        self.assertEqual(self.precheck(), 'PRECHECK : IDLE (PR #27 de la passe prête, en attente de fusion)')
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261221', number=27),  # Draft : la passe la reprend
+                       self.pr('feat/ctem', number=28, isDraft=False)])  # PR du propriétaire : sans effet
+        self.assertIn('PRECHECK : FIRE', self.precheck())
+
     def test_idle_pass_skips_the_next_until_master_or_a_pr_changes(self):
         # 20/12 : trois passes vides d'affilée sur nabla-compose réveillaient le modèle pour rien.
         self.assertIn('FIRE (aucune passe à vide', self.precheck())
