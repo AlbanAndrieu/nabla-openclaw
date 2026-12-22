@@ -83,6 +83,21 @@ class Parsing(unittest.TestCase):
                          "DÉCISION_WORKFLOW")
         self.assertEqual(triage.ci_cause("CI", ["scripts/x.sh: line 3: mapfile: command not found"], []), "CODE")
 
+    def test_pr_claimed_by_another_session_is_skipped_until_stale(self):
+        # 22/12 : #723 corrigée deux fois par deux sessions ; le label claim: les sépare.
+        now = time.time()
+        fresh = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 600))
+        stale = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 7 * 3600))
+        pr = {"number": 723, "headRefName": "feat/x", "mergeable": "CONFLICTING", "statusCheckRollup": [],
+              "labels": [{"name": "claim:homelab"}], "updatedAt": fresh}
+        with patch.dict(os.environ, {"PASS_TRIAGE_OWNER": "devbox-1"}):
+            row = triage.classify_prs([pr], "openclaw/roadmap-pass-1")[0]
+            self.assertEqual((row["state"], row["owner"]), ("RÉSERVÉE", "homelab"))
+            self.assertNotIn("RÉSERVÉE", triage.TO_FIX)
+            self.assertEqual(triage.classify_prs([{**pr, "updatedAt": stale}], "b")[0]["state"], "CONFLIT")
+        with patch.dict(os.environ, {"PASS_TRIAGE_OWNER": "homelab"}):  # son propriétaire la voit
+            self.assertEqual(triage.classify_prs([pr], "b")[0]["state"], "CONFLIT")
+
     def test_open_prs_follow_the_owner_order_and_skip_forks(self):
         red = [{"name": "test", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/42/job/7"}]
         prs = [
@@ -276,6 +291,29 @@ class Parsing(unittest.TestCase):
                     self.assertTrue(triage.choose_item("nabla-yubikey", state(2000), {"status": "PASS"}).startswith("ROADMAP"))
                 source.write_text("# Roadmap\n| H05 | TESTED | recette |\n", encoding="utf-8")
                 self.assertTrue(triage.choose_item("nabla-yubikey", state(2000), {"status": "PASS"}).startswith("ROADMAP"))
+
+
+class Retrospective(unittest.TestCase):
+    def test_end_of_pass_retrospective_measures_on_cpu_and_asks_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(triage, "IDLE_DIR", Path(tmp) / "state"):
+            tdir = Path(tmp) / "t"
+            tdir.mkdir()
+            for i in range(5):
+                (tdir / f"check-{i}.json").write_text("{}")
+            now = int(time.time())
+            for started in (now - 600, now - 660, now - 540):
+                triage.retrospective("r", {"started": started, "item": "ROADMAP : H05"}, Path(tmp), "aucun changement", ["x"])
+            line = triage.retrospective("r", {"started": now - 3600, "item": "ROADMAP : H05", "iterations": [1, 2]},
+                                        tdir, "réserves à lever", ["x"])
+            self.assertIn("60 min, 5 porte(s), 2 itération(s), 3 passe(s)", line)
+            self.assertIn("passe longue (médiane 10 min)", line)
+            self.assertIn("5 portes lancées", line)
+            self.assertIn("mêmes réserves", line)
+            self.assertIn("Amélioration agent :", line)
+            # Un report relancé dans la même passe remplace sa mesure au lieu de l'ajouter.
+            triage.retrospective("r", {"started": now - 3600, "item": "ROADMAP : H05"}, tdir, "réserves à lever", [])
+            lines = (Path(tmp) / "state" / "r" / "retro.jsonl").read_text().splitlines()
+            self.assertEqual(4, len(lines))
 
 
 class Contract(unittest.TestCase):

@@ -13,6 +13,7 @@ model (gpt-4.1, gpt-5.3-codex, Claude) treats the one item printed and copies th
   pass-triage publish <repo> --title T --body-file F
                              daily job: checks, red/green tests, repo gate, then push + Draft PR
   pass-triage pr-guard F      gh wrapper: refuses a PR body, commit or file that breaks the guards
+  pass-triage claim|release <repo> <PR>  label claim:<propriétaire> : les autres sessions et devbox sautent la PR (6 h)
 
 start and check are idempotent: called again while running, they wait up to 110 s for the result,
 so an exec that OpenClaw sent to the background resumes by running the same command again.
@@ -514,11 +515,63 @@ def ci_cause(workflow, errors, tests):
     return "CODE"
 
 
+# Réservations entre sessions et hôtes (23/12, #723 corrigée deux fois) : un label GitHub
+# `claim:<propriétaire>` sur la PR, visible des devbox comme de la workstation. Une PR
+# réservée par un autre propriétaire est sautée tant qu'elle a bougé depuis moins de CLAIM_HOURS.
+CLAIM_PREFIX = "claim:"
+CLAIM_HOURS = float(os.environ.get("PASS_TRIAGE_CLAIM_HOURS", "6") or 6)
+
+
+def claim_owner():
+    raw = (os.environ.get("PASS_TRIAGE_OWNER") or os.environ.get("AGENT_PASS_OWNER")
+           or os.environ.get("CLAUDE_CODE_HOST_SESSION_ID") or os.uname().nodename)
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", raw)[:40]
+
+
+def claimed_by(p, now=None):
+    """Propriétaire d'une réservation récente par quelqu'un d'autre, sinon ''."""
+    mine = CLAIM_PREFIX + claim_owner()
+    other = next((n for n in (lb.get("name", "") for lb in p.get("labels") or [])
+                  if n.startswith(CLAIM_PREFIX) and n != mine), "")
+    if not other:
+        return ""
+    try:
+        age = (now or time.time()) - datetime.fromisoformat(str(p.get("updatedAt")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        age = 0  # date illisible : la réservation tient
+    return other.removeprefix(CLAIM_PREFIX) if age < CLAIM_HOURS * 3600 else ""
+
+
+def claim(action, repo, number):
+    """`pass-triage claim|release <dépôt> <PR>` : pose ou retire le label de réservation."""
+    slug, label = f"AlbanAndrieu/{repo}", CLAIM_PREFIX + claim_owner()
+    if action == "claim":
+        p = gh_json(Path.home(), "pr", "view", str(number), "--repo", slug, "--json", "labels,updatedAt")
+        if p is None:
+            print(f"RÉSERVATION : NOT_RUN ; PR #{number} illisible")
+            return 2
+        if (owner := claimed_by(p)):
+            print(f"RÉSERVÉ : #{number} par {owner}")
+            return 3
+        run(["gh", "label", "create", label, "--repo", slug, "--color", "BFD4F2", "--force",
+             "--description", "PR réservée par une session agent"], Path.home(), 20)
+    flag = "--add-label" if action == "claim" else "--remove-label"
+    code, out = run(["gh", "pr", "edit", str(number), "--repo", slug, flag, label], Path.home(), 20)
+    print(f"{'RÉSERVATION' if action == 'claim' else 'LIBÉRÉ'} : #{number} ({label})" if code == 0
+          else f"RÉSERVATION : NOT_RUN ; {out.strip()[-200:]}")
+    return 0 if code == 0 else 2
+
+
 def classify_prs(prs, branch):
     fixing = {m[1] for p in prs if (m := re.match(r"openclaw/fix-pr-(\d+)-", p["headRefName"]))}
     rows = []
     for p in prs:
         if p.get("isCrossRepository"):
+            continue
+        if (owner := claimed_by(p)):
+            rows.append({"number": p["number"], "title": p.get("title", "")[:80], "head": p["headRefName"],
+                         "base": p.get("baseRefName") or "master", "state": "RÉSERVÉE", "check": "",
+                         "run": "", "owner": owner})
             continue
         red = [c for c in p.get("statusCheckRollup") or []
                if (c.get("conclusion") or c.get("state") or "").upper() in RED_CHECK]
@@ -1725,7 +1778,7 @@ def report(repo, context=None):
     if remote_head not in (st.get("remote_head"), sha):
         reasons.append("PR_GUARD_HEAD_CHANGED")
     prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
-                  "number,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,statusCheckRollup,mergeable,mergeStateStatus")
+                  "number,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,statusCheckRollup,mergeable,mergeStateStatus,labels,updatedAt")
     if not isinstance(prs, list) or len(prs) >= 100:
         reasons.append("PR ouvertes non vérifiées")
         prs = []
@@ -1882,7 +1935,51 @@ def report(repo, context=None):
         out.append(f"Pré-triage : passe à vide mémorisée ; la suivante ne réveille le modèle que si master ou une PR ouverte changent (au plus {IDLE_HOURS} h)")
     if silence:
         out.append("FINAL : NO_REPLY")
+    else:
+        out.append(retrospective(repo, st, tdir, result, reasons))
     return "\n".join(out)
+
+
+RETRO_KEEP = 30
+
+
+def retrospective(repo, st, tdir, result, reasons):
+    """Rétrospective de fin de passe : mesures calculées par le CPU, une ligne de jugement au modèle.
+
+    22/12 : les passes coûtent surtout en tours et en relectures ; le moteur mesure la durée et
+    les portes lancées, les compare aux passes précédentes et demande au modèle une seule ligne
+    d'amélioration, sans nouvel appel d'outil. Un `report` relancé remplace la mesure de sa passe.
+    """
+    minutes = max(0, int(time.time()) - int(st.get("started") or time.time())) // 60
+    checks = len(list(Path(tdir).glob("check-*.json")))
+    iterations = len(st.get("iterations", []))
+    path = IDLE_DIR / repo / "retro.jsonl"
+    previous = []
+    try:
+        previous = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        previous = []
+    previous = [r for r in previous if r.get("pass") != st.get("started")]
+    durations = sorted(r["minutes"] for r in previous if isinstance(r.get("minutes"), int))
+    median = durations[len(durations) // 2] if durations else None
+    record = {"pass": st.get("started"), "item": st.get("item", "")[:80], "minutes": minutes,
+              "checks": checks, "iterations": iterations, "result": result, "reasons": len(reasons)}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [*previous, record][-RETRO_KEEP:]))
+    except OSError:
+        pass
+    signals = []
+    if median and minutes > median * 3 // 2:
+        signals.append(f"passe longue (médiane {median} min)")
+    if checks > 3:
+        signals.append(f"{checks} portes lancées")
+    if record["reasons"] and any(r.get("item") == record["item"] and r.get("reasons") for r in previous[-3:]):
+        signals.append("mêmes réserves que les passes précédentes")
+    return (f"Rétrospective agent (CPU) : {minutes} min, {checks} porte(s), {iterations} itération(s), "
+            f"{len(previous)} passe(s) en mémoire ; signaux : {', '.join(signals) or 'aucun'}. "
+            "Ajouter au compte rendu une seule ligne « Amélioration agent : <gaspillage constaté> → "
+            "<règle qui l'évite> » (ou « aucune »), sans nouvel appel d'outil.")
 
 
 def push_backup(clone, branch, sha, manifest=None):
@@ -2395,7 +2492,7 @@ def prepare_local_branch(repo, clone):
     if not head or not branch_allowed(branch):
         return {"error": "BRANCHE_PROTEGEE_OU_DETACHEE"}
     prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
-                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup")
+                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup,labels,updatedAt")
     if not isinstance(prs, list) or len(prs) >= 100:
         return {"error": "PR_GUARD_GITHUB_UNAVAILABLE ; gh pr list --state open"}
     base = ref(clone, f"origin/{default}")
@@ -2524,6 +2621,8 @@ def main(argv):
             return local_main(argv[1], argv[3])
         if argv[4] == "--plugin" and argv[5]:
             return local_main(argv[1], argv[3], argv[5])
+    if len(argv) == 4 and argv[1] in ("claim", "release") and argv[3].isdigit():
+        return claim(argv[1], argv[2].removesuffix(".git").rsplit("/", 1)[-1], int(argv[3]))
     if len(argv) == 3 and argv[1] == "precheck":
         repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
         if repo not in REPOS:
