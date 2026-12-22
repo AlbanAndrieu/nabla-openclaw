@@ -99,6 +99,9 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   `start` sans modèle ; il n'appelle `claude -p` (opus pour du code, sonnet pour conflit,
   rebase ou retour de PR) que s'il y a un ITEM. Les devbox ont l'équivalent
   (`policies/cron/roadmap-pass.trigger.js`). Pas de `/loop` dans une session longue.
+  Hors de l'app, `claude -p` a besoin d'un jeton longue durée : `claude setup-token` par le
+  propriétaire, `CLAUDE_CODE_OAUTH_TOKEN=…` dans `~/.config/agent-pass/env` (0600), lu par les
+  deux portes ; sans lui la passe échoue et le journal l'indique (`AUTH à faire par le propriétaire`).
 - **Réserver avant de modifier une PR** : `pass-triage claim <dépôt> <PR>` pose le label
   `claim:<propriétaire>` (session Claude Code, `PASS_TRIAGE_OWNER` ou nom d'hôte) ; code 3 =
   réservée ailleurs, la sauter. `start` classe une PR réservée par un autre `RÉSERVÉE` et ne

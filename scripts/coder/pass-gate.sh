@@ -24,6 +24,12 @@ note() { printf 'pass-gate : %s\n' "$*" >>"${log}"; }
 exec 9>"${logdir}/.pass-gate-${repo}.lock"
 flock -n 9 || { note "passe déjà en cours"; exit 0; }
 
+# Jeton longue durée pour `claude -p` hors de l'app : `claude setup-token` par le propriétaire,
+# rangé en 0600 (CLAUDE_CODE_OAUTH_TOKEN=...) ; fichier partagé avec agent-pass-gate.sh (nabla-compose).
+env_file=${PASS_GATE_ENV:-${HOME}/.config/agent-pass/env}
+# shellcheck source=/dev/null
+[[ -r ${env_file} ]] && set -a && . "${env_file}" && set +a
+
 # Dépôts suivis par les devbox : même pré-triage (master et PR inchangés depuis une passe à vide).
 pre=$(python3 "${engine}" precheck "${repo}" 2>/dev/null || true)
 [[ -n ${pre} ]] && note "${pre}"
@@ -64,4 +70,7 @@ fi
 cd "${clone}"
 PASS_TRIAGE_OWNER="ws-${repo}-${stamp}" claude -p "${prompt}" --model "${model}" \
   --permission-mode "${PASS_GATE_PERMISSION_MODE:-auto}" --output-format text >>"${log}" 2>&1 \
-  || { note "claude a échoué"; exit 1; }
+  || { note "claude a échoué"
+       grep -q 'Failed to authenticate' "${log}" &&
+         note "AUTH à faire par le propriétaire : claude setup-token, puis CLAUDE_CODE_OAUTH_TOKEN dans ${env_file} (0600)"
+       exit 1; }
