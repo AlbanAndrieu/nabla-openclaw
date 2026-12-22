@@ -1115,6 +1115,54 @@ def spec_violations(clone):
     return reasons[:10]
 
 
+# Mode amélioration (propriétaire, 21/12, porté de fastapi-sample#612 pour toutes les devbox) :
+# une ligne de roadmap déjà proposée par une passe précédente et inchangée attend le
+# propriétaire ; pendant UNCHANGED_HOURS, la passe améliore le code au lieu de la reproposer.
+UNCHANGED_HOURS = float(os.environ.get("PASS_TRIAGE_UNCHANGED_HOURS", "24"))
+IMPROVEMENT_FOCUS = "refactoring, sécurité, accessibilité, performance"
+
+
+def proposals_path(repo):
+    return IDLE_DIR / repo / "roadmap-proposals.json"
+
+
+def row_digest(st, target):
+    """Empreinte de la ligne source de l'item : un nouveau statut ou reçu la change."""
+    try:
+        line = (Path(st["clone"]) / target["source"]).read_text(encoding="utf-8").splitlines()[int(target["line"]) - 1]
+    except (KeyError, OSError, ValueError, IndexError, TypeError):
+        line = json.dumps(target, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def proposed_before(repo, st, target, now=None):
+    """Vrai si une passe précédente a déjà proposé cette ligne exacte depuis moins de UNCHANGED_HOURS."""
+    if UNCHANGED_HOURS <= 0 or not st.get("started"):
+        return False
+    seen = (load(proposals_path(repo)) or {}).get(target["id"])
+    return (isinstance(seen, dict) and seen.get("row") == row_digest(st, target)
+            and seen.get("pass") != st["started"]
+            and 0 <= (now or time.time()) - seen.get("at", -1) < UNCHANGED_HOURS * 3600)
+
+
+def record_proposal(repo, st):
+    """Mémorise l'item roadmap imposé au départ de la passe (pas aux itérations)."""
+    target = (st.get("roadmap") or {}).get("next")
+    if not st.get("item", "").startswith("ROADMAP") or not target or not st.get("started"):
+        return
+    path = proposals_path(repo)
+    data = load(path) or {}
+    data[target["id"]] = {"row": row_digest(st, target), "at": int(time.time()), "pass": st["started"]}
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    save(path, data)
+
+
+def improvement(repo, why, check_cmd):
+    return (f"AMÉLIORATION : {why} ; focus {IMPROVEMENT_FOCUS} ; cd {repo} && git status --short ; "
+            f"un changement petit et réversible avec test négatif, regroupé dans la Draft de la passe ; "
+            f"aucune action réservée ({', '.join(RESERVED)}) ; commit, puis {check_cmd}")
+
+
 def choose_item(repo, st, chk):
     """Exactly one action, in owner order; unknown evidence is not success."""
     check_cmd = f"/home/coder/bin/pass-triage check {repo}"
@@ -1210,6 +1258,8 @@ def choose_item(repo, st, chk):
         rm["next"] = target
     else:
         target = rm.get("next")
+    if target and not st.get("plugin") and proposed_before(repo, st, target):
+        return improvement(repo, f"item `{target['id']}` déjà proposé et inchangé depuis la passe précédente", check_cmd)
     if target:
         # Sans cette consigne, H05 de fastapi-sample (recette Cloud ↔ TrueNAS du propriétaire)
         # a été réimposé à chaque passe du 10-11/12 sans travail possible.
@@ -1224,7 +1274,7 @@ def choose_item(repo, st, chk):
     elif rm.get("todo"):
         focus = f"TODO : {rm['todo'][0]}"
     elif rm.get("open") and rm.get("parked"):
-        return "ATTENTE_EXTERNE : tous les items identifiés sont parqués ; vérifier la réception ou demander une décision, sans commit artificiel"
+        return improvement(repo, "tous les items identifiés sont parqués en attente du propriétaire", check_cmd)
     else:
         focus = f"code des sources {', '.join(rec['sources'])} (aucun item CODE identifié automatiquement)"
     return f"ROADMAP : {focus} ; cd {repo} && git status --short ; implémenter ou prouver la part code (une doc seule ne compte pas et n'ouvre pas de Draft), puis {check_cmd}"
@@ -1278,6 +1328,8 @@ def selection_reason(item, st):
         return "cible de code ou sources de roadmap restantes ; justification métier à lire dans la source"
     if item.startswith("OPENSPEC"):
         return "premier fichier de test, dans l'ordre alphabétique, qu'aucune spec OpenSpec ne cite encore"
+    if item.startswith("AMÉLIORATION"):
+        return "aucun item roadmap actionnable (déjà proposé et inchangé, ou parqué) : amélioration du code"
     if item.startswith("ATTENTE_EXTERNE"):
         return "aucun item identifié comme réalisable dans les sources non parquées"
     if item.startswith("NONE"):
@@ -1327,6 +1379,7 @@ def triage(repo, root, clone, tdir, phase, mode="roadmap"):
                 " ; ".join(f"#{p['number']} {p['state']}" for p in st["prs"]) or "aucune")
     rec = st["reconciliation"]
     st["item"] = choose_item(repo, st, chk)
+    record_proposal(repo, st)
     save(tdir / "state.json", st)
     return {"text": "\n".join([
         f"TRIAGE {repo} {time.strftime('%F %R')}",
@@ -2280,7 +2333,7 @@ def localize(repo, clone, item, ident=None):
 def local_start(repo, context, phase, identity=None):
     root, clone, tdir = context
     profile = LOCAL_REPOS[repo]
-    st = {"repo": repo, "started": int(time.time()), "today": time.strftime("%Y%m%d")}
+    st = {"repo": repo, "started": int(time.time()), "today": time.strftime("%Y%m%d"), "clone": str(clone)}
     st.update(prepare_local_branch(repo, clone))
     if "error" in st:
         return {"text": "ITEM : BLOQUÉ : " + st["error"]}
@@ -2297,6 +2350,7 @@ def local_start(repo, context, phase, identity=None):
     # Reuse the same priority / replay / gate logic; only render local paths.
     item = localize(repo, clone, choose_item(repo, st, chk), identity["id"] if identity else None)
     st["item"] = item
+    record_proposal(repo, st)
     save(tdir / "state.json", st)
     return {"gate_exit": chk.get("exit"), "text": "\n".join([f"TRIAGE {repo} local | HEAD {st['start_head']} | base {st['base']}",
                                 "Runtime : NOT_RUN (aucun accès LAN, matériel ou HOME)",
