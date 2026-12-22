@@ -616,6 +616,11 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   donnent `ITEM : AMÉLIORATION` (refactoring, sécurité, accessibilité, performance ;
   un petit changement réversible avec test négatif dans la Draft de la passe). Registre :
   `~/.pass-triage/<dépôt>/roadmap-proposals.json`.
+- **Rétrospective de fin de passe** (23/12) : `report` mesure par le CPU la durée de la passe,
+  les portes lancées et les itérations, les compare aux 30 dernières passes du dépôt
+  (`~/.pass-triage/<dépôt>/retro.jsonl`) et signale une passe longue, des portes répétées ou des
+  réserves qui reviennent. Le modèle ajoute une seule ligne « Amélioration agent : … », sans nouvel
+  appel d'outil ; rien n'est fait sur une passe silencieuse (`NO_REPLY`).
 - **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
   persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,
   `storage.googleapis.com`, `get.helm.sh`, `dl.k8s.io`, `cache.agilebits.com` et
