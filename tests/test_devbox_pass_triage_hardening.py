@@ -173,6 +173,12 @@ class Flow(unittest.TestCase):
         self.assertIn('ARBRE_NON_COMMITÉ',self.run_triage('check'))
         out=self.run_triage('report'); self.assertIn('NO_REPLY : interdit',out); self.assertIn('arbre non propre',out)
         self.assertNotIn('PUBLICATION_AUTORISÉE',out)
+        # 21/12 (nabla-site-alban, A1 x4) : l'arbre non commité est sauvegardé dès report, une seule fois.
+        self.assertIn('SAUVEGARDE : travail non publié poussé sur origin/openclaw/backup/salvage/', out)
+        refs = self.git(self.fake/'origin.git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads/openclaw/backup')
+        self.assertEqual(self.git(self.fake/'origin.git', 'show', f'{refs}:untracked.txt'), 'x')
+        self.assertIn('SAUVEGARDE : arbre non commité déjà sur origin', self.run_triage('report'))
+        self.assertEqual(refs, self.git(self.fake/'origin.git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads/openclaw/backup'))
 
     def test_red_gate_wins_over_roadmap(self):
         self.set(gate_code=1,gate_out='error: unit test failed')
@@ -384,7 +390,18 @@ class Flow(unittest.TestCase):
         self.site(); self.run_triage('start'); self.commit(); self.set(publish_code=1); self.run_triage('check')
         out = self.run_triage('report'); head = self.git(self.clone, 'rev-parse', 'HEAD')
         self.assertIn('PUBLICATION_BLOQUÉE', out); self.assertIn('SAUVEGARDE : commits poussés sur origin/openclaw/backup/', out)
-        self.assertIn(head, self.backups())
+        # 22/12 : fiche de reprise (item, porte, motif) dans un commit sans changement posé sur la passe.
+        [ref] = self.backups().split()[:1]
+        origin = self.fake/'origin.git'
+        self.assertEqual(self.git(origin, 'rev-parse', f'{ref}^'), head)
+        self.assertEqual(self.git(origin, 'diff', '--stat', f'{ref}^', ref), '')
+        fiche = self.git(origin, 'log', '-1', '--format=%B', ref)
+        self.assertTrue(fiche.startswith("chore(openclaw): fiche de reprise d'une publication bloquée"))
+        for trailer in ('Openclaw-Item: ', 'Openclaw-Base: ', 'Openclaw-Gate: ', 'Openclaw-PR: aucune', 'Openclaw-Blocker: '):
+            self.assertIn(trailer, fiche)
+        self.assertNotIn('Openclaw-Blocker: aucun\n', fiche + '\n')
+        # Même état, même fiche : un second report ne crée pas de nouvelle sauvegarde.
+        before = self.backups(); self.run_triage('report'); self.assertEqual(before, self.backups())
         branch = self.git(self.clone, 'branch', '--show-current')
         self.assertEqual(self.git(self.fake/'origin.git', 'branch', '--list', branch), '')
 
@@ -481,6 +498,18 @@ class Flow(unittest.TestCase):
         self.budget(89, at=int(time.time()) - 4 * 3600)  # budget périmé : le doute lance la passe
         self.assertIn('FIRE (aucune passe à vide', self.precheck())
 
+    def test_exhausted_pass_route_idles_instead_of_a_local_fallback(self):
+        # 22/12 : Astra à 121/120 USD sur 7 j, passes servies par bonsai-2:9b local, « aucun changement ».
+        path = Path(self.env['PASS_TRIAGE_BUDGET'])
+        for spend, expected in ((121, 'IDLE (BUDGET : route gpt-6-astra épuisée, 121/120 USD sur 7 j'),
+                                (90, 'FIRE (aucune passe à vide')):
+            path.write_text(json.dumps({'spend': 10, 'max_budget': 90, 'at': int(time.time()),
+                                        'route': {'model': 'gpt-6-astra', 'spend': spend, 'max_budget': 120}}))
+            self.assertIn(expected, self.precheck())
+        # Route sans budget de clé : la garde de route vaut quand même.
+        path.write_text(json.dumps({'at': int(time.time()), 'route': {'model': 'gpt-6-astra', 'spend': 130, 'max_budget': 120}}))
+        self.assertIn('route gpt-6-astra épuisée', self.precheck())
+
     def sandbox(self, name, age=3600):
         clone = Path(self.env['PASS_TRIAGE_SANDBOXES'])/name/'workspace'/self.repo
         clone.parent.mkdir(parents=True)
@@ -506,14 +535,16 @@ class Flow(unittest.TestCase):
         fresh = self.sandbox('sb-running'); (fresh/'app.js').write_text('const x = 5;\n')  # passe en cours
         secret = self.sandbox('sb-secret'); (secret/'conf.py').write_text('T = "ghp_' + 'a' * 36 + '"\n'); self.age(secret, 3600)
         out = self.run_triage('salvage')
-        self.assertIn('SAUVEGARDE : travail d\'une passe interrompue poussé sur origin/openclaw/backup/salvage/roadmap-pass-20261221-', out)
-        self.assertIn('SAUVEGARDE_REFUSÉE : sb-secret (chemin sensible ou motif de secret)', out)
+        self.assertIn('SAUVEGARDE : travail non publié poussé sur origin/openclaw/backup/salvage/roadmap-pass-20261221-', out)
+        # Le refus nomme le fichier (à reprendre à la main), jamais la ligne du secret.
+        self.assertIn('SAUVEGARDE_REFUSÉE : sb-secret (motif de secret dans conf.py)', out)
+        self.assertNotIn('ghp_', out)
         [branch] = [b for b in self.remote_branches() if b.startswith('openclaw/backup/salvage/')]
         tree = self.git(self.fake/'origin.git', 'show', f'{branch}:app.js')
         self.assertEqual(tree, 'const x = 4;')
         self.assertEqual(self.git(self.fake/'origin.git', 'show', f'{branch}:new.md'), 'wip')
         self.assertEqual(self.git(work, 'status', '--porcelain'), 'M app.js\n?? new.md'.replace('\n', '\n'))
-        self.assertEqual(self.run_triage('salvage').strip(), 'SAUVEGARDE_REFUSÉE : sb-secret (chemin sensible ou motif de secret)')
+        self.assertEqual(self.run_triage('salvage').strip(), 'SAUVEGARDE_REFUSÉE : sb-secret (motif de secret dans conf.py)')
         # 22/12 : le pré-triage suivant (une autre heure) ne pousse pas une copie du même arbre.
         (work/'.git/pass-triage-salvaged').unlink(); self.age(work, 3600)  # `git status` ci-dessus a rafraîchi l'index
         self.env.update(GIT_AUTHOR_DATE='2030-01-01T00:00:00Z', GIT_COMMITTER_DATE='2030-01-01T00:00:00Z')

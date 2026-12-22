@@ -1528,10 +1528,26 @@ def budget_short(now=None):
     now = now or time.time()
     b = load(BUDGET_FILE) or {}
     try:
-        at, spend, cap = float(b["at"]), float(b["spend"]), float(b["max_budget"])
+        at = float(b["at"])
     except (KeyError, TypeError, ValueError):
         return None
-    if not 0 <= now - at < BUDGET_MAX_AGE or cap <= 0:
+    if not 0 <= now - at < BUDGET_MAX_AGE:
+        return None
+    # Route des passes épuisée (22/12) : Astra à 121/120 USD sur 7 j, le routeur l'a sautée et les
+    # passes sont tombées par replis sur bonsai-2:9b local : quatre passes « aucun changement ».
+    route = b.get("route") if isinstance(b.get("route"), dict) else {}
+    try:
+        r_spend, r_cap = float(route["spend"]), float(route["max_budget"])
+    except (KeyError, TypeError, ValueError):
+        r_spend, r_cap = 0.0, 0.0
+    if 0 < r_cap <= r_spend:
+        return (f"route {str(route.get('model', '?'))[:40]} épuisée, {r_spend:.0f}/{r_cap:.0f} USD sur 7 j : "
+                "la passe tournerait sur un modèle de repli local")
+    try:
+        spend, cap = float(b["spend"]), float(b["max_budget"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if cap <= 0:
         return None
     try:
         reset = datetime.fromisoformat(str(b.get("budget_reset_at")).replace("Z", "+00:00")).timestamp()
@@ -1830,6 +1846,8 @@ def report(repo, context=None):
            scorecard_line(repo),
            "Empêchements de publication vérifiés : " + (" ; ".join(publication_reasons) or "aucun"),
            "Réserves de validation (pas nécessairement des échecs) : " + (" ; ".join(reasons) or "aucune")]
+    # `reasons` contient les empêchements de publication, puis les réserves de validation.
+    recovery = recovery_manifest(st, proof, reasons, current[0].get("url") if current else None)
     if fastapi_pilot(st):
         out.append(f"Qualité L2 : {proof.get('l2', 'NOT_RUN')}")
     if bababou:
@@ -1849,10 +1867,14 @@ def report(repo, context=None):
         out.append(f"PR_DRAFT_À_CRÉER : cd {repo} && {draft_cmd} ; relancer report")
     elif local_ahead:
         out.append("PUBLICATION_BLOQUÉE : corriger les preuves ; " + (
-            push_backup(clone, branch, sha) if not forbidden and not violations and diff_code == 0
+            push_backup(clone, branch, sha, recovery) if not forbidden and not violations and diff_code == 0
             else "SAUVEGARDE_REFUSÉE : garde-fou de publication, commits conservés localement"))
     if rc == 0 and remote.get(f"refs/heads/{base_branch}") not in (None, base) and not local:
         out.append(f"BASE_AVANCÉE : /home/coder/bin/pass-triage check {repo} rejoue les commits de la passe sur {base_branch}, puis relancer report")
+    # Arbre non commité en fin de passe (21/12, nabla-site-alban) : sauvegardé tout de suite, sans
+    # attendre un pré-triage qui peut ne jamais revenir sur cette sandbox avant sa purge.
+    if not local and not clean(clone):
+        out.append(save_clone(repo, clone, recovery) or "SAUVEGARDE : arbre non commité déjà sur origin")
     # Passe sans commit ni publication en attente : la suivante est sautée sans modèle
     # tant que master et les PR ouvertes ne bougent pas (precheck, 24 h au plus).
     # Seule la passe roadmap pilote le pré-triage : une passe OpenSpec vide ne dit rien de la roadmap.
@@ -1863,17 +1885,19 @@ def report(repo, context=None):
     return "\n".join(out)
 
 
-def push_backup(clone, branch, sha):
+def push_backup(clone, branch, sha, manifest=None):
     """Pousse les commits d'une publication bloquée sur une branche de sauvegarde, sans PR.
 
     20/12 (Astra, nabla-compose) : cinq commits sont restés dans la devbox, purgée après
     24 h d'inactivité. Seulement après les garde-fous de publication (fichiers protégés,
-    secrets, `[skip ci]`) ; jamais sur la branche de la PR ni en force.
+    secrets, `[skip ci]`) ; jamais sur la branche de la PR ni en force. `manifest` : fiche de
+    reprise en trailers, dans un commit sans changement posé sur `sha`.
     """
     name = f"openclaw/backup/{branch.removeprefix('openclaw/')}-{sha[:8]}"
     if not branch_allowed(name):
         return "SAUVEGARDE_REFUSÉE : nom de branche invalide"
-    rc, out = run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{name}"], clone, 60)
+    note = manifest and note_commit(clone, f"{sha}^{{tree}}", sha, f"{RECOVERY_SUBJECT}\n\n{manifest}")
+    rc, out = run(["git", "push", "-q", "origin", f"{note or sha}:refs/heads/{name}"], clone, 60)
     if rc:
         return "SAUVEGARDE_ÉCHOUÉE : " + (out.strip().splitlines() or ["git push refusé"])[-1]
     return f"SAUVEGARDE : commits poussés sur origin/{name}, sans PR"
@@ -1888,10 +1912,42 @@ SECRET_LINE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgh[pousr]_[A-Za-
                          r"|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abpr]-[A-Za-z0-9-]{10,}")
 
 
-def snapshot(clone):
+# Fiche de reprise (22/12) : 364 appels d'outils pour reprendre 13 passes, surtout pour retrouver
+# l'item, le motif du blocage et l'état de la porte que le moteur connaissait déjà.
+RECOVERY_SUBJECT = "chore(openclaw): fiche de reprise d'une publication bloquée"
+
+
+def recovery_manifest(st, proof, blockers, pr=None):
+    """Trailers `Openclaw-*` lus par scripts/coder/backup-index.py sur la Workstation."""
+    item = str(st.get("item") or "?").strip().splitlines() or ["?"]
+    failed = [k for k, v in (proof.get("tests") or {}).items() if v != "VERT"]
+    gate = f"{proof.get('status', 'NOT_RUN')} (exit {proof.get('exit', 'NOT_RUN')})"
+    if failed:
+        gate += ", rouges : " + ", ".join(failed)
+    return "\n".join([f"Openclaw-Item: {item[0][:200]}", f"Openclaw-Base: {str(st.get('base') or '?')[:12]}",
+                      f"Openclaw-Gate: {gate[:200]}", f"Openclaw-PR: {pr or 'aucune'}",
+                      "Openclaw-Blocker: " + " ".join(("; ".join(blockers) or "aucun").split())[:400]])
+
+
+def note_commit(clone, tree, parent, message):
+    """Commit de `tree` sur `parent`, daté comme `parent` : même état et même message, même SHA."""
+    stamp = git(clone, "log", "-1", "--format=%aI%n%cI", parent)[1].split()
+    if len(stamp) != 2:
+        return None
+    try:
+        made = subprocess.run(["git", "commit-tree", tree, "-p", parent, "-m", message], cwd=clone,
+                              env={**os.environ, "GIT_AUTHOR_DATE": stamp[0], "GIT_COMMITTER_DATE": stamp[1]},
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return made.stdout.strip() if made.returncode == 0 and made.stdout.strip() else None
+
+
+def snapshot(clone, manifest=None):
     """Commit (sans toucher l'index ni la branche) de l'arbre de travail, fichiers non suivis compris.
 
-    None si rien n'est à sauver : arbre propre et HEAD déjà présent sur origin.
+    None si rien n'est à sauver : arbre propre et HEAD déjà présent sur origin. `manifest` : fiche
+    de reprise de `report` ; sinon l'item lu dans l'état de la passe.
     """
     env_index = clone / ".git" / "pass-triage-salvage.index"
     env = {**os.environ, "GIT_INDEX_FILE": str(env_index)}
@@ -1913,17 +1969,12 @@ def snapshot(clone):
         return None if pushed else ref(clone, "HEAD")
     # Dates fixées sur celles de HEAD : même arbre et même parent donnent le même SHA, donc une seule
     # branche de sauvegarde (22/12 : 30 branches pour 13 états, un nouveau SHA à chaque pré-triage).
-    stamp = git(clone, "log", "-1", "--format=%aI%n%cI", "HEAD")[1].split()
-    if len(stamp) != 2:
-        return None
-    try:
-        made = subprocess.run(["git", "commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m",
-                               "wip(openclaw): sauvegarde automatique d'une passe interrompue"], cwd=clone,
-                              env={**os.environ, "GIT_AUTHOR_DATE": stamp[0], "GIT_COMMITTER_DATE": stamp[1]},
-                              capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return made.stdout.strip() if made.returncode == 0 and made.stdout.strip() else None
+    # Item de la passe en trailer : la reprise lisait des sauvegardes sans savoir quel item elles servaient.
+    message = "wip(openclaw): sauvegarde automatique d'une passe interrompue"
+    item = str((load(clone.parent / "triage" / clone.name / "state.json") or {}).get("item") or "").strip()
+    if manifest or item:
+        message += "\n\n" + (manifest or "Openclaw-Item: " + item.splitlines()[0][:200])
+    return note_commit(clone, tree.stdout.strip(), "HEAD", message)
 
 
 def salvage(repo, now=None):
@@ -1939,42 +1990,61 @@ def salvage(repo, now=None):
         stamps = [p.stat().st_mtime for p in (clone / ".git" / "index", clone / ".git" / "HEAD") if p.exists()]
         if not stamps or now - max(stamps) < SALVAGE_MIN_AGE:
             continue
-        marker = clone / ".git" / "pass-triage-salvaged"
-        sha = snapshot(clone)
-        if not sha or (marker.exists() and marker.read_text().strip() == sha):
-            continue
-        # Déjà sur origin sous un autre nom (branche de la passe ou sauvegarde précédente) : rien à pousser.
-        code, remote = git(clone, "ls-remote", "origin")
-        if code == 0 and sha in remote.split():
-            marker.write_text(sha + "\n")
-            continue
-        base = ref(clone, "origin/master") or ref(clone, "origin/HEAD")
-        if not base:
-            continue
-        code, paths = git(clone, "diff", "--name-only", "-z", base, sha)
-        _, added = git(clone, "diff", "-U0", base, sha)
-        if len([p for p in paths.split("\0") if p]) > SALVAGE_MAX_FILES:
-            lines.append(f"SAUVEGARDE_REFUSÉE : {clone.parent.parent.name[:30]} (plus de {SALVAGE_MAX_FILES} fichiers, probablement générés)")
-            continue
-        bad = code or any(p.startswith(".github/workflows/") or any(
-            part == ".env" or part.startswith(".env.") and part not in (".env.example", ".env.sample")
-            or part.endswith((".pem", ".key", ".p12", ".pfx")) for part in Path(p).parts)
-            for p in paths.split("\0") if p) or SECRET_LINE.search(
-            "\n".join(l for l in added.splitlines() if l.startswith("+")))
-        if bad:
-            lines.append(f"SAUVEGARDE_REFUSÉE : {clone.parent.parent.name[:30]} (chemin sensible ou motif de secret)")
-            continue
-        branch = git(clone, "branch", "--show-current")[1].strip() or "detached"
-        name = f"openclaw/backup/salvage/{branch.removeprefix('openclaw/')}-{sha[:8]}"
-        if not branch_allowed(name):
-            name = f"openclaw/backup/salvage/{repo}-{sha[:8]}"
-        rc, out = run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{name}"], clone, 60)
-        if rc:
-            lines.append("SAUVEGARDE_ÉCHOUÉE : " + (out.strip().splitlines() or ["git push refusé"])[-1])
-            continue
-        marker.write_text(sha + "\n")
-        lines.append(f"SAUVEGARDE : travail d'une passe interrompue poussé sur origin/{name}")
+        line = save_clone(repo, clone)
+        if line:
+            lines.append(line)
     return lines
+
+
+def save_clone(repo, clone, manifest=None):
+    """Sauvegarde d'un clone (commits non poussés et arbre non commité) : une ligne, ou None si rien de neuf.
+
+    Appelée par `salvage` pour les sandboxes inactives et par `report` pour la passe en cours
+    quand son arbre n'est pas commité (21/12, nabla-site-alban : quatre passes A1 sans commit,
+    hook bloqué par le proxy, aucune sauvegarde ; le travail ne restait que dans les sandboxes).
+    """
+    marker = clone / ".git" / "pass-triage-salvaged"
+    sha = snapshot(clone, manifest)
+    if not sha or (marker.exists() and marker.read_text().strip() == sha):
+        return None
+    # Déjà sur origin sous un autre nom (branche de la passe ou sauvegarde précédente) : rien à pousser.
+    code, remote = git(clone, "ls-remote", "origin")
+    if code == 0 and sha in remote.split():
+        marker.write_text(sha + "\n")
+        return None
+    base = ref(clone, "origin/master") or ref(clone, "origin/HEAD")
+    if not base:
+        return None
+    where_ = clone.parent.parent.name[:30]
+    code, paths = git(clone, "diff", "--name-only", "-z", base, sha)
+    _, added = git(clone, "diff", "-U0", base, sha)
+    files = [p for p in paths.split("\0") if p]
+    if len(files) > SALVAGE_MAX_FILES:
+        return f"SAUVEGARDE_REFUSÉE : {where_} (plus de {SALVAGE_MAX_FILES} fichiers, probablement générés)"
+    sensitive = next((p for p in files if p.startswith(".github/workflows/") or any(
+        part == ".env" or part.startswith(".env.") and part not in (".env.example", ".env.sample")
+        or part.endswith((".pem", ".key", ".p12", ".pfx")) for part in Path(p).parts)), None)
+    secret, current = None, None
+    for line in added.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+        elif line.startswith("+") and SECRET_LINE.search(line):
+            secret = current or "?"
+            break
+    # Le chemin seul, jamais la ligne : le refus doit dire quoi reprendre à la main sans recopier le secret.
+    if code or sensitive or secret:
+        why = (f"chemin sensible {sensitive}" if sensitive else f"motif de secret dans {secret}" if secret
+               else "diff illisible")
+        return f"SAUVEGARDE_REFUSÉE : {where_} ({why[:120]})"
+    branch = git(clone, "branch", "--show-current")[1].strip() or "detached"
+    name = f"openclaw/backup/salvage/{branch.removeprefix('openclaw/')}-{sha[:8]}"
+    if not branch_allowed(name):
+        name = f"openclaw/backup/salvage/{repo}-{sha[:8]}"
+    rc, out = run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{name}"], clone, 60)
+    if rc:
+        return "SAUVEGARDE_ÉCHOUÉE : " + (out.strip().splitlines() or ["git push refusé"])[-1]
+    marker.write_text(sha + "\n")
+    return f"SAUVEGARDE : travail non publié poussé sur origin/{name}"
 
 
 def forbidden_paths(clone, start):
@@ -2462,8 +2532,14 @@ def main(argv):
         # Récupération détachée : une passe sautée par le pré-triage ne doit pas laisser la purge
         # de 24 h emporter le travail d'une passe interrompue (le contrat trigger laisse 30 s).
         try:
-            subprocess.Popen([sys.executable, os.path.abspath(argv[0]), "salvage", repo], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            # Journal, pas /dev/null : un refus ou un push échoué restait invisible (21/12, nabla-site-alban).
+            log = IDLE_DIR / repo / "salvage.log"
+            log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with log.open("a") as sink:
+                sink.write(time.strftime("%d/%m %H:%M ") + "salvage\n")
+                sink.flush()
+                subprocess.Popen([sys.executable, os.path.abspath(argv[0]), "salvage", repo], stdin=subprocess.DEVNULL,
+                                 stdout=sink, stderr=sink, start_new_session=True)
         except OSError:
             pass
         print(precheck(repo))

@@ -106,6 +106,24 @@ export function coderBudgetFrom(payload) {
     budget_reset_at: Number.isFinite(reset) ? new Date(reset).toISOString() : null };
 }
 
+// Route des passes (22/12) : Astra à 121/120 USD sur 7 j, le routeur l'a sautée et les passes sont
+// tombées par replis sur bonsai-2:9b local. Copiée dans la devbox avec le budget : le pré-triage
+// saute la passe tant que la route est épuisée. Mêmes séries que l'alerte LiteLLMRouteBudgetExhausted.
+export const PASS_ROUTE = process.env.CODER_PASS_ROUTE ?? "gpt-6-astra";
+
+export function passRouteFrom(model, spendResult, maxResult) {
+  const spend = usd(Number(spendResult?.[0]?.value?.[1]));
+  const max = usd(Number(maxResult?.[0]?.value?.[1]));
+  if (spend === null || max === null || max === 0) return null;
+  return { model, spend: Math.round(spend * 100) / 100, max_budget: max };
+}
+
+async function passRoute(get, model = PASS_ROUTE) {
+  const sel = `{requested_model="${model}"}`;
+  return passRouteFrom(model, await query(get, `litellm:route_spend_usd:7d${sel}`),
+    await query(get, `litellm:route_max_budget_usd:7d${sel}`));
+}
+
 export function coderBudgetLine(budget = coderBudgetSeen) {
   if (!budget) return `⚪ [Budget LiteLLM](${LITELLM_UI}) du coder : non mesuré`;
   const pct = (100 * budget.spend) / budget.max_budget;
@@ -321,9 +339,13 @@ export const checks = {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     coderBudgetSeen = coderBudgetFrom(await res.json());
     if (!coderBudgetSeen) throw new Error("réponse /key/info sans budget");
+    const route = coderBudgetSeen.route = await passRoute(get).catch(() => null);
+    const out = route && route.spend >= route.max_budget ? [[`coderroute:${route.model}`, "warn",
+      `Route ${route.model} des passes épuisée (${route.spend.toFixed(0)}/${route.max_budget} USD sur 7 j) : `
+      + "passes roadmap sautées au pré-triage plutôt que servies par un modèle local"]] : [];
     const pct = (100 * coderBudgetSeen.spend) / coderBudgetSeen.max_budget;
-    if (pct < 80) return [];
-    return [[`coderbudget:${pct >= 100 ? "exhausted" : "high"}`, pct >= 100 ? "crit" : "warn",
+    if (pct < 80) return out;
+    return [...out, [`coderbudget:${pct >= 100 ? "exhausted" : "high"}`, pct >= 100 ? "crit" : "warn",
       coderBudgetLine(coderBudgetSeen).replace(/^\S+ /, "")]];
   },
   async litellm(get) {

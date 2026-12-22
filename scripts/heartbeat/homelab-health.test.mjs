@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync } from "node:fs";
-import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
+import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, passRouteFrom, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
 
 const NOON = Date.parse("2026-11-04T11:00:00Z");
 
@@ -277,6 +277,36 @@ test("coder budget check: silent without a key file, warns from 80 %", async (t)
   assert.equal(sev, "warn");
   assert.match(text, /^\[Budget LiteLLM\]\(.*\) du coder : 9\.50 \/ 11 USD \(86 %\)$/);
   assert.equal(coderStatus({}, 0).coder_budget.spend, 9.5);
+});
+
+test("coder budget check: exhausted pass route warns and travels to the devbox", async (t) => {
+  // 22/12 : Astra à 121/120 USD sur 7 j, passes servies par bonsai-2:9b local sans alerte côté passes.
+  const prom = (v) => [{ metric: {}, value: [0, String(v)] }];
+  assert.deepEqual(passRouteFrom("gpt-6-astra", prom(121.456), prom(120)), { model: "gpt-6-astra", spend: 121.46, max_budget: 120 });
+  for (const [spend, max] of [[[], prom(120)], [prom(1), []], [prom(1), prom(0)], [prom("NaN"), prom(120)]]) {
+    assert.equal(passRouteFrom("gpt-6-astra", spend, max), null);
+  }
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const keyFile = `${mkdtempSync(`${tmpdir()}/coder-`)}/coder.key`;
+  writeFileSync(keyFile, "sk-test\n");
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ info: { spend: 1, max_budget: 90 } })));
+  const queries = [];
+  const get = async (url) => {
+    const expr = decodeURIComponent(String(url).split("query=")[1]);
+    queries.push(expr);
+    return { data: { result: prom(expr.startsWith("litellm:route_spend_usd:7d") ? 121 : 120) } };
+  };
+  const [[key, sev, text]] = await checks.coderbudget(get, {}, keyFile);
+  assert.deepEqual(queries, ['litellm:route_spend_usd:7d{requested_model="gpt-6-astra"}',
+    'litellm:route_max_budget_usd:7d{requested_model="gpt-6-astra"}']);
+  assert.equal(key, "coderroute:gpt-6-astra");
+  assert.equal(sev, "warn");
+  assert.match(text, /^Route gpt-6-astra des passes épuisée \(121\/120 USD sur 7 j\)/);
+  assert.deepEqual(coderStatus({}, 0).coder_budget.route, { model: "gpt-6-astra", spend: 121, max_budget: 120 });
+  // Prometheus injoignable : pas de route, le budget de la clé reste mesuré.
+  assert.deepEqual(await checks.coderbudget(async () => { throw new Error("down"); }, {}, keyFile), []);
+  assert.equal(coderStatus({}, 0).coder_budget.route, null);
 });
 
 test("digest check: no archive after 09:10 Paris flags an invented digest", async () => {

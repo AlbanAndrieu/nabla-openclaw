@@ -90,6 +90,11 @@ pass-scorecard footer="" dir="~/w/nabla-ops/logs/openclaw-scorecard":
     python3 scripts/coder/pr-scorecard.py --history {{dir}}/history.jsonl --trend {{dir}}/trend.json {{ if footer == "apply" { "--apply-footer" } else { "" } }}
     ssh -o BatchMode=yes truenas "sudo -n install -o 0 -g 1001 -m 0440 /dev/stdin /mnt/cpool/openclaw-devbox/home/.openclaw-scorecard.json" < {{dir}}/trend.json
 
+# Point de départ de toute reprise par Claude (Workstation, gh, lecture seule) :
+# sauvegardes openclaw/backup/* des passes non publiées et action recommandée.
+coder-backups *repos:
+    python3 scripts/coder/backup-index.py {{repos}}
+
 # TrueNAS Gateway restart between coder passes only: check (read-only, default) or apply.
 truenas-restart-gateway mode="check":
     scripts/coder/restart-gateway-truenas.sh {{mode}}
