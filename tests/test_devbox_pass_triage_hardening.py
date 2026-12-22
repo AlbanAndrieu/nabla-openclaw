@@ -429,6 +429,14 @@ class Flow(unittest.TestCase):
     def precheck(self):
         return self.run_triage('precheck').strip()
 
+    def test_ready_pass_pr_waits_for_merge(self):
+        # 22/12 : #27 nabla-yubikey sortie de Draft ; chaque passe refaisait P1 depuis master.
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261221', number=27, isDraft=False)])
+        self.assertEqual(self.precheck(), 'PRECHECK : IDLE (PR #27 de la passe prête, en attente de fusion)')
+        self.data(prs=[self.pr('openclaw/roadmap-pass-20261221', number=27),  # Draft : la passe la reprend
+                       self.pr('feat/ctem', number=28, isDraft=False)])  # PR du propriétaire : sans effet
+        self.assertIn('PRECHECK : FIRE', self.precheck())
+
     def test_idle_pass_skips_the_next_until_master_or_a_pr_changes(self):
         # 20/12 : trois passes vides d'affilée sur nabla-compose réveillaient le modèle pour rien.
         self.assertIn('FIRE (aucune passe à vide', self.precheck())
@@ -506,6 +514,21 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.git(self.fake/'origin.git', 'show', f'{branch}:new.md'), 'wip')
         self.assertEqual(self.git(work, 'status', '--porcelain'), 'M app.js\n?? new.md'.replace('\n', '\n'))
         self.assertEqual(self.run_triage('salvage').strip(), 'SAUVEGARDE_REFUSÉE : sb-secret (chemin sensible ou motif de secret)')
+        # 22/12 : le pré-triage suivant (une autre heure) ne pousse pas une copie du même arbre.
+        (work/'.git/pass-triage-salvaged').unlink(); self.age(work, 3600)  # `git status` ci-dessus a rafraîchi l'index
+        self.env.update(GIT_AUTHOR_DATE='2030-01-01T00:00:00Z', GIT_COMMITTER_DATE='2030-01-01T00:00:00Z')
+        self.run_triage('salvage')
+        self.assertEqual([branch], [b for b in self.remote_branches() if b.startswith('openclaw/backup/salvage/')])
+        # Sandbox propre dont le commit est déjà sur origin : ni commit vide, ni copie.
+        done = self.sandbox('sb-done'); (done/'d.md').write_text('d\n'); self.git(done, 'add', '.')
+        self.git(done, 'commit', '-qm', 'docs: d'); self.git(done, 'push', '-q', 'origin', 'HEAD:refs/heads/openclaw/backup/d')
+        self.age(done, 3600); self.run_triage('salvage')
+        self.assertEqual([branch], [b for b in self.remote_branches() if b.startswith('openclaw/backup/salvage/')])
+        # Propre mais jamais poussé : la sauvegarde est le commit lui-même, pas un commit vide au-dessus.
+        lone = self.sandbox('sb-lone'); (lone/'l.md').write_text('l\n'); self.git(lone, 'add', '.')
+        self.git(lone, 'commit', '-qm', 'docs: l'); self.age(lone, 3600); self.run_triage('salvage')
+        head = self.git(lone, 'rev-parse', 'HEAD')
+        self.assertIn(f'openclaw/backup/salvage/roadmap-pass-20261221-{head[:8]}', self.remote_branches())
 
     def write_spec(self, ref, extra=''):
         spec = self.clone/'openspec/specs/x/spec.md'; spec.parent.mkdir(parents=True, exist_ok=True)

@@ -47,8 +47,8 @@ class CoderCron(unittest.TestCase):
                                      # 20/12: Claude no longer answers on the relay; Astra served these jobs by fallback.
                                      "security-audit-daily": "litellm-coder/gpt-6-astra",
                                      REFEREE: "litellm-coder/gpt-6-astra",
-                                     # 20/12 : plus de crédit Anthropic ; Codex, meilleur rapport du scorecard.
-                                     **{f"{r}-{ROADMAP}": "litellm-coder/gpt-5.3-codex" for r in REPOS},
+                                     # 22/12 : plus de crédit Codex ; Astra servait déjà ces passes par repli.
+                                     **{f"{r}-{ROADMAP}": "litellm-coder/gpt-6-astra" for r in REPOS},
                                      # 20/12 : passe OpenSpec pilote, tâche documentaire vérifiée confiée à gpt-4.1.
                                      "fastapi-sample-openspec-pass": "litellm-coder/gpt-4.1"})
         for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
@@ -190,7 +190,7 @@ class RoadmapPassCron(unittest.TestCase):
         for repo in REPOS:
             with self.subTest(repo=repo):
                 # 21/12 : deux passes (10 h, 15 h) les jours attribués au dépôt.
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 10,15 \* \* [0-6,]+" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;')
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 10,15 \* \* [0-6,]+" timeout=1440 model=litellm-coder/gpt-6-astra ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertNotIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)

@@ -1545,6 +1545,19 @@ def budget_short(now=None):
             f"à {NIGHT_RESERVE_USD:.0f} USD pour les jobs de nuit")
 
 
+def waiting_pass_pr(repo):
+    """Numéro d'une PR de passe roadmap ouverte hors Draft, sinon None (GitHub illisible compris).
+
+    22/12 (nabla-yubikey #27) : `prepare_branch` ne reprend que les Draft ; chaque passe repartait
+    de master et refaisait l'item déjà livré dans la PR prête. Rien à faire avant sa fusion.
+    """
+    prs = gh_json(Path.home(), "pr", "list", "--repo", f"AlbanAndrieu/{repo}", "--state", "open", "--limit", "100",
+                  "--json", "number,headRefName,isDraft")
+    return min((p["number"] for p in prs if isinstance(p, dict) and p.get("isDraft") is False
+                and str(p.get("headRefName", "")).startswith("openclaw/roadmap-pass-")), default=None) \
+        if isinstance(prs, list) else None
+
+
 def precheck(repo, now=None):
     """Une ligne `PRECHECK : IDLE|FIRE (raison)` en quelques secondes, sans modèle ni clone.
 
@@ -1554,6 +1567,9 @@ def precheck(repo, now=None):
     short = budget_short(now)
     if short:
         return f"PRECHECK : IDLE (BUDGET : {short})"
+    ready = waiting_pass_pr(repo)
+    if ready:
+        return f"PRECHECK : IDLE (PR #{ready} de la passe prête, en attente de fusion)"
     idle = load(IDLE_DIR / repo / "idle.json") or {}
     age = (now or time.time()) - idle.get("at", 0)
     if not idle.get("fingerprint"):
@@ -1888,15 +1904,26 @@ def snapshot(clone):
         return None
     finally:
         env_index.unlink(missing_ok=True)
-    head_tree = ref(clone, "HEAD^{tree}")
+    # Pas `ref()` : il vérifie `^{commit}`, toujours faux pour un arbre (22/12 : commits vides).
+    head_tree = git(clone, "rev-parse", "HEAD^{tree}")[1].strip()
     if tree.returncode or not tree.stdout.strip():
         return None
     pushed = git(clone, "branch", "-r", "--contains", "HEAD")[1].strip()
     if tree.stdout.strip() == head_tree:
         return None if pushed else ref(clone, "HEAD")
-    code, sha = git(clone, "commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m",
-                    "wip(openclaw): sauvegarde automatique d'une passe interrompue")
-    return sha.strip() if code == 0 and sha.strip() else None
+    # Dates fixées sur celles de HEAD : même arbre et même parent donnent le même SHA, donc une seule
+    # branche de sauvegarde (22/12 : 30 branches pour 13 états, un nouveau SHA à chaque pré-triage).
+    stamp = git(clone, "log", "-1", "--format=%aI%n%cI", "HEAD")[1].split()
+    if len(stamp) != 2:
+        return None
+    try:
+        made = subprocess.run(["git", "commit-tree", tree.stdout.strip(), "-p", "HEAD", "-m",
+                               "wip(openclaw): sauvegarde automatique d'une passe interrompue"], cwd=clone,
+                              env={**os.environ, "GIT_AUTHOR_DATE": stamp[0], "GIT_COMMITTER_DATE": stamp[1]},
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return made.stdout.strip() if made.returncode == 0 and made.stdout.strip() else None
 
 
 def salvage(repo, now=None):
@@ -1915,6 +1942,11 @@ def salvage(repo, now=None):
         marker = clone / ".git" / "pass-triage-salvaged"
         sha = snapshot(clone)
         if not sha or (marker.exists() and marker.read_text().strip() == sha):
+            continue
+        # Déjà sur origin sous un autre nom (branche de la passe ou sauvegarde précédente) : rien à pousser.
+        code, remote = git(clone, "ls-remote", "origin")
+        if code == 0 and sha in remote.split():
+            marker.write_text(sha + "\n")
             continue
         base = ref(clone, "origin/master") or ref(clone, "origin/HEAD")
         if not base:
