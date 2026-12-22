@@ -29,7 +29,7 @@ for repo in "$@"; do
   git clone -q "$mirror" "$work/$repo" || { echo "prewarm=$repo CLONE_FAILED"; rm -rf "$work"; status=1; continue; }
   cd "$work/$repo"
   m=OK p=SKIP
-  if ls mise.toml .mise.toml >/dev/null 2>&1; then
+  if [ -f mise.toml ] || [ -f .mise.toml ]; then  # `ls a b` échoue si un seul manque (22/12 : mise jamais lancé)
     mise trust -q . >/dev/null 2>&1
     timeout 1200 mise install >"$work/mise.log" 2>&1 || { m=FAIL; tail -3 "$work/mise.log" | sed "s/^/  $repo mise: /"; }
   else

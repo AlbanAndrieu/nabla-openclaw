@@ -42,3 +42,5 @@ get.helm.sh
 dl.k8s.io
 cache.agilebits.com
 awscli.amazonaws.com
+# Terraform de fastapi-sample (mise, aqua:hashicorp/terraform) : 6 refus au préchauffage du 22/12.
+releases.hashicorp.com

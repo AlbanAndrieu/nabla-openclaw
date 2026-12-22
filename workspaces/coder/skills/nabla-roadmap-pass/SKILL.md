@@ -44,6 +44,10 @@ supprimée. Les accès, permissions et changements de workflow non autorisés
 restent des blocages. Ne modifie pas les protections, les workflows, les secrets ou les données
 persistantes. Les opérations runtime (apply, SSH hôte, déploiement, restart)
 appartiennent au propriétaire ; donne une commande de réception Workstation.
+Un blocage est un fait externe que la passe ne peut pas lever (accès, quota,
+proxy, action réservée). Une CI rouge sur `master` causée par le dépôt est un
+correctif `CODE` dans la PR de la passe, pas un blocage du propriétaire ; et
+« rien à changer » n'en est jamais un : passe à `ITEM SUIVANT` (22/12).
 
 Après commit sur la branche de travail, depuis la racine :
 

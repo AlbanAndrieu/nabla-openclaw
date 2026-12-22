@@ -619,7 +619,15 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
 - **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
   persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,
   `storage.googleapis.com`, `get.helm.sh`, `dl.k8s.io`, `cache.agilebits.com` et
-  `awscli.amazonaws.com`, refusés le 21/12.
+  `awscli.amazonaws.com`, refusés le 21/12, et `releases.hashicorp.com` (Terraform de
+  fastapi-sample) le 22/12. Jusqu'au 22/12, le préchauffage sautait `mise install`
+  (`ls mise.toml .mise.toml` échoue dès qu'un des deux manque).
+- **22/12 (propriétaire)** : les passes roadmap tournent sur `litellm-coder/gpt-6-astra`.
+  `gpt-5.3-codex` et `gpt-5.3-codex-plus` n'avaient rien servi en 7 jours ; chaque requête
+  échouait avant le repli Astra, avec la fenêtre de 272k de codex au lieu de 128k.
+  La sauvegarde date son commit comme HEAD : même arbre, même SHA, une seule branche
+  (30 branches pour 13 états le 22/12). Le heartbeat compte les tokens lus (entrée +
+  cache) : le relais Astra ne rapporte plus de lecture de cache depuis le 22/12.
 
 ## Rollback
 

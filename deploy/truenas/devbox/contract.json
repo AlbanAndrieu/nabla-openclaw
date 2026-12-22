@@ -26,7 +26,8 @@
     "allowed_domains": [".github.com", ".githubusercontent.com", "pypi.org", "files.pythonhosted.org",
       "registry.npmjs.org", "go.dev", "dl.google.com", "proxy.golang.org", "sum.golang.org", "fastapi-sample.fastapicloud.dev",
       "albandrieu.com", "www.albandrieu.com", "albanandrieu.com", "www.albanandrieu.com", "bababou.com", "www.bababou.com", "bababou.albandrieu.com", "api.cloudflare.com",
-      "nodejs.org", "gitlab.com", "storage.googleapis.com", "get.helm.sh", "dl.k8s.io", "cache.agilebits.com", "awscli.amazonaws.com"]
+      "nodejs.org", "gitlab.com", "storage.googleapis.com", "get.helm.sh", "dl.k8s.io", "cache.agilebits.com", "awscli.amazonaws.com",
+      "releases.hashicorp.com"]
   },
   "github_token": {
     "file": "/mnt/cpool/secrets/runtime/openclaw-devbox/github_token",

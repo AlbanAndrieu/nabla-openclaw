@@ -55,11 +55,13 @@ case $name in
   # Astra (repli sans crédit codex). Deux dépôts par jour, deux passes chacun à 10 h et 15 h :
   # lun alban+compose, mar fastapi+yubikey, mer alban+bababou, jeu compose+yubikey,
   # ven alban+fastapi, sam compose+yubikey, dim fastapi+bababou (28 passes par semaine).
-  nabla-compose-roadmap-pass) schedule="0 10,15 * * 1,4,6" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  fastapi-sample-roadmap-pass) schedule="12 10,15 * * 0,2,5" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-alban-roadmap-pass) schedule="24 10,15 * * 1,3,5" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 10,15 * * 0,3" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
-  nabla-yubikey-roadmap-pass) schedule="48 10,15 * * 2,4,6" timeout=1440 model=litellm-coder/gpt-5.3-codex ;;
+  # gpt-6-astra (propriétaire, 22/12) : gpt-5.3-codex et codex-plus n'ont rien servi en 7 jours (sans crédit) ;
+  # chaque requête échouait puis passait sur Astra, avec la fenêtre de 272k de codex au lieu de 128k.
+  nabla-compose-roadmap-pass) schedule="0 10,15 * * 1,4,6" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  fastapi-sample-roadmap-pass) schedule="12 10,15 * * 0,2,5" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  nabla-site-alban-roadmap-pass) schedule="24 10,15 * * 1,3,5" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 10,15 * * 0,3" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  nabla-yubikey-roadmap-pass) schedule="48 10,15 * * 2,4,6" timeout=1440 model=litellm-coder/gpt-6-astra ;;
   # Passe OpenSpec (propriétaire, 20/12), pilote sur fastapi-sample : gpt-4.1 choisi
   # explicitement, tâche documentaire vérifiée (chaque scénario cite un test existant).
   # 22:00, après l'audit de 21:30 (chaîne de nuit, 21/12).

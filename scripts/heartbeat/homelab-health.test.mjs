@@ -168,6 +168,8 @@ test("coder runs: the latest ok run of a coder job that ran no tool is flagged",
     run("quiet", 3, 600_000, 7_000, { summary: "NO_REPLY", usage: { input_tokens: 9_000, output_tokens: 7_000, cache_read_tokens: 400_000 } }),
     // 10/12 08:12 : passe bloquée en 35 s, mais outils exécutés (cache relu) : pas creuse.
     run("blocked", 3, 35_000, 1_443, { usage: { input_tokens: 14, output_tokens: 1_443, cache_read_tokens: 97_904 } }),
+    // 22/12 : relais Astra sans lecture de cache, 2 appels d'outils ou plus : pas creuse.
+    run("nocache", 3, 223_000, 520, { usage: { input_tokens: 72_870, output_tokens: 520 } }),
   ];
   const flagged = hollowCoderRuns(entries);
   assert.deepEqual(flagged.map(([key, sev]) => [key, sev]),

@@ -68,7 +68,7 @@ export const OPENCLAW_CLI = "/app/openclaw.mjs";
 // A coder run recorded "ok" below either bound ran no tool: on 23/11 the
 // fastapi-sample job reported PASS in 17-30 s with ~180 output tokens (the
 // report alone), while its `pytest --cov` takes ~80 s by itself.
-export const HOLLOW_RUN = { minMs: 60_000, minOutputTokens: 400 };
+export const HOLLOW_RUN = { minMs: 60_000, minOutputTokens: 400, minReadTokens: 60_000 };
 
 async function getJson(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
@@ -129,8 +129,12 @@ export function hollowCoderRuns(entries) {
     // while every run with tool round trips reads 30k-600k cached tokens.
     // La durée ne compte qu'à défaut d'usage : le 10-11/12, des passes bloquées par
     // pass-triage duraient 25-35 s avec 76k-125k tokens relus du cache (outils exécutés).
+    // 22/12 : le relais Astra ne rapporte plus de lecture de cache ; des passes de 72k-386k tokens
+    // d'entrée (2 à 9 appels) étaient signalées. Un seul appel lit moins de 60k tokens (24/11 : 8,7k).
     .filter((run) => run.usage?.output_tokens < HOLLOW_RUN.minOutputTokens
-      || (Number.isFinite(run.usage?.input_tokens) ? !run.usage.cache_read_tokens : run.durationMs < HOLLOW_RUN.minMs))
+      || (Number.isFinite(run.usage?.input_tokens)
+        ? run.usage.input_tokens + (run.usage.cache_read_tokens ?? 0) < HOLLOW_RUN.minReadTokens
+        : run.durationMs < HOLLOW_RUN.minMs))
     // Le constat d'abord, la mesure ensuite (20/12 : « « ok » en 25 s, 43 tokens de sortie » illisible).
     .map((run) => [`coderruns:${run.jobId}`, "warn", `Job coder ${jobRef(run.jobName ?? run.jobId)} : compte rendu non fiable, `
       + `aucun outil exécuté (${Number.isFinite(run.durationMs) ? Math.round(run.durationMs / 1000) : "?"} s, `
