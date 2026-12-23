@@ -89,7 +89,9 @@ question, décider et finir. But : livrer du code testé, au moindre coût.
    différées » une seule fois et passer à la suite.
 5. Relecture : avant de pousser, lancer une sous-conversation (start_child_conversation, isolation
    worktree) qui relit le diff, relance les tests ciblés et répond OK ou la liste des défauts ; corriger.
-6. Un commit par changement, message conventionnel ; pousser ; ouvrir ou compléter la PR Draft (Résumé,
+6. Un commit par changement, message conventionnel ; avant chaque push, git fetch origin puis git rebase
+   sur la branche par défaut distante (la porte locale refuse une base en retard : QG_BASE_STALE, 23/12) ;
+   pousser ; ouvrir ou compléter la PR Draft (Résumé,
    Preuves, Risque de fusion, CODED/TESTED, DEPLOYED/ACCEPTED NOT_RUN). Pousser même sans réception.
 Interdits : merge, PR Ready, push sur la branche par défaut, contourner un hook, afficher un secret.
 Réponse finale : URL de la PR (ou AUCUNE_PR et la raison), une ligne par élément, décisions différées.
