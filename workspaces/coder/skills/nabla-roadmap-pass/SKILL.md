@@ -1,6 +1,6 @@
 ---
 name: nabla-roadmap-pass
-description: Passe de roadmap autonome, commune à tous les dépôts et exécutants (devbox, porte Workstation Codex, OpenHands) ; traiter l'ITEM du triage dans une seule PR Draft, sans question.
+description: Passe de roadmap autonome, commune à tous les dépôts et exécutants (devbox, OpenHands) ; traiter l'ITEM du triage dans une seule PR Draft, sans question.
 ---
 
 # Passe de roadmap
@@ -14,11 +14,10 @@ pièges de chaîne d'outils, chemins protégés), dans `<repo>/.agents/skills/<r
 | Exécutant | Triage | Publication |
 |---|---|---|
 | devbox OpenClaw | `/home/coder/bin/pass-triage start <repo>` (sections 1 à 7) | `pass-triage report` |
-| porte Workstation (`pass-gate.sh`, `agent-pass-gate.sh`) en secours Codex (`PASS_GATE_RUNNER`/`AGENT_PASS_RUNNER=codex`) | déjà fait, sortie dans la consigne | par la porte : écrire le message de commit au chemin donné, ne pas commiter ni pousser (sandbox : `.git` en lecture seule) |
 | OpenHands (Talos), moteur actif par défaut | déjà fait, sortie et contenu des ITEMS dans la consigne | le pod clone, commite, pousse et ouvre la Draft lui-même |
 
 Ce skill et l'adaptateur du dépôt sont recopiés dans la consigne par la porte
-quand l'exécutant ne voit pas ce dépôt (Codex, OpenHands). Personne ne répond
+quand l'exécutant ne voit pas ce dépôt (OpenHands). Personne ne répond
 pendant une passe : aucune question, aucun arrêt sur une décision.
 
 Jusqu'au compte rendu final, chaque message appelle un outil. N'annonce pas un
