@@ -93,6 +93,26 @@ class PassGate(unittest.TestCase):
         self.assertEqual(self.gate(), "")
         self.assertTrue(list((self.work / "logs").glob("pass-gate-*.txt")))
 
+    def test_codex_is_selectable_but_not_the_default(self):
+        bin_dir = self.work / "bin"
+        (bin_dir / "codex").write_text("#!/bin/sh\necho \"CODEX $*\" >>\"$FAKE_CALLS\"\ncat >>\"$FAKE_CALLS\"\n")
+        (bin_dir / "codex").chmod(0o755)
+        self.gate()
+        self.assertNotIn("CODEX", self.calls.read_text())  # OpenHands seul actif
+        self.calls.unlink()
+        self.env["PASS_GATE_RUNNER"] = "codex"
+        calls = self.gate()
+        self.assertIn("CODEX exec", calls)
+        self.assertIn("workspace-write", calls)
+        self.assertNotIn("ITER=", calls)  # lanceur OpenHands non appelé
+        self.assertIn("moteur=codex", self.log)
+        self.assertTrue(self.acks.read_text())
+
+    def test_unknown_or_claude_runner_is_refused(self):
+        self.env["PASS_GATE_RUNNER"] = "claude"
+        self.assertEqual(self.gate(rc=2), "")
+        self.assertIn("refusé", self.log)
+
     def test_gate_has_no_claude_runner(self):
         source = GATE.read_text()
         for word in ("claude -p", "PASS_GATE_MODEL", "PASS_GATE_CODE_MODEL", "sonnet"):

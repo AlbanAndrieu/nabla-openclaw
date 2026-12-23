@@ -1,9 +1,25 @@
 ---
 name: nabla-roadmap-pass
-description: Passe de roadmap autonome ; exécuter pass-triage et traiter son ITEM dans une seule PR Draft.
+description: Passe de roadmap autonome, commune à tous les dépôts et exécutants (devbox, porte Workstation Codex, OpenHands) ; traiter l'ITEM du triage dans une seule PR Draft, sans question.
 ---
 
 # Passe de roadmap
+
+Skill **canonique** des passes (décision du propriétaire du 23/12/2026) : les
+skills `nabla-roadmap-loop` des dépôts ne gardent que leur adaptateur (porte L3,
+pièges de chaîne d'outils, chemins protégés), dans `<repo>/.agents/skills/<repo>-dev/SKILL.md`.
+
+## 0. Exécutant
+
+| Exécutant | Triage | Publication |
+|---|---|---|
+| devbox OpenClaw | `/home/coder/bin/pass-triage start <repo>` (sections 1 à 7) | `pass-triage report` |
+| porte Workstation (`pass-gate.sh`, `agent-pass-gate.sh`) en secours Codex (`PASS_GATE_RUNNER`/`AGENT_PASS_RUNNER=codex`) | déjà fait, sortie dans la consigne | par la porte : écrire le message de commit au chemin donné, ne pas commiter ni pousser (sandbox : `.git` en lecture seule) |
+| OpenHands (Talos), moteur actif par défaut | déjà fait, sortie et contenu des ITEMS dans la consigne | le pod clone, commite, pousse et ouvre la Draft lui-même |
+
+Ce skill et l'adaptateur du dépôt sont recopiés dans la consigne par la porte
+quand l'exécutant ne voit pas ce dépôt (Codex, OpenHands). Personne ne répond
+pendant une passe : aucune question, aucun arrêt sur une décision.
 
 Jusqu'au compte rendu final, chaque message appelle un outil. N'annonce pas un
 appel, fais-le. `read` part de la racine de l'espace de travail ; les fichiers du
@@ -86,14 +102,7 @@ rien d'ouvert) et passe à la publication.
 Traite les sources et l'item que le script indique. Sépare `CODE` (implémenter),
 `RUNTIME` (recette Workstation) et `DÉCISION` (action réservée). Avance la part code
 faisable d'un item externe, sans fabriquer de réussite opérationnelle.
-Le propriétaire ne répond pas en cours de passe : challenge chaque « décision
-propriétaire » héritée de la roadmap (est-elle une action réservée ? un accès
-déjà disponible sur la Workstation la lève-t-il ?) avant de la sauter.
-Un choix ouvert n'arrête pas la passe : prends l'option par défaut la plus
-réversible, code-la et pose la question dans `## Questions` de la PR. Seule une
-action réservée au propriétaire se parque `DÉCISION (<catégorie>)`, catégorie
-parmi `fusion`, `matériel` (PIN, clé), `secret` (rotation), `WAN` (nouvelle
-exposition), `suppression` (données), `dépense`, `publication` (bascule publique).
+Le propriétaire ne répond pas en cours de passe : un choix ouvert n'arrête pas la passe. Voir « Décisions : contester, diagnostiquer, défaut ».
 Une recette `RUNTIME` devient une fiche `docs/recettes/<item>.md` (sections
 `## Item`, `## Préconditions`, `## Commandes`, `## Critères d'acceptation`,
 `## Reçu`), inscrite dans `docs/roadmap-recettage.md`, que la roadmap principale
@@ -101,24 +110,58 @@ lie dans ses 40 premières lignes : l'agent de recette de la Workstation l'exéc
 Réconcilie les éléments livrés sur master avec leurs références réelles ;
 les éléments historiques ne sont pas des réalisations de cette passe.
 
+## Décisions : contester, diagnostiquer, défaut
+
+Liste fermée des actions réservées au propriétaire, `DÉCISION (<catégorie>)` :
+`fusion` (merge, Ready), `matériel` (PIN, clé), `secret` (rotation ou valeur
+choisie par un humain ; une valeur aléatoire générée par script n'en est pas
+une), `WAN` (nouvelle exposition publique), `suppression` (données),
+`dépense` (offre payante, budget), `publication` (bascule publique, texte
+légal, flux de paiement), `affaiblissement` (auth, porte, frontière
+OWNER/SERVICE).
+
+Toute ligne `OWNER_WAIT`, `PARKED` ou « à arbitrer » rencontrée est contestée
+avant d'être respectée :
+
+1. **Prémisse.** La vérifier : est-ce une action réservée ? un accès déjà
+   disponible sur la Workstation la lève-t-il ? Sonde HTTPS publique en
+   lecture, `git grep` dans nabla-compose ou le dépôt, fichier déjà fusionné. Le 23/12, la
+   « nouvelle exposition » de l'émetteur Keycloak du site était déjà publique.
+2. **FAUSSE** (hors liste fermée, ou prémisse déjà vraie) : appliquer le défaut
+   le plus sûr et réversible, retirer le marqueur et écrire
+   `Défaut appliqué : … (contestable : …)` dans la ligne.
+3. **DIAGNOSTIC** (un script ou une sonde peut trancher) : la lancer si elle ne
+   demande ni SSH, ni LAN, ni secret. Sinon l'inscrire, commande exacte, dans
+   la fiche `docs/recettes/<item>.md`, avec `RUNTIME_WAIT` dans la ligne.
+4. **VRAIE** : une entrée par ID dans `docs/owner-questions.md` (question,
+   défaut gardé en attendant, ce que cela débloque), `OWNER_WAIT` sur cette
+   seule part, puis continuer le reste de l'item ou l'item suivant.
+
+La classification transverse du 23/12 est dans `docs/owner-blockers.md` de
+nabla-openclaw : une passe qui rencontre un de ces ID applique la ligne.
+
+Une réception runtime absente (SSH, LAN, navigateur OWNER, SHA déployé) ne
+bloque jamais la publication : livrer le code et ses tests, marquer
+`RUNTIME_WAIT` avec la fiche, déclarer `NOT_RUN`.
+
 ## 5. Consolider la roadmap
 
 Après un changement de code, consolide en trois boucles : statuts et preuves,
 doublons/obsolètes, recommandations priorisées. Mets à jour la ligne du lot modifié dans la même PR avant le contrôle final ; ne
 propose pas cette mise à jour si elle est faisable. La date de réconciliation
-ne prouve pas cette consolidation. Les blocages vont dans
-`<repo>/docs/runbooks/<date>-openclaw-roadmap-pass.md` :
-`item | classe | blocage | fiche de recette ou question` ; une ligne `RUNTIME`
-cite sa fiche `docs/recettes/<item>.md`.
-N'inscris dans ce tableau qu'une dépendance précise : preuve réellement
-observée, ou réception NOT_RUN et raison. Ne qualifie pas de panne une
-vérification non exécutée. Les questions de décision sont regroupées à la
-fin, dans `## Questions` du corps de PR (choix fait, alternative, comment
-revenir), pas en cours de passe.
+ne prouve pas cette consolidation. Pas de runbook par passe (23/12 : un
+fichier daté par jour et par dépôt, relu ensuite par chaque passe) : l'état
+vit dans la ligne de roadmap, la fiche de recette, `docs/owner-questions.md`
+et le corps de PR ; Git garde la chronologie. N'inscris qu'une dépendance
+précise : preuve réellement observée, ou réception NOT_RUN et raison. Ne
+qualifie pas de panne une vérification non exécutée. Les défauts appliqués
+sont regroupés dans `## Questions` du corps de PR (choix fait, alternative,
+comment revenir).
 
 ## 6. Publier
 
-Depuis la racine, demande la décision de publication au moteur :
+Porte Workstation et OpenHands : voir section 0. Devbox : depuis la racine,
+demande la décision de publication au moteur :
 
 ```bash
 /home/coder/bin/pass-triage report <repo>
@@ -142,7 +185,9 @@ Ne publie pas les compteurs ou budgets.
 
 ## 7. Compte rendu
 
-Depuis la racine : `/home/coder/bin/pass-triage report <repo>`.
+Porte Workstation et OpenHands : réponse finale de dix lignes au plus (PR ou
+`AUCUNE_PR` et raison, une ligne par élément, défauts appliqués, `NOT_RUN`).
+Devbox : depuis la racine, `/home/coder/bin/pass-triage report <repo>`.
 Recopie ses faits et sa décision de sortie finale, sans recalculer l'icône.
 Un résultat en cours demande un nouvel appel d'outil, pas une conclusion.
 Ne confonds pas `CODED`, `TESTED`, `DEPLOYED`, `ACCEPTED` et `NOT_RUN`.
