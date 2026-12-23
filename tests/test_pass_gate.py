@@ -96,6 +96,17 @@ class OpenHandsRunner(PassGate):
         self.gate("PRECHECK : FIRE (x)", "ITEM : PR_CONFLIT #9 : cd . && echo vu-pr-9 ; réconcilier")
         self.assertIn("vu-pr-9", Path(f"{self.calls}.task").read_text())
 
+
+    def test_gate_mode_never_starts_a_pass(self):
+        # 23/12 : l'automatisation OpenHands planifie ; la crontab ne garde que la porte locale.
+        gh = self.work / "bin/gh"
+        gh.write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE_CALLS.gh\"\n")
+        gh.chmod(0o755)
+        self.env["PASS_GATE_RUNNER"] = "gate"
+        self.assertEqual(self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : x"), "")
+        self.assertFalse(Path(f"{self.calls}.task").exists())
+        self.assertIn("pr list", Path(f"{self.calls}.gh").read_text())
+
     def test_expired_auth_is_reported_for_the_owner(self):
         self.skipTest("propre au moteur claude")
 

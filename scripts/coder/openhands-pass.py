@@ -48,16 +48,34 @@ def guard_command() -> str:
     return f'python3 -c "{code}"'
 
 
-def build_conversation(profile: str, session: str, max_iterations: int, budget: float, tags: dict) -> dict:
-    lookup = {name: {"kind": "LookupSecret", "url": f"http://127.0.0.1:8000/api/settings/secrets/{name}",
-                     "headers": {"X-Session-API-Key": session}} for name in ("GITHUB_TOKEN", "GH_TOKEN")}
-    return {
-        "agent_profile_id": profile, "workspace": {"working_dir": "workspace/task"},
-        "max_iterations": max_iterations, "max_budget_per_run": budget, "stuck_detection": True,
-        "autotitle": True, "tags": tags, "secrets": lookup,
+MODEL = os.environ.get("OPENHANDS_MODEL", "litellm_proxy/coder")
+LITELLM_URL = os.environ.get("OPENHANDS_LITELLM_URL", "http://172.17.0.24:4000")
+
+
+def build_conversation(profile: str | None, session: str, max_iterations: int, budget: float, tags: dict,
+                       runtime: dict | None = None) -> dict:
+    """Canvas : profil actif et LookupSecret ; worker (runtime fourni) : réglages et secrets en ligne."""
+    names = ("GITHUB_TOKEN", "GH_TOKEN")
+    body = {"max_iterations": max_iterations, "max_budget_per_run": budget, "stuck_detection": True,
+            "autotitle": True, "tags": tags}
+    if runtime is None:
+        body["agent_profile_id"] = profile
+        body["workspace"] = {"working_dir": "workspace/task"}
+        body["secrets"] = {n: {"kind": "LookupSecret", "url": f"http://127.0.0.1:8000/api/settings/secrets/{n}",
+                               "headers": {"X-Session-API-Key": session}} for n in names}
+    else:
+        # Worker sans profil : modèle coder (ni Claude ni Sonnet) et condensation du contexte pour
+        # borner les tokens des longues passes.
+        body["workspace"] = {"working_dir": "/workspace/task"}
+        body["agent_settings"] = {"agent_kind": "openhands", "condenser": {"enabled": True},
+                                  "llm": {"model": MODEL, "base_url": LITELLM_URL,
+                                          "api_key": runtime["LITELLM_API_KEY"]}}
+        body["secrets"] = {n: {"kind": "StaticSecret", "value": runtime["GITHUB_TOKEN"]} for n in names}
+    body.update({
         "hook_config": {"pre_tool_use": [{"matcher": "terminal", "hooks": [
             {"type": "command", "command": guard_command(), "timeout": 10}]}]},
-    }
+    })
+    return body
 
 
 def build_goal(task: str, rounds: int) -> dict:
@@ -73,26 +91,41 @@ def summary(conversation: dict) -> tuple[str, float, str]:
     return conversation.get("execution_status", "unknown"), cost, models
 
 
+def kube_secret(name: str, key: str) -> str:
+    path = "{.data." + key.replace(".", "\\.") + "}"
+    raw = subprocess.check_output(["kubectl", "-n", "openhands", "get", "secret", name, "-o", f"jsonpath={path}"],
+                                  text=True)
+    return base64.b64decode(raw).decode()
+
+
 class Canvas:
+    """Cible : OPENHANDS_TARGET=worker:<nœud> (défaut worker:taloswkws, 4 CPU / 6 Gio, 23/12) ou canvas."""
+
     def __init__(self) -> None:
-        self.forward = None
+        self.forward, self.runtime = None, None
+        target = os.environ.get("OPENHANDS_TARGET", "worker:taloswkws")
         url = os.environ.get("OPENHANDS_URL")
         if url:
             self.base, self.session = url.rstrip("/"), os.environ["OPENHANDS_SESSION_API_KEY"]
         else:
             port = os.environ.get("OPENHANDS_LOCAL_PORT", "18802")
             self.base = f"http://127.0.0.1:{port}"
+            if target.startswith("worker:"):
+                node = target.split(":", 1)[1]
+                self.service = f"svc/agent-server-{node}"
+                self.session = json.loads(kube_secret("openhands-agent-servers", f"{node}.json"))["session_api_keys"][0]
+                self.runtime = {k: kube_secret("openhands-pass-runtime", k) for k in ("LITELLM_API_KEY", "GITHUB_TOKEN")}
+            else:
+                self.service = "svc/openhands"
+                self.session = kube_secret("openhands-keys", "sessionApiKey")
             self._port_forward(port)
-            raw = subprocess.check_output(["kubectl", "-n", "openhands", "get", "secret", "openhands-keys",
-                                           "-o", "jsonpath={.data.sessionApiKey}"], text=True)
-            self.session = base64.b64decode(raw).decode()
         self.basic = os.environ.get("OPENHANDS_BASIC_AUTH")
 
     def _port_forward(self, port: str) -> None:
         if self.forward:
             self.forward.kill()
         self.forward = subprocess.Popen(["kubectl", "-n", "openhands", "port-forward", "--address", "127.0.0.1",
-                                         "svc/openhands", f"{port}:8000"],
+                                         self.service, f"{port}:8000"],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(20):
             try:
@@ -101,13 +134,13 @@ class Canvas:
             except OSError:
                 time.sleep(1)
 
-    def api(self, path: str, body: dict | None = None) -> dict:
+    def api(self, path: str, body: dict | None = None, method: str | None = None) -> dict:
         headers = {"X-Session-API-Key": self.session, "Content-Type": "application/json"}
         if self.basic:
             headers["Authorization"] = "Basic " + base64.b64encode(self.basic.encode()).decode()
         request = urllib.request.Request(self.base + path, headers=headers,
                                          data=None if body is None else json.dumps(body).encode(),
-                                         method="GET" if body is None else "POST")
+                                         method=method or ("GET" if body is None else "POST"))
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.load(response)
 
@@ -140,10 +173,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         canvas = Canvas()
-        profile = canvas.api("/api/agent-profiles")["active_agent_profile_id"]
+        profile = None if canvas.runtime else canvas.api("/api/agent-profiles")["active_agent_profile_id"]
         tags = dict(t.split("=", 1) for t in args.tag)
         cid = canvas.api("/api/conversations", build_conversation(
-            profile, canvas.session, args.max_iterations, args.budget, tags))["id"]
+            profile, canvas.session, args.max_iterations, args.budget, tags, canvas.runtime))["id"]
         print(f"OPENHANDS_CONVERSATION={cid}", flush=True)
         canvas.api(f"/api/conversations/{cid}/goal", build_goal(task, args.goal_rounds))
     except (OSError, KeyError, urllib.error.HTTPError, subprocess.CalledProcessError) as error:
