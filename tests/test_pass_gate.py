@@ -107,11 +107,14 @@ class PassGate(unittest.TestCase):
         pod = self.work / "pod"
         git("commit", "-q", "--allow-empty", "-m", "base", d=pod)
         git("push", "-q", "origin", "HEAD:master", d=pod)
-        git("commit", "-q", "--allow-empty", "-m", "fix: S1", d=pod)
+        (pod / "f").write_text("x")
+        git("add", "f", d=pod)
+        git("commit", "-q", "-m", "fix: S1", d=pod)
         bin_dir = self.work / "bin"
         (bin_dir / "kubectl").write_text(f"#!/bin/sh\ncase \"$*\" in *'get pods'*) echo pod/agent-server-taloswkws-x;; "
                                          f"*) git -C {pod} bundle create - origin/master..HEAD;; esac\n")
-        (bin_dir / "gh").write_text(f"#!/bin/sh\n[ $2 = create ] && echo \"$*\" >{self.work}/pr\nexit 0\n")
+        (bin_dir / "gh").write_text(f"#!/bin/sh\n[ $2 = create ] && echo \"$*\" >{self.work}/pr\n"
+                                    f"[ $2 = list ] && [ -e {self.work}/pr ] && echo 9\nexit 0\n")
         for tool in ("kubectl", "gh"):
             (bin_dir / tool).chmod(0o755)
         fake, task = self.work / "pass.py", self.work / "t.txt"
@@ -130,6 +133,9 @@ class PassGate(unittest.TestCase):
         self.assertEqual(git("rev-parse", "openhands/s1", d=remote), git("rev-parse", "HEAD", d=pod))
         self.assertIn("--draft --base master --head openhands/s1 --title fix: S1", (self.work / "pr").read_text())
         self.assertIn("RATTRAPAGE=rien", run().stdout)  # déjà publié
+        (self.work / "pr").unlink()
+        self.assertIn("RATTRAPAGE=publié", run().stdout)  # branche déjà poussée, PR jamais ouverte
+        self.assertTrue((self.work / "pr").exists())
 
     def test_error_with_a_delivered_pr_is_not_proposed_again(self):
         self.launch("OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=error", rc=1)
