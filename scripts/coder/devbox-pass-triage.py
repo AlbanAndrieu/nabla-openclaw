@@ -2830,7 +2830,16 @@ def delegate(directory, ack=None):
     return 0
 
 
+def tool_path(path, home):
+    """PATH complété des shims mise, en fin : les portes (`just`, `mise`) restent trouvées
+    sous cron ou dans un shell sans profil (23/12 : porte en 127 répétée à chaque passe)."""
+    shims = os.path.join(home, ".local/share/mise/shims")
+    parts = path.split(os.pathsep) if path else []
+    return os.pathsep.join(parts + [shims]) if os.path.isdir(shims) and shims not in parts else path
+
+
 def main(argv):
+    os.environ["PATH"] = tool_path(os.environ.get("PATH", ""), str(Path.home()))
     if argv[1:] == ["--version"]:
         print("pass-triage protocol " + PROTOCOL_VERSION)
         return 0

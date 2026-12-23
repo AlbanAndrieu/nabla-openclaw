@@ -98,6 +98,14 @@ class Parsing(unittest.TestCase):
         with patch.dict(os.environ, {"PASS_TRIAGE_OWNER": "homelab"}):  # son propriétaire la voit
             self.assertEqual(triage.classify_prs([pr], "b")[0]["state"], "CONFLIT")
 
+    def test_mise_shims_complete_the_path_once_and_last(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(triage.tool_path("/usr/bin", home), "/usr/bin")  # pas de shims : inchangé
+            shims = os.path.join(home, ".local/share/mise/shims")
+            os.makedirs(shims)
+            self.assertEqual(triage.tool_path("/usr/bin", home), "/usr/bin" + os.pathsep + shims)
+            self.assertEqual(triage.tool_path("/usr/bin" + os.pathsep + shims, home), "/usr/bin" + os.pathsep + shims)
+
     def test_claim_labels_go_through_rest_not_pr_edit(self):
         # 23/12 : `gh pr edit` tombait sur la dépréciation de Projects (classic).
         calls = []
