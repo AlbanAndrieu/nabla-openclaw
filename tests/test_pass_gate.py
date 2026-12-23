@@ -34,7 +34,9 @@ class PassGate(unittest.TestCase):
                           "else:\n  print(os.environ['FAKE_OUT']); sys.exit(int(os.environ.get('FAKE_RC','0')))\n")
         self.launcher = self.work / "launcher.sh"
         self.launch("OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=finished")
-        (bin_dir / "gh").write_text("#!/bin/sh\necho https://github.com/AlbanAndrieu/nabla-compose/pull/9\n")
+        (bin_dir / "gh").write_text(
+            # Tête lue dans un fichier : le lanceur simulé la change quand il « pousse ».
+            f"#!/bin/sh\n[ -e {self.work}/head ] || exit 0\necho https://github.com/AlbanAndrieu/nabla-compose/pull/9 $(cat {self.work}/head)\n")
         (bin_dir / "claude").write_text(f"#!/bin/sh\ntouch {self.work}/claude-called\n")
         for tool in bin_dir.iterdir():
             tool.chmod(0o755)
@@ -44,9 +46,9 @@ class PassGate(unittest.TestCase):
         (self.work / "env").write_text("CLAUDE_CODE_OAUTH_TOKEN=fixture\n")
         self.env.pop("PASS_GATE_DRY_RUN", None)
 
-    def launch(self, output, rc=0, guard="# modèle Claude refusé"):
+    def launch(self, output, rc=0, guard="# modèle Claude refusé", push="b"):
         self.launcher.write_text(f"{guard}\ncat \"$1\" >>\"$FAKE_CALLS\"\necho \"ITER=$2 TOKEN=${{CLAUDE_CODE_OAUTH_TOKEN:-absent}}\" >>\"$FAKE_CALLS\"\n"
-                                 f"printf '%s\\n' '{output}'\nexit {rc}\n")
+                                 f"printf '%s\\n' '{output}'\n{f'echo {push} >{self.work}/head' if push else ''}\nexit {rc}\n")
 
     def gate(self, out=ITEM, rc=0):
         v = subprocess.run(["bash", str(GATE), str(self.clone)], env={**self.env, "FAKE_OUT": out}, cwd=self.work,
@@ -82,6 +84,23 @@ class PassGate(unittest.TestCase):
                 self.assertFalse(self.acks.exists())
                 for old in (self.work / "logs").glob("pass-gate-*"):
                     old.unlink()
+
+    def test_existing_pr_without_a_new_commit_is_not_a_delivery(self):
+        (self.work / "head").write_text("a\n")  # PR à réparer, déjà ouverte avant la passe
+        self.launch("", rc=4, push=None)
+        self.gate(rc=4)
+        self.assertIn("LIVRAISON=AUCUN_COMMIT", self.log)
+        self.assertNotIn("LIVRAISON=https", self.log)
+
+    def test_repaired_pr_with_a_new_head_is_a_delivery(self):
+        (self.work / "head").write_text("a\n")
+        self.gate()
+        self.assertIn("LIVRAISON=https://github.com/AlbanAndrieu/nabla-compose/pull/9", self.log)
+
+    def test_unreadable_github_is_not_run(self):
+        (self.work / "bin/gh").write_text("#!/bin/sh\nexit 1\n")
+        self.gate()
+        self.assertIn("LIVRAISON=NOT_RUN", self.log)
 
     def test_launcher_without_the_claude_guard_is_refused(self):
         self.launch("OPENHANDS_CONVERSATION=c1", guard="#")

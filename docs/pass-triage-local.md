@@ -113,7 +113,7 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   `~/w/nabla-compose`, sinon `PASS_GATE_LAUNCHER`), qui possède le profil LiteLLM et l'accès Talos.
   La porte refuse un lanceur sans garde anti-Claude (code 3). Une seule conversation à la fois,
   tous dépôts confondus. Le `.log` reçoit modèle, statut, `OPENHANDS_COST_USD` et
-  `LIVRAISON=<PR>` ; la consigne est dans le `.txt` voisin. `PASS_GATE_DRY_RUN=1` n'écrit qu'elle.
+  `LIVRAISON=<PR>` (`AUCUN_COMMIT` si une PR à réparer n'a pas reçu de commit) ; la consigne est dans le `.txt` voisin. `PASS_GATE_DRY_RUN=1` n'écrit qu'elle.
 - **Mode local manuel** (`start`/`check`/`report`) : `PASS_TRIAGE_PUSH=1` autorise la publication de la
   branche dès la porte L3 verte (#125). `pass-cost.py` résume un journal JSON de Codex ou de Claude.
 - **Bascule de nabla-compose** : remplacer dans la crontab
