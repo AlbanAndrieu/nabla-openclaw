@@ -91,6 +91,11 @@ class OpenHandsRunner(PassGate):
         self.assertIn("start_child_conversation", task)
         self.assertIn("Interdits : merge", task)
 
+    def test_local_item_command_is_joined_without_a_command_line(self):
+        # 23/12 17:47 : le moteur local met la commande dans l'ITEM ; le grep vide arrêtait la porte (rc 1).
+        self.gate("PRECHECK : FIRE (x)", "ITEM : PR_CONFLIT #9 : cd . && echo vu-pr-9 ; réconcilier")
+        self.assertIn("vu-pr-9", Path(f"{self.calls}.task").read_text())
+
     def test_expired_auth_is_reported_for_the_owner(self):
         self.skipTest("propre au moteur claude")
 

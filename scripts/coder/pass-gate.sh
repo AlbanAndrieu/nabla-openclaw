@@ -95,11 +95,15 @@ ${out}
 
 Résultat des commandes du triage :
 EOF
-    grep -E '^COMMAND : ' <<<"${out}" | while IFS= read -r line; do
-      printf -- '--- %s\n' "${line#COMMAND : }" | cut -c1-200
-      (cd "${clone}" && timeout 60 bash -c "${line#COMMAND : }" 2>&1 | head -c 3000) || true
-      printf '\n'
-    done
+    # Commande en lecture seule du triage : ligne COMMAND (devbox) ou 2e champ de l'ITEM (moteur
+    # local : « ITEM : TYPE : cd … && cmd ; consigne »). Aucune ligne : rien à joindre, pas d'échec.
+    { grep -E '^COMMAND : ' <<<"${out}" | sed 's/^COMMAND : //'
+      grep -E '^ITEM : [^:]+ : cd ' <<<"${out}" | sed -E 's/^ITEM : [^:]+ : //; s/ ; .*$//'; } |
+      while IFS= read -r cmd; do
+        printf -- '--- %s\n' "${cmd}" | cut -c1-200
+        (cd "${clone}" && timeout 60 bash -c "${cmd}" 2>&1 | head -c 3000) || true
+        printf '\n'
+      done || true
   } >"${task}"
   note "passe confiée à OpenHands (${task})"
   if [[ ${PASS_GATE_DRY_RUN:-} == 1 ]]; then
