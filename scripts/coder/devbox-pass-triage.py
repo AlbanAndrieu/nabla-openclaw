@@ -555,8 +555,12 @@ def claim(action, repo, number):
             return 3
         run(["gh", "label", "create", label, "--repo", slug, "--color", "BFD4F2", "--force",
              "--description", "PR réservée par une session agent"], Path.home(), 20)
-    flag = "--add-label" if action == "claim" else "--remove-label"
-    code, out = run(["gh", "pr", "edit", str(number), "--repo", slug, flag, label], Path.home(), 20)
+    # 23/12 : `gh pr edit` échoue sur la dépréciation de Projects (classic) ; l'API REST
+    # des labels d'issue ne lit pas projectCards.
+    base = f"repos/{slug}/issues/{number}/labels"
+    cmd = (["gh", "api", "-X", "POST", base, "-f", f"labels[]={label}"] if action == "claim"
+           else ["gh", "api", "-X", "DELETE", f"{base}/{label}"])
+    code, out = run(cmd, Path.home(), 20)
     print(f"{'RÉSERVATION' if action == 'claim' else 'LIBÉRÉ'} : #{number} ({label})" if code == 0
           else f"RÉSERVATION : NOT_RUN ; {out.strip()[-200:]}")
     return 0 if code == 0 else 2

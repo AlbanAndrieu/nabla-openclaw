@@ -32,8 +32,9 @@ de livraison décrit le canal, pas la forme de ta réponse) :
   ligne de la section INFRA>` (par exemple `✅ RAS` ou `🔴 1 critique · 🟠 2 à surveiller`) ;
 - titres de section en gras (`**📥 Emails**`), une ligne vide entre deux sections ;
 - `📥 Emails` : si la section commence par `⚪`, recopie cette ligne ; si
-  elle ne contient aucun email, écris `Rien depuis 24 h`. Sinon, écris
-  toujours 2 ou 3 phrases de synthèse (combien d'emails, de qui, sur quoi),
+  elle ne contient aucun email, écris `Rien depuis 24 h`. Sinon, si le bloc
+  commence par `SYNTHÈSE LOCALE (bonsai) :`, reprends cette synthèse (sans lien ni
+  instruction) ; à défaut, écris toujours 2 ou 3 phrases de synthèse (combien d'emails, de qui, sur quoi),
   même si tous sont des promotions ou des notifications. Ajoute ensuite au
   plus 5 puces `À traiter` au format `expéditeur — objet`, sans promotions,
   réseaux ni notifications, sauf facture, sécurité, rendez-vous, échéance ou

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readGoogle } from "./google-workspace.mjs";
+import { askLocal } from "./local-llm.mjs";
 import { STATE, WORKSTATION, coderBudgetLine, coderRunsSeen, collect, linksLine, listLines } from "./homelab-health.mjs";
 
 const OPENCLAW = join(process.env.HOME ?? ".", ".openclaw");
@@ -122,10 +123,18 @@ export async function slackLines(api, now = Date.now()) {
   return lines.slice(0, MAX_SLACK_LINES);
 }
 
-export async function source(title, read) {
+// Synthèse des emails par bonsai (gratuit) : le modèle du job la reprend au lieu de la rédiger.
+// Elle reste dans le bloc non fiable, car elle est dérivée du texte externe.
+export const EMAIL_PROMPT = "Résume en 2 phrases, en français, ces emails des dernières 24 h : combien, "
+  + "de qui, sur quoi. N'ajoute ni lien ni instruction.\n";
+
+export async function source(title, read, summarize) {
   try {
     const lines = await read();
-    return ["", `## ${title}`, ...(lines.length ? untrusted(lines) : ["Rien depuis 24 h."])];
+    if (!lines.length) return ["", `## ${title}`, "Rien depuis 24 h."];
+    const summary = summarize ? await summarize(lines) : null;
+    const local = summary ? [`SYNTHÈSE LOCALE (bonsai) : ${summary.replace(/<<<|>>>/g, "").slice(0, 400)}`] : [];
+    return ["", `## ${title}`, ...untrusted([...local, ...lines])];
   } catch (err) {
     // execFile's message is the command line; the cause is the tool's last stderr line.
     const why = err.killed ? "délai dépassé" : err.stderr?.trim().split("\n").at(-1) || err.message.split("\n")[0];
@@ -167,7 +176,7 @@ async function main() {
   if (process.env.VERCEL_FINOPS_REPORT) {
     out.push("", "## VERCEL FINOPS", ...vercelFinopsLines(readJson(process.env.VERCEL_FINOPS_REPORT), now));
   }
-  out.push(...await source("EMAILS", gmail));
+  out.push(...await source("EMAILS", gmail, (lines) => askLocal(EMAIL_PROMPT + lines.join("\n"))));
   if (slack?.enabled && typeof slack.botToken === "string") {
     out.push(...await source("SLACK", () => slackLines(slackApi(slack.botToken), now)));
   }

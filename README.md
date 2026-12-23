@@ -60,7 +60,9 @@ Le job `morning-briefing` (8 h, clé cron, `gpt-4.1-mini`) exécute
 
 - la synthèse des emails reçus en 24 h dans la boîte Gmail `openclaw`, via
   `gog --readonly` (binaire dans `state/tools/`, trousseau fichier dans
-  `state/gogcli/`) ;
+  `state/gogcli/`) ; depuis le 23/12, rédigée par bonsai, le modèle local gratuit
+  (`scripts/heartbeat/local-llm.mjs`, alias LiteLLM `bonsai`, think: false), que le job
+  reprend ; sans réponse de bonsai, le job la rédige comme avant ;
 - les messages Slack des canaux où le bot est membre, seulement si
   `channels.slack` est actif ;
 - les anomalies en cours, Workstation puis TrueNAS, sans les hôtes sains : une

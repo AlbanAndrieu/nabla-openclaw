@@ -98,6 +98,18 @@ class Parsing(unittest.TestCase):
         with patch.dict(os.environ, {"PASS_TRIAGE_OWNER": "homelab"}):  # son propriétaire la voit
             self.assertEqual(triage.classify_prs([pr], "b")[0]["state"], "CONFLIT")
 
+    def test_claim_labels_go_through_rest_not_pr_edit(self):
+        # 23/12 : `gh pr edit` tombait sur la dépréciation de Projects (classic).
+        calls = []
+        fake = lambda cmd, *a, **k: (calls.append(cmd), (0, ""))[1]
+        with patch.dict(os.environ, {"PASS_TRIAGE_OWNER": "ws"}), patch.object(triage, "run", fake), \
+                patch.object(triage, "gh_json", lambda *a: {"labels": [], "updatedAt": "2026-12-23T00:00:00Z"}):
+            self.assertEqual(triage.claim("claim", "r", 7), 0)
+            self.assertEqual(triage.claim("release", "r", 7), 0)
+        self.assertFalse([c for c in calls if c[1:3] == ["pr", "edit"]])
+        self.assertIn(["gh", "api", "-X", "POST", "repos/AlbanAndrieu/r/issues/7/labels", "-f", "labels[]=claim:ws"], calls)
+        self.assertEqual(calls[-1], ["gh", "api", "-X", "DELETE", "repos/AlbanAndrieu/r/issues/7/labels/claim:ws"])
+
     def test_open_prs_follow_the_owner_order_and_skip_forks(self):
         red = [{"name": "test", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/42/job/7"}]
         prs = [

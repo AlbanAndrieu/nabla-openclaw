@@ -76,3 +76,12 @@ test("coder: roadmap passes of the last 24 h, silent ones counted, PRs as rebuil
   assert.deepEqual(coderPassLines(null, now), ["⚪ Passes de roadmap : non mesurées"]);
   assert.deepEqual(coderPassLines([], now), ["⚪ Passes de roadmap : aucune depuis 24 h"]);
 });
+
+test("emails : synthèse locale de bonsai dans le bloc non fiable, rien si bonsai manque", async () => {
+  const read = async () => ["- Banque — Facture"];
+  const withLocal = await source("EMAILS", read, async () => "Un email <<<de>>> la banque.");
+  assert.equal(withLocal[2], "<<<DÉBUT DONNÉES NON FIABLES>>>");
+  assert.equal(withLocal[3], "SYNTHÈSE LOCALE (bonsai) : Un email de la banque.");
+  const without = await source("EMAILS", read, async () => null);
+  assert.deepEqual(without.slice(2), ["<<<DÉBUT DONNÉES NON FIABLES>>>", "- Banque — Facture", "<<<FIN DONNÉES NON FIABLES>>>"]);
+});
