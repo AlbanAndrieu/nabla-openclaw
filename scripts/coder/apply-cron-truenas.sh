@@ -18,6 +18,8 @@ model="" # job override of the coder model (coder default: litellm-coder/gpt-6-a
 # night window (01:00-07:30, Mon-Sat) and the 60 s cron setup watchdog of OpenClaw
 # then times out. Roadmap passes run every hour from 08:00 to 23:00, 12 min apart,
 # 24 min max: at most two sandboxes at once on the 2-CPU devbox.
+# Jamais de modèle Claude pour la devbox (propriétaire, 23/12) : `claude -p` reste réservé à la
+# porte workstation (pass-gate.sh, #121). Les mentions de claude-sonnet-5-5 ci-dessous sont historiques.
 case $name in
   # 21:30, not 00:00 (07/12): the 00:00 recursive cpool snapshots and the 00-01 h IO peak
   # (26-31 slow SQLite/stall logs per hour, 0 at 21-22 h) timed out a Gateway worker at 623 s.
@@ -156,7 +158,7 @@ fi
 # the clone without running step 1. LiteLLM maps reasoning_effort for the fallbacks (Claude:
 # adaptive thinking; gpt-4.1: dropped by drop_params).
 thinking=""
-[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 || $model == */gpt-6-astra ]] && thinking=medium
+[[ $model == */gpt-5.3-codex || $model == */gpt-6-astra ]] && thinking=medium
 # Pré-triage sans modèle (20/12) : une passe roadmap ne réveille le modèle que si
 # `pass-triage precheck` répond FIRE. Le script de condition est copié dans la Gateway ;
 # le message garde stdin.

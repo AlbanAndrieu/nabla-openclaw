@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync } from "node:fs";
-import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dockerAnomalies, failingCoderJobs, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, passRouteFrom, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
+import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dockerAnomalies, failingCoderJobs, timeoutDiag, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, passRouteFrom, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
 
 const NOON = Date.parse("2026-11-04T11:00:00Z");
 
@@ -234,6 +234,11 @@ test("coder jobs: an enabled job failing two runs in a row stays open with its c
   assert.deepEqual(flagged.map(([key, sev]) => [key, sev]), [["coderjobs:compose", "warn"], ["coderjobs:yubikey", "warn"]]);
   assert.equal(flagged[0][2], "Job coder compose en échec 6 fois de suite : cron: isolated agent setup timed out before runner start");
   assert.equal(flagged[1][2], `Job coder yubikey en échec 5 fois de suite : ${"x".repeat(160)}`);
+  // Timeout : commande de diagnostic sur la fenêtre du dernier run (heure de Paris, délai du job).
+  const audit = job("security-audit-daily", 4, { payload: { timeoutSeconds: 1500 }, state: { consecutiveErrors: 4,
+    lastError: "cron: job execution timed out (last phase: model-call-started)", lastRunAtMs: Date.UTC(2026, 11, 22, 20, 30) } });
+  assert.match(failingCoderJobs([audit])[0][2], /en échec 4 fois de suite : cron: job execution timed out \(last phase: model-call-started\) · diagnostic : `just coder-timeout-diag "2026-12-22 21:30" 25`$/);
+  assert.equal(timeoutDiag({ state: { lastRunAtMs: 0 } }, "budget exceeded"), "");
 
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

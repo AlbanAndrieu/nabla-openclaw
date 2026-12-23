@@ -668,6 +668,29 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   `just coder-backups` ne propose donc `À_REPRENDRE` que pour du code ou des tests uniques.
   Il classe `DOC_SEULE` la documentation seule et `RELANCER` une porte non verte d'après la
   fiche ; dans ces deux cas, on ne reprend pas.
+- **Timeouts de `security-audit-daily` (19-22/12, « last phase: model-call-started »)** : un
+  appel de modèle est parti sans qu'aucun jeton ne revienne. `just coder-timeout-diag "<début>"
+  <minutes>` recoupe Prometheus TrueNAS, la dépense de la clé coder et les spend logs Workstation ;
+  l'alerte du heartbeat donne la commande. Il a trouvé trois causes :
+  - **22/12** : TrueNAS sans métrique de 21:06 à 21:29 (charge 784, 3 OOM kills), puis
+    l'audit servi par `bonsai-2:9b`, car le plafond Astra de la Workstation (100) était
+    épuisé ; il est relevé à 120 depuis le 23/12, et nabla-compose#732 coupe ce repli.
+  - **20/12** : TrueNAS sans métrique de 20:50 à 21:42 (charge 259, 1 OOM kill) ; aucune
+    requête de l'audit n'a atteint la Workstation, ni aucune dépense de la clé coder.
+  - **19 et 21/12** : aucune saturation, mais un appel bloqué avant le relais : aucune
+    requête à la Workstation le 19/12 (job encore déployé sur claude-sonnet-5-5, aucune
+    dépense), 20 min de silence après 21:34 le 21/12 ; cause côté Gateway ou LiteLLM TrueNAS
+    non vérifiée sans leurs journaux.
+- **Pas de Claude pour la devbox (propriétaire, 23/12)** : aucun job ni l'allowlist
+  `litellm-coder` ne proposent de modèle Claude (`test_devbox_never_runs_on_claude`) ;
+  `claude -p` reste réservé à la porte workstation `pass-gate.sh`.
+- **`LiteLLMRouteBudgetExhausted` surévalué (22-23/12)** : LiteLLM TrueNAS compte au prix
+  d'Astra les réponses que la Workstation a servies par `bonsai-2:9b`. Le 22/12, 6,55 USD
+  d'« Astra » ont été comptés pour la seule fenêtre de l'audit, alors que la dépense réelle
+  côté Workstation était de 100,10 sur 120. Avec `disable_fallbacks` (nabla-compose#732),
+  le relais échoue au lieu de servir un modèle local : les deux comptes se rejoignent. La
+  garde de route du pré-triage, qui lit ce compte, reste prudente jusqu'à la sortie des
+  21-22/12 de la fenêtre de 7 jours, vers le 29/12.
 
 ## Rollback
 
