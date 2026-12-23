@@ -2,14 +2,14 @@
 
 ## 1. Identité et journal des passes
 
-- [ ] 1.1 `start` calcule `PASS_ID`, `report` le cite ; chaque item de `issued` garde préfixe, début et issue (test hermétique).
-- [ ] 1.2 La devbox publie un état de passe expurgé (sans chemin privé ni contenu) lisible par la Workstation.
+- [x] 1.1 [CODE] `start` calcule `PASS_ID`, `report` le cite ; chaque item de `issued` garde préfixe, début et issue (test hermétique). CODED/TESTED le 24/12 ; passe devbox réelle : voir « Recette ».
+- [ ] 1.2 [CODE] La devbox publie un état de passe expurgé (sans chemin privé ni contenu) lisible par la Workstation.
 
 ## 2. Export Langfuse (Workstation)
 
-- [ ] 2.1 Créer dans Vaultwarden une clé Langfuse d'ingestion dédiée au projet des passes (propriétaire : création de clé).
-- [ ] 2.2 `pr-scorecard.py --langfuse` : trace par passe, span par item, coût et modèle des SpendLogs, identifiants dérivés du `PASS_ID` (export idempotent, tests sans réseau).
-- [ ] 2.3 Scores `confidence`, `efficiency`, `usd_per_point` par PR et score d'issue par item ; expurgation des champs suspects.
+- [ ] 2.1 [OWNER] Créer dans Vaultwarden une clé Langfuse d'ingestion dédiée au projet des passes (propriétaire : création de clé).
+- [ ] 2.2 [CODE] `pr-scorecard.py --langfuse` : trace par passe, span par item, coût et modèle des SpendLogs, identifiants dérivés du `PASS_ID` (export idempotent, tests sans réseau).
+- [ ] 2.3 [CODE] Scores `confidence`, `efficiency`, `usd_per_point` par PR et score d'issue par item ; expurgation des champs suspects.
 - [ ] 2.4 Réception : une semaine de passes visible par dépôt, modèle et type d'item ; comparaison avec le scorecard.
 
 ## 3. Sous-agents OpenHands
@@ -19,5 +19,16 @@
 - [ ] 3.3 Profil Agent Canvas `pass` (nabla-compose) : `task_tool_set` déclaré, `tool_concurrency_limit: 2`, `critic_enabled: false`, script `check` puis `apply` versionné.
 - [ ] 3.4 Export OTLP d'OpenHands vers le Langfuse TrueNAS (variables du déploiement Talos, clé lue dans Vaultwarden).
 - [ ] 3.5 Réception : une tâche de passe déléguant à `pass-verifier`, conversation enfant visible dans Langfuse sous la session parente, aucun appel critic externe.
+
+## 4. Recette
+
+Validations impossibles sans SSH TrueNAS (indisponible depuis le 23/12), à rejouer au retour de l'accès.
+
+| Tâche | Commande | Critère | Reçu |
+| --- | --- | --- | --- |
+| 1.1 | après déploiement du moteur et une passe devbox : `ssh -o BatchMode=yes truenas 'sudo -n docker exec openclaw-gateway node openclaw.mjs cron list --json --timeout 60000'` pour situer la passe, puis lire son compte rendu | une ligne `PASS_ID : <dépôt>-<AAAAMMJJ>-<sha7>`, une issue par item | NOT_RUN |
+
+Décision contestée le 23/12 : la clé Langfuse (2.1) est un secret, donc réservée au propriétaire, mais elle
+ne bloque que l'export réel (2.4). 2.2 et 2.3 se codent et se testent sans réseau, clé lue dans l'environnement.
 
 La roadmap conserve la priorité et les preuves ; ce fichier est le backlog détaillé du lot. Une case cochée ne prouve pas un déploiement.

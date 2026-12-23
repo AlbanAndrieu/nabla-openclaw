@@ -1119,6 +1119,35 @@ def check_head(repo, root, clone, tdir, local=False):
 ITERATIONS = 5
 
 
+def pass_id(st):
+    """Identité stable d'une passe (OpenSpec add-pass-tracing-subagents) : dépôt, jour, HEAD de départ."""
+    return f"{st['repo']}-{st['today']}-{st['start_head'][:7]}"
+
+
+def item_prefix(item):
+    return re.split(r"[ :]", item, maxsplit=1)[0]
+
+
+def item_outcome(clone, before, after):
+    """Issue d'un item prouvé, lue dans son diff : du code prime, puis un parquage, puis une fiche de recette."""
+    code, names = git(clone, "diff", "--name-only", "-z", before, after)
+    code_diff, diff = git(clone, "diff", "--no-ext-diff", "--unified=0", before, after, "--", "docs/runbooks")
+    if code or code_diff:
+        return "NOT_RUN"
+    paths = [p for p in names.split("\0") if p]
+    if any(not p.startswith("docs/") and not p.endswith((".md", ".rst")) for p in paths):
+        return "commit"
+    if re.search(r"^\+\|[^|]*\| *DÉCISION\b", diff, re.M):
+        return "parqué"
+    return "recette" if any(p.startswith(RECETTE_DIR) for p in paths) else "commit"
+
+
+def journal(st):
+    """Items de la passe avec leur issue ; un item de départ sans commit prouvé reste « bloqué »."""
+    return st.get("issued") or [{"item": st["item"], "prefix": item_prefix(st["item"]),
+                                 "started": st.get("started"), "outcome": "bloqué"}]
+
+
 def iterate(repo, clone, tdir, chk, local=False, ident=None):
     """Après un check PASS sur un nouveau commit, donner l'item suivant dans la même branche.
 
@@ -1134,13 +1163,17 @@ def iterate(repo, clone, tdir, chk, local=False, ident=None):
     proven = st.setdefault("iterations", [])
     # Un HEAD rejoué sur le nouveau master n'est pas une itération de plus.
     if sha not in proven and sha != st.get("synced_head") and len(proven) < ITERATIONS:
+        before = proven[-1] if proven else st["start_head"]
         proven.append(sha)
-        st.setdefault("issued", []).append(st.get("pending") or {
-            "item": st["item"], "source": ((st.get("roadmap") or {}).get("next") or {}).get("source")})
+        entry = st.get("pending") or {
+            "item": st["item"], "source": ((st.get("roadmap") or {}).get("next") or {}).get("source")}
+        st.setdefault("issued", []).append(dict(
+            entry, prefix=item_prefix(entry["item"]), started=entry.get("started", st.get("started")),
+            ended=int(time.time()), sha=sha, outcome=item_outcome(clone, before, sha)))
         # Sources relues au commit prouvé : un item parqué ou fermé laisse la place au suivant.
         view = dict(st, roadmap=roadmap(clone, (LOCAL_REPOS if local else REPOS)[repo].sources))
         item = choose_item(repo, view, chk)
-        st["pending"] = {"item": localize(repo, clone, item, ident) if local else item,
+        st["pending"] = {"item": localize(repo, clone, item, ident) if local else item, "started": int(time.time()),
                          "source": (view["roadmap"].get("next") or {}).get("source"),
                          "why": selection_reason(item, view)}
         save(tdir / "state.json", st)
@@ -1526,6 +1559,7 @@ def triage(repo, root, clone, tdir, phase, mode="roadmap"):
         st.update(prepare_branch(clone, st["today"], REPOS[repo].sources))
     if "error" in st:
         return {"text": f"ITEM : BLOQUÉ : {st['error']}"}
+    st["pass_id"] = pass_id(st)
     phase("PR ouvertes et CI de master")
     st["prs"] = classify_prs(st.pop("inventory"), st["branch"])
     st["ci"] = master_ci(clone)
@@ -2017,6 +2051,7 @@ def report(repo, context=None):
                         + time.strftime("%d/%m %H:%M", time.localtime(since)) + " ; compte rendu Telegram d'une ligne")
     out = [*telegram, f"Icône : {icon}", f"NO_REPLY : {'permis' if silence else 'interdit'}",
            f"HEAD : {sha or 'NOT_RUN'} | base : {base or 'NOT_RUN'}",
+           f"PASS_ID : {st.get('pass_id', 'NOT_RUN')} | " + " ; ".join(f"{i.get('prefix', '?')} → {i.get('outcome', 'NOT_RUN')}" for i in journal(st)),
            f"ITEM : {st['item']}", "Pourquoi ce choix : " + selection_reason(st["item"], st),
            f"Itérations : {len(st.get('iterations', []))}/{ITERATIONS}" + "".join(
                " | " + i["item"].split(" ; ")[0] for i in st.get("issued", [])), f"État code : {'CODED' if code else 'NOT_RUN'}",
@@ -2676,6 +2711,7 @@ def local_start(repo, context, phase, identity=None):
     st.update(prepare_local_branch(repo, clone))
     if "error" in st:
         return {"text": "ITEM : BLOQUÉ : " + st["error"]}
+    st["pass_id"] = pass_id(st)
     phase("PR et CI")
     st["prs"] = classify_prs(st.pop("inventory"), st["branch"])
     st["ci"] = master_ci(clone, LOCAL_BASE.get(repo, "master"), PILOT_MASTER.get((identity or {}).get("id"), ()))

@@ -638,6 +638,12 @@ class Flow(unittest.TestCase):
         self.assertIn('ITEM SUIVANT (itération 2/5)', self.run_triage('check'))
         out = self.run_triage('report')
         self.assertIn('Itérations : 2/5 | CI_ROUGE', out); self.assertIn('ITEM : CI_ROUGE', out)
+        # Identité stable de la passe et issue de chaque item.
+        st = json.loads((self.ws/'triage'/self.repo/'state.json').read_text())
+        self.assertEqual(st['pass_id'], f"{self.repo}-{st['today']}-{st['start_head'][:7]}")
+        self.assertIn(f"PASS_ID : {st['pass_id']} | CI_ROUGE → commit ; ROADMAP → commit", out)
+        self.assertEqual([i['sha'] for i in st['issued']], st['iterations'])
+        self.assertTrue(all(st['started'] <= i['started'] <= i['ended'] for i in st['issued']))
         with unittest.mock.patch.object(triage, 'ITERATIONS', 2):
             tdir = self.ws/'triage'/self.repo
             chk = json.loads((tdir/'state.json').read_text())

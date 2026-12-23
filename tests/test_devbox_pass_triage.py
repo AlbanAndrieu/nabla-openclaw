@@ -307,6 +307,26 @@ class Parsing(unittest.TestCase):
         self.assertTrue(item.startswith("AMÉLIORATION"), item)
         self.assertIn("aucune action réservée", item)
 
+    def test_item_outcome_comes_from_its_own_diff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+
+            def commit(path, text):
+                (clone / path).parent.mkdir(parents=True, exist_ok=True)
+                (clone / path).write_text(text, encoding="utf-8")
+                for args in (["add", path], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+                    subprocess.run(["git", "-C", tmp, *args], check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
+                return subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            shas = [commit("README.md", "a"), commit("docs/recettes/a.md", "a"),
+                    commit("docs/runbooks/p.md", "| A | DÉCISION (fusion) | b | c |\n"), commit("a.py", "x = 1\n")]
+            self.assertEqual([triage.item_outcome(clone, a, b) for a, b in zip(shas, shas[1:])],
+                             ["recette", "parqué", "commit"])
+            self.assertEqual(triage.item_outcome(clone, "0" * 40, shas[0]), "NOT_RUN")  # diff illisible : rien d'inventé
+        blocked = triage.journal({"item": "PORTE : FAIL ; x", "started": 5})
+        self.assertEqual((blocked[0]["prefix"], blocked[0]["outcome"]), ("PORTE", "bloqué"))
+
     def test_code_tasks_are_delivered_before_runtime_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp) / "clone"
