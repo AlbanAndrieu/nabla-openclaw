@@ -638,7 +638,8 @@ def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
         if git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
             return {"error": "BRANCHE_INDISPONIBLE"}
         return {"branch": branch, "pr": None, "pr_number": None, "start_head": base,
-                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": []}
+                "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": [],
+                "heads": [p.get("headRefName") for p in prs]}
     branch = pr["headRefName"]
     if not branch_allowed(branch) or not valid_sha(pr.get("headRefOid")):
         return {"error": "PR_GUARD_HEAD_NOT_PINNED"}
@@ -665,7 +666,8 @@ def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
     if not head or not clean(clone):
         return {"error": "PR_GUARD_BASE_CONFLICT : synchronisation non vérifiée"}
     return {"branch": branch, "pr": pr["url"], "pr_number": pr["number"], "start_head": head,
-            "base": base, "remote_head": before, "merge": merge, "inventory": [pr]}
+            "base": base, "remote_head": before, "merge": merge, "inventory": [pr],
+            "heads": [p.get("headRefName") for p in prs]}
 
 
 def ci_run_ok(r, latest, required):
@@ -1220,13 +1222,51 @@ def proposed_before(repo, st, target, now=None):
 def record_proposal(repo, st):
     """Mémorise l'item roadmap imposé au départ de la passe (pas aux itérations)."""
     target = (st.get("roadmap") or {}).get("next")
-    if not st.get("item", "").startswith("ROADMAP") or not target or not st.get("started"):
+    if st.get("item", "").startswith("CODE"):
+        target = st.get("code_task")
+    elif not st.get("item", "").startswith("ROADMAP"):
+        return
+    if not target or not st.get("started"):
         return
     path = proposals_path(repo)
     data = load(path) or {}
     data[target["id"]] = {"row": row_digest(st, target), "at": int(time.time()), "pass": st["started"]}
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     save(path, data)
+
+
+# Tâches OpenSpec livrables hors ligne (propriétaire, 23/12, porté de fastapi-sample#640) : l'ordre
+# est celui de l'index ; `[OWNER]` et les tâches sans étiquette (recettes) n'arrêtent pas la passe.
+OPENSPEC_INDEX = "openspec/README.md"
+CHANGE_LINK = re.compile(r"\]\(changes/([a-z0-9-]+)/tasks\.md\)")
+CODE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*[a-z]?) \[CODE\] (.+)")
+
+
+def code_task(repo, st, done):
+    """Première tâche `[CODE]` ni traitée dans la passe, ni prise par une PR, ni tentée depuis 24 h."""
+    if not st.get("clone"):
+        return None
+    clone = Path(st["clone"])
+    try:
+        index = (clone / OPENSPEC_INDEX).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    taken = set(st.get("heads") or []) | {p.get("head") for p in st.get("prs") or []}
+    for change in dict.fromkeys(CHANGE_LINK.findall(index)):
+        source = f"openspec/changes/{change}/tasks.md"
+        try:
+            lines = (clone / source).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for number, line in enumerate(lines, 1):
+            m = CODE_TASK.match(line)
+            if not m:
+                continue
+            target = {"id": f"{change} {m[1]}", "title": m[2].replace("`", "")[:160], "source": source, "line": number}
+            if (f"pass/{change}-{m[1]}" not in taken and not any(i.startswith(f"CODE : `{target['id']}`") for i in done)
+                    and not proposed_before(repo, st, target)):
+                return target
+    return None
 
 
 def improvement(repo, why, check_cmd):
@@ -1330,6 +1370,13 @@ def choose_item(repo, st, chk):
         rm["next"] = target
     else:
         target = rm.get("next")
+    task = None if st.get("plugin") else code_task(repo, st, done)
+    if task:
+        st["code_task"] = task
+        return (f"CODE : `{task['id']}` : {task['title']} ; lire `{task['source']}:{task['line']}`, puis la proposition et la spec "
+                f"du même changement ; cd {repo} && git status --short ; coder avec un test négatif, cocher la tâche si sa part code "
+                f"est complète ; preuve runtime absente = NOT_RUN, sans arrêter la livraison ; aucune question : option par défaut "
+                f"réversible, notée dans `## Questions` de la PR ; aucune action réservée ({', '.join(RESERVED)}) ; commit, puis {check_cmd}")
     if target and not st.get("plugin") and proposed_before(repo, st, target):
         return improvement(repo, f"item `{target['id']}` déjà proposé et inchangé depuis la passe précédente", check_cmd)
     if target:
@@ -1398,6 +1445,8 @@ def selection_reason(item, st):
         if target:
             return f"premier item ouvert non parqué selon l'ordre des sources : {target['source']}:{target.get('line', '?')} ; {target['id']} — {target['title']}"
         return "cible de code ou sources de roadmap restantes ; justification métier à lire dans la source"
+    if item.startswith("CODE"):
+        return "première tâche OpenSpec `[CODE]` libre, dans l'ordre de l'index : livrable hors ligne"
     if item.startswith("OPENSPEC"):
         return "premier fichier de test, dans l'ordre alphabétique, qu'aucune spec OpenSpec ne cite encore"
     if item.startswith("AMÉLIORATION"):

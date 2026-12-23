@@ -274,6 +274,38 @@ class Parsing(unittest.TestCase):
         self.assertTrue(item.startswith("AMÉLIORATION"), item)
         self.assertIn("aucune action réservée", item)
 
+    def test_code_tasks_are_delivered_before_runtime_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp) / "clone"
+            for name, body in (("receive-h17", "- [ ] 1.1 Recette\n- [ ] 1.2 [OWNER] Accepter\n"),
+                               ("auth-h16", "- [x] 1.1 [CODE] Fait\n- [ ] 1.2 [CODE] Tester `issuer`\n- [ ] 1.3 [CODE] Suite\n")):
+                (clone / "openspec/changes" / name).mkdir(parents=True)
+                (clone / "openspec/changes" / name / "tasks.md").write_text(body, encoding="utf-8")
+            (clone / "openspec/README.md").write_text(
+                "[a](changes/receive-h17/tasks.md)\n[b](changes/auth-h16/tasks.md)\n", encoding="utf-8")
+            target = {"id": "H17", "title": "recette", "source": "docs/roadmap.md", "line": 2}
+
+            def state(started, **extra):
+                return {"merge": "déjà à jour", "branch": "b", "today": "20261223", "prs": [], "ci": [], "started": started,
+                        "clone": str(clone), "roadmap": {"open": [target], "next": target},
+                        "reconciliation": {"status": "déjà du jour", "sources": ["docs/roadmap.md"]}, **extra}
+
+            def choose(st):
+                return triage.choose_item("fastapi-sample", st, {"status": "PASS"})
+
+            with patch.object(triage, "IDLE_DIR", Path(tmp) / "state"):
+                first = state(1000)
+                first["item"] = choose(first)
+                self.assertTrue(first["item"].startswith("CODE : `auth-h16 1.2` : Tester issuer"), first["item"])
+                self.assertIn("OpenSpec", triage.selection_reason(first["item"], first))
+                # Dans la même passe, ou si une PR porte la tâche : la suivante.
+                self.assertIn("auth-h16 1.3", choose(state(1000, issued=[{"item": first["item"]}])))
+                self.assertIn("auth-h16 1.3", choose(state(1000, heads=["pass/auth-h16-1.2"])))
+                # Tentée sans aboutir : la passe d'après ne la repaie pas avant 24 h.
+                triage.record_proposal("fastapi-sample", first)
+                self.assertIn("auth-h16 1.3", choose(state(2000)))
+                self.assertTrue(choose(state(2000, issued=[{"item": "CODE : `auth-h16 1.3` : x"}])).startswith("ROADMAP"))
+
     def test_unchanged_roadmap_item_turns_into_improvement_until_its_row_changes(self):
         # Porté de fastapi-sample#612 (21/12) : même comportement sur toutes les devbox.
         with tempfile.TemporaryDirectory() as tmp:
