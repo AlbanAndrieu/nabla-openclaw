@@ -101,8 +101,8 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   (`policies/cron/roadmap-pass.trigger.js`), inchangé. Pas de `/loop` dans une session longue.
 - **`pass-triage delegate --root <clone>`** choisit un seul item sur `origin/<base>`, en lecture
   seule : la branche et l'arbre du clone ne comptent pas. Ordre : PR `openhands/*` en conflit ou
-  rouge, `master` rouge par le code, première tâche OpenSpec `[hors-ligne]` ouverte (ordre de
-  `openspec/README.md`), puis ligne de roadmap non parquée. Un item dont la branche
+  rouge, `master` rouge par le code, première tâche OpenSpec ouverte étiquetée `[hors-ligne]` ou
+  `[CODE]` (ordre de `openspec/README.md`), puis ligne de roadmap non parquée. Un item dont la branche
   `openhands/<clé>` a une PR ouverte est sauté ; un item inchangé n'est pas reconfié avant 24 h
   (7 jours pour une ligne de roadmap). PR illisibles : `BLOQUÉ`. La porte mémorise l'item
   (`--ack`) seulement si la conversation existe et n'a pas échoué.
@@ -114,6 +114,8 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   La porte refuse un lanceur sans garde anti-Claude (code 3). Une seule conversation à la fois,
   tous dépôts confondus. Le `.log` reçoit modèle, statut, `OPENHANDS_COST_USD` et
   `LIVRAISON=<PR>` ; la consigne est dans le `.txt` voisin. `PASS_GATE_DRY_RUN=1` n'écrit qu'elle.
+- **Mode local manuel** (`start`/`check`/`report`) : `PASS_TRIAGE_PUSH=1` autorise la publication de la
+  branche dès la porte L3 verte (#125). `pass-cost.py` résume un journal JSON de Codex ou de Claude.
 - **Bascule de nabla-compose** : remplacer dans la crontab
   `…/nabla-compose/scripts/agent-pass-gate.sh <clone>` par
   `…/nabla-openclaw/scripts/coder/pass-gate.sh <clone>`, jamais les deux à la fois. Critères et

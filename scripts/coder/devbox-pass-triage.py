@@ -1843,8 +1843,11 @@ def report(repo, context=None):
     # A red master is not a reason to block a locally proven repair in a Draft.
     # It remains a reason to block the green icon and silence.
     publication_reasons = list(reasons)
-    publish_ok = bool(local_ahead and not reasons and not local)
-    draft_due = bool(not local and changed and not current and not local_ahead
+    # 23/12 (propriétaire) : PASS_TRIAGE_PUSH=1 (opt-in) publie la branche de
+    # travail dès la porte L3 verte ; la réception runtime (SSH, LAN) reste NOT_RUN sans bloquer la livraison.
+    pushes = not local or os.environ.get("PASS_TRIAGE_PUSH") == "1"
+    publish_ok = bool(local_ahead and not reasons and pushes)
+    draft_due = bool(pushes and changed and not current and not local_ahead
                      and sha and remote_head == sha and not reasons)
     draft_cmd = (f"gh pr create --draft --base {shlex.quote(base_branch)} --head {shlex.quote(branch)} "
                  "--title '<type>(<portée>): <sujet>' --body-file <corps.md> "
@@ -1938,15 +1941,17 @@ def report(repo, context=None):
         out.append(plugin_line(proof) if plugin_valid(st, proof, sha, base) or
                    (plugin_bound(st, proof, sha, base) and (proof.get("plugin") or {}).get("status") in ("FAIL", "BLOCKED", "NOT_RUN"))
                    else "Extension : NOT_RUN (preuve absente, invalide ou obsolète)")
-    if local:
+    if local and not pushes:
         out.append("PUBLICATION : " + ("preuves locales à revoir" if local_ahead and not reasons else "non autorisée par le moteur") + " ; politique/hooks et autorisation distincte ; aucun push automatique")
     elif publish_ok:
-        out.append(f"PUBLICATION_AUTORISÉE : cd {repo} && git push -u origin {shlex.quote(branch)} ; "
+        # Workstation : git-agent-push (HTTPS, journal résumé), jamais d'URL ni d'authentification par `git -c`.
+        push = "git-agent-push" if local else "git push"
+        out.append(f"PUBLICATION_AUTORISÉE : cd {clone if local else repo} && {push} -u origin {shlex.quote(branch)} ; "
                    + ("la PR Draft existante suit la branche" if current else "puis " + draft_cmd)
                    + " ; relancer report")
     elif draft_due:
         # bababou 13/12 : branche poussée, aucune PR ; sans cette ligne la passe s'arrêtait là.
-        out.append(f"PR_DRAFT_À_CRÉER : cd {repo} && {draft_cmd} ; relancer report")
+        out.append(f"PR_DRAFT_À_CRÉER : cd {clone if local else repo} && {draft_cmd} ; relancer report")
     elif local_ahead:
         out.append("PUBLICATION_BLOQUÉE : corriger les preuves ; " + (
             push_backup(clone, branch, sha, recovery) if not forbidden and not violations and diff_code == 0
@@ -2641,7 +2646,7 @@ def local_main(action, directory, ident=None):
 # Le worker ne voit pas ce clone : `delegate` choisit un seul item sur origin/<base>, sans modèle, sans
 # porte locale et sans toucher à la branche ni à l'arbre du clone. Il ne réserve ni ne publie rien.
 DELEGATE_PREFIX = "openhands/"
-OFFLINE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*) \[hors-ligne\] ")
+OFFLINE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*[a-z]?) \[(?:hors-ligne|CODE)\] ")
 ROW_HOURS_FACTOR = 7  # une ligne de roadmap sans tâche codable ne se repropose qu'une fois par semaine
 CONTENT_LIMIT = 3000
 DEFERRED_ROW = re.compile(r"(?i)suspendu|différé|no-go")
@@ -2651,7 +2656,7 @@ DELEGATE_ROWS = {"nabla-compose": ("H17", "H05", "H13", "H10", "H16", "H04", "H1
 
 
 def offline_tasks(clone):
-    """Tâches OpenSpec ouvertes marquées `[hors-ligne]`, dans l'ordre de l'index openspec/README.md."""
+    """Tâches OpenSpec ouvertes marquées `[hors-ligne]` (Compose) ou `[CODE]` (fastapi-sample), dans l'ordre de l'index openspec/README.md."""
     index, tasks = clone / "openspec/README.md", []
     if not index.is_file():
         return tasks

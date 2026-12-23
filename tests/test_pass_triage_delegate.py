@@ -14,7 +14,7 @@ TASKS = """# Tâches
 - [x] 2.0 [hors-ligne] déjà livrée
 - [ ] 2.1 [hors-ligne] règle Suricata
 - [ ] 2.2 recette sur TrueNAS
-- [ ] 2.3 [hors-ligne] modèle Slack
+- [ ] 2.3 [CODE] modèle Slack
 """
 PORTFOLIO = """| ID | Dépôt | Statut |
 |---|---|---|

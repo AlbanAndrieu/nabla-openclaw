@@ -157,6 +157,18 @@ else: sys.exit(1)
         self.assertIn("État code : CODED", report)
         self.assertNotIn("PUBLICATION_AUTORISÉE", report)
 
+    def test_push_opt_in_publishes_without_runtime_acceptance(self):
+        # PASS_TRIAGE_PUSH=1 (opt-in) : porte verte sur le SHA commité, runtime NOT_RUN.
+        self.env["PASS_TRIAGE_PUSH"] = "1"
+        self.tool("start")
+        (self.clone / "scripts/check-agent-instructions.py").write_text("print('PASS new')\n")
+        self.git(self.clone, "commit", "-qam", "test update")
+        self.assertIn("Porte : PASS", self.tool("check"))
+        report = self.tool("report")
+        self.assertIn("DEPLOYED : NOT_RUN", report)
+        self.assertIn(f"PUBLICATION_AUTORISÉE : cd {self.clone} && git-agent-push -u origin feat/fixture", report)
+        self.assertNotIn("aucun push automatique", report)
+
 
 if __name__ == "__main__":
     unittest.main()
