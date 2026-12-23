@@ -2769,7 +2769,12 @@ def delegate_candidates(repo, clone, prs, ci, rows):
             if p["state"] == state and p["head"].startswith(DELEGATE_PREFIX):
                 yield {"kind": f"PR_{state}", "key": f"pr-{p['number']}", "branch": p["head"], "source": f"PR #{p['number']}",
                        "mark": heads[p["number"]], "run": p["run"], "text": f"{p['title']} ; contrôle : {p['check'] or 'conflit avec la base'}"}
+    # Master rouge déjà pris par une PR ouverte (remédiation automatique du site : branche avec le n° du run,
+    # titre avec le SHA ; 23/12, #439) : ne pas confier un doublon au worker.
+    busy = " ".join(f"{p.get('headRefName', '')} {p.get('title', '')}" for p in prs)
     for c in ci or []:
+        if str(c["run"]) in busy or (len(str(c["sha"])) >= 8 and str(c["sha"])[:8] in busy):
+            continue
         if c["cause"] == "CODE":
             name = re.sub(r"[^a-z0-9]+", "-", c["workflow"].lower()).strip("-")[:40]
             yield {"kind": "CI_ROUGE", "key": f"ci-{name}", "source": f"run {c['run']}", "mark": c["sha"],

@@ -172,6 +172,19 @@ class Delegate(unittest.TestCase):
         self.assertIn("UNVERIFIED", out)
         self.assertIn("ITEM : TASK alerting-2-1", out)
 
+    def test_red_master_already_taken_by_an_open_pr_is_not_delegated_twice(self):
+        spec = importlib.util.spec_from_file_location("delegate_engine", SCRIPT)
+        engine = importlib.util.module_from_spec(spec)
+        sys.modules["delegate_engine"] = engine
+        self.addCleanup(sys.modules.pop, "delegate_engine")
+        spec.loader.exec_module(engine)
+        ci = [{"workflow": "CI", "run": 51398853836, "sha": "d94348ec47f3", "cause": "CODE", "tests": [], "errors": ["❌ QG_X"]}]
+        first = lambda prs: next(iter(engine.delegate_candidates("nabla-compose", Path("/nonexistent"), [dict(p, number=1) for p in prs], ci, [])), {})
+        self.assertEqual(first([])["kind"], "CI_ROUGE")
+        for pr in ({"headRefName": "automation/quality-remediation-51398853836-1", "title": "fix"},
+                   {"headRefName": "fix/x", "title": "formatage (remédiation d94348ec)"}):
+            self.assertNotEqual(first([pr]).get("kind"), "CI_ROUGE")
+
     def test_unreadable_prs_fail_closed(self):
         self.gh(None)
         self.assertIn("ITEM : BLOQUÉ", self.item())
