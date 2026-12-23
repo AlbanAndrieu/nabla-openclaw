@@ -243,7 +243,7 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
 | 7 | ✅ **Fait** (pin suivi par nabla-compose, `83ef215` au 11/12) — Ajouter le submodule piné `nabla-openclaw` **directement** à `nabla-compose/apps/openclaw` | SHA déterministe testé ; `git submodule status` vérifié ; aucune dépendance runtime à `~/.openclaw` |
 | 8 | ✅ **Fait** (03/11 : App TrueNAS `openclaw-gateway`, `/readyz` 200) — Déployer un Gateway TrueNAS parallèle **sans automations/heartbeat/connecteurs actifs** | Readiness privé, persistance/permissions, audit réseau, aucune double exécution |
 | 9 | ✅ **Fait** (03/11 sans Discord ; `openclaw-gateway.service` Workstation `disabled` au 11/12) — Basculer manuellement **cron**, puis **main** et le heartbeat léger, un à un | Une instance exécute chaque cron ; coût/observabilité, smoke autorisé, rollback Workstation testé |
-| 10 | Déprécier les anciens chemins et scripts Workstation dans Compose | Parité totale, documentation à jour, retrait après vérification des consommateurs |
+| 10 | 🟡 **En revue** (23/12, [nabla-compose#744](https://github.com/AlbanAndrieu/nabla-compose/pull/744) : dernier consommateur, la sonde `openclaw` de `agent-diagnostics.py`, retiré ; aucune autre référence à `openclaw-gateway.service`, `~/.openclaw` ou 18789 dans `scripts/`, `justfile`, `apps/`) — Déprécier les anciens chemins et scripts Workstation dans Compose | Parité totale, documentation à jour, retrait après vérification des consommateurs |
 
 **État au 1er novembre (soir)** :
 
