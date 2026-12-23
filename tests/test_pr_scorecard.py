@@ -55,6 +55,35 @@ class Scorecard(unittest.TestCase):
                          {"model": "gpt-6-astra", "requests": 23, "tokens_in": 800, "tokens_out": 25, "usd": 1.6})
         self.assertIn("key_alias = 'openclaw-coder'", sc.spend_query([{"repo": "r", "number": 1, "createdAt": "2026-12-20T01:00:00Z"}]))
 
+    def test_openhands_prs_are_scored_apart_from_the_devbox(self):
+        self.assertEqual(sc.executor_of("openhands/roadmap-pass-20261223"), "openhands")
+        self.assertEqual(sc.executor_of("openclaw/openhands-x"), "openhands")
+        self.assertEqual(sc.executor_of("openclaw/roadmap-pass-1"), "devbox")
+        self.assertEqual(sc.job_of("nabla-compose", "openhands/roadmap-pass-1"), "nabla-compose-roadmap-pass")
+        now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+        base = {"created": "2026-12-22T10:00:00Z", "job": "j", "efficiency": 5}
+        data = sc.trend([base | {"pr": "r#1", "confidence": 9},  # ancien relevé sans exécutant : devbox
+                         base | {"pr": "r#2", "confidence": 3, "executor": "openhands"}], now)
+        self.assertEqual(data["last7"]["exécutant:devbox"]["confidence"], 9.0)
+        self.assertEqual(data["last7"]["exécutant:openhands"]["confidence"], 3.0)
+
+    def test_collect_keeps_exact_prefixes_without_duplicates(self):
+        pages = {"openclaw/": [{"number": 1, "headRefName": "openclaw/roadmap-pass-1"},
+                               {"number": 2, "headRefName": "feat/openclaw/x"}],
+                 "openhands/": [{"number": 3, "headRefName": "openhands/roadmap-pass-1"},
+                                {"number": 3, "headRefName": "openhands/roadmap-pass-1"}]}
+
+        def fake_run(cmd, **_):
+            prefix = cmd[cmd.index("--search") + 1].split()[0].removeprefix("head:")
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(pages[prefix] if "nabla-compose" in cmd[4] else []))
+
+        orig, sc.subprocess.run = sc.subprocess.run, fake_run
+        try:
+            got = sorted(p["number"] for p in sc.collect("2026-12-01"))
+        finally:
+            sc.subprocess.run = orig
+        self.assertEqual(got, [1, 3])
+
     def test_trend_compares_last_week_with_the_previous_one(self):
         now = datetime(2026, 12, 20, tzinfo=timezone.utc)
         rows = [{"pr": "r#1", "created": "2026-12-18T10:00:00Z", "job": "r-roadmap-pass", "model": "gpt-6-astra",

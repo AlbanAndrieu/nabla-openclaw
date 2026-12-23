@@ -2,7 +2,8 @@
 """Score de confiance et d'efficacité des PR de l'agent coder, suivi dans le temps.
 
 Tourne sur la Workstation (gh authentifié, ControlMaster TrueNAS ouvert), jamais dans la devbox :
-1. liste les PR `openclaw/*` des dépôts de l'agent ;
+1. liste les PR `openclaw/*` (devbox) et `openhands/*` des dépôts de l'agent, avec leur exécutant,
+   pour comparer les deux avant la bascule SF-04 ;
 2. lit dans les SpendLogs LiteLLM de TrueNAS (clé `openclaw-coder`) le modèle réellement servi et
    le coût des 30 minutes qui précèdent la création de chaque PR (une passe dure 24 min au plus) ;
 3. calcule deux scores sur 10 (grilles ci-dessous) et le coût par point d'efficacité ;
@@ -41,10 +42,15 @@ def is_test(path: str) -> bool:
     return bool(re.search(r"(^|/)tests?/|(^|/)test_|_test\.|\.test\.|\.spec\.|__tests__/", path))
 
 
+def executor_of(head: str) -> str:
+    """Exécutant de la passe, déduit de la branche : critère de qualification SF-04."""
+    return "openhands" if head.startswith(("openhands/", "openclaw/openhands-")) else "devbox"
+
+
 def job_of(repo: str, head: str) -> str:
     if head.startswith("openclaw/daily-"):
         return "fastapi-sample-daily-improvement"
-    if head.startswith(("openclaw/roadmap-pass-", "openclaw/fix-pr-")):
+    if head.startswith(("openclaw/roadmap-pass-", "openclaw/fix-pr-", "openhands/roadmap-pass-")):
         return f"{repo}-roadmap-pass"
     return "autre"
 
@@ -157,11 +163,13 @@ def with_footer(body: str, block: str) -> str:
 
 
 def trend(history: list[dict], now: datetime) -> dict:
-    """Moyennes par modèle et par job : 7 derniers jours (PR créées) contre les 7 précédents."""
+    """Moyennes par modèle, job et exécutant : 7 derniers jours (PR créées) contre les 7 précédents."""
     def bucket(rows):
         out: dict = {}
         for r in rows:
-            for key in (f"modèle:{r.get('model') or 'inconnu'}", f"job:{r['job']}", "tout"):
+            # Relevés antérieurs sans exécutant : seule la devbox produisait des PR.
+            for key in (f"modèle:{r.get('model') or 'inconnu'}", f"job:{r['job']}",
+                        f"exécutant:{r.get('executor', 'devbox')}", "tout"):
                 b = out.setdefault(key, {"prs": 0, "confidence": 0.0, "efficiency": 0.0, "usd": 0.0})
                 b["prs"] += 1
                 b["confidence"] += r["confidence"]
@@ -195,14 +203,17 @@ def trend_line(data: dict, key: str = "tout") -> str:
 
 
 def collect(since: str) -> list[dict]:
-    prs = []
+    prs, seen = [], set()
     for repo in REPOS:
-        raw = subprocess.run(["gh", "pr", "list", "-R", f"{OWNER}/{repo}", "--state", "all", "--limit", "300",
-                              "--search", f"head:openclaw/ created:>={since}", "--json", FIELDS],
-                             capture_output=True, text=True, timeout=180, check=True).stdout
-        for p in json.loads(raw):
-            if p["headRefName"].startswith("openclaw/") and not p["headRefName"].startswith("openclaw/openhands-"):
-                prs.append(p | {"repo": repo})
+        for prefix in ("openclaw/", "openhands/"):
+            raw = subprocess.run(["gh", "pr", "list", "-R", f"{OWNER}/{repo}", "--state", "all", "--limit", "300",
+                                  "--search", f"head:{prefix} created:>={since}", "--json", FIELDS],
+                                 capture_output=True, text=True, timeout=180, check=True).stdout
+            for p in json.loads(raw):
+                # La recherche `head:` est approximative : garder le préfixe exact, sans doublon.
+                if p["headRefName"].startswith(prefix) and (repo, p["number"]) not in seen:
+                    seen.add((repo, p["number"]))
+                    prs.append(p | {"repo": repo})
     return prs
 
 
@@ -221,14 +232,16 @@ def main() -> int:
     for p in prs:
         key = f"{p['repo']}#{p['number']}"
         row = {"at": now.isoformat(timespec="seconds"), "pr": key, "created": p["createdAt"], "state": p["state"],
-               "job": job_of(p["repo"], p["headRefName"]), **score(p), **spend.get(key, {})}
+               "job": job_of(p["repo"], p["headRefName"]), "executor": executor_of(p["headRefName"]),
+               **score(p), **spend.get(key, {})}
         rows.append(row)
         if args.apply_footer:
             body = with_footer(p.get("body") or "", footer(row))
             if body != (p.get("body") or ""):
-                subprocess.run(["gh", "pr", "edit", str(p["number"]), "-R", f"{OWNER}/{p['repo']}", "--body-file", "-"],
-                               input=body, capture_output=True, text=True, timeout=60, check=True)
-        print(f"{key:28} {row['job']:34} conf {row['confidence']:>2} eff {row['efficiency']:>2} "
+                # API REST : `gh pr edit` échoue sur la dépréciation des Projects (classic).
+                subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{OWNER}/{p['repo']}/pulls/{p['number']}",
+                                "-F", "body=@-"], input=body, capture_output=True, text=True, timeout=60, check=True)
+        print(f"{key:28} {row['job']:34} {row['executor']:9} conf {row['confidence']:>2} eff {row['efficiency']:>2} "
               f"{row.get('model') or '-':18} {row.get('usd', '-')}")
     history = []
     if args.history:
