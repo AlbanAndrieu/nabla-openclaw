@@ -2761,7 +2761,7 @@ def delegate_candidates(repo, clone, prs, ci, rows):
             # Seules les PR du worker : celles des autres auteurs restent à leur propriétaire.
             if p["state"] == state and p["head"].startswith(DELEGATE_PREFIX):
                 yield {"kind": f"PR_{state}", "key": f"pr-{p['number']}", "branch": p["head"], "source": f"PR #{p['number']}",
-                       "mark": heads[p["number"]], "text": f"{p['title']} ; contrôle : {p['check'] or 'conflit avec la base'}"}
+                       "mark": heads[p["number"]], "run": p["run"], "text": f"{p['title']} ; contrôle : {p['check'] or 'conflit avec la base'}"}
     for c in ci or []:
         if c["cause"] == "CODE":
             name = re.sub(r"[^a-z0-9]+", "-", c["workflow"].lower()).strip("-")[:40]
@@ -2801,6 +2801,16 @@ def delegate_choice(repo, clone, prs, ci, now=None, base=None):
             continue
         return c
     return None
+
+
+def failed_excerpt(clone, run_id):
+    """Dernières lignes avant l'échec du run : le worker n'a ni ce clone ni les outils de la porte pour le rejouer."""
+    code, log = run(["gh", "run", "view", run_id, "--log-failed"], clone, 45)
+    if code:
+        return "journal du contrôle illisible : le relire avec gh run view --log-failed"
+    lines = [re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT\S+Z ", "", ANSI.sub("", x.split("\t", 2)[-1])).rstrip()[:220] for x in log.splitlines()]
+    end = next((n for n, x in enumerate(lines) if x.startswith("##[error]")), len(lines))
+    return "Extrait du journal en échec :\n" + "\n".join(lines[max(0, end - 15):end + 1])
 
 
 def delegate(directory, ack=None):
@@ -2846,6 +2856,8 @@ def delegate(directory, ack=None):
     if not item:
         print("ITEM : NONE : rien de nouveau à confier")
         return 0
+    if item["kind"] == "PR_CHECK_ROUGE" and item["run"]:
+        item["text"] += "\n" + failed_excerpt(clone, item["run"])
     print("\n".join([f"ITEM : {item['kind']} {item['key']}", f"CLÉ : {item['key']} {item['digest']}",
                      f"BRANCHE : {item['branch']}", f"BASE : {default}", f"SOURCE : {item['source']}",
                      "CONTENU :", item["text"][:CONTENT_LIMIT]]))

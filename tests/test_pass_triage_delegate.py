@@ -29,6 +29,7 @@ d = json.load(open(os.environ["FAKE_GH"]))
 a = sys.argv[1:]
 if a[:2] == ["pr", "list"] and d["prs"] is not None: print(json.dumps(d["prs"]))
 elif a[:2] == ["run", "list"] and d["runs"]: print(json.dumps(d["runs"]))
+elif a[:2] == ["run", "view"] and d.get("log"): print(d["log"])
 else: sys.exit(1)
 """
 
@@ -103,6 +104,21 @@ class Delegate(unittest.TestCase):
         self.assertEqual(self.git(self.clone, "branch", "--show-current"), "master")
         self.assertEqual(len(self.git(self.clone, "worktree", "list").splitlines()), 1)
         self.assertEqual(self.item(), "ITEM : TASK alerting-2-1")
+
+    def test_red_pass_pr_carries_the_failure_excerpt(self):
+        red = [{"name": "pre-commit", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/12/job/3"}]
+        self.gh([self.pr(5, "openhands/x", statusCheckRollup=red)])
+        self.assertIn("journal du contrôle illisible", self.tool())
+        path = Path(self.env["FAKE_GH"])
+        stamp = "pre-commit\tGate\t2026-12-23T17:18:58.25Z "
+        noise = "".join(f"{stamp}bruit-{n}\n" for n in range(40))
+        path.write_text(json.dumps({**json.loads(path.read_text()), "log": noise + stamp + "formatter changed path: docs/x.md\n"
+                                    + stamp + "##[error]Process completed with exit code 1.\n" + stamp + "Post job cleanup."}))
+        out = self.tool()
+        self.assertIn("ITEM : PR_CHECK_ROUGE pr-5", out)
+        self.assertIn("\nformatter changed path: docs/x.md\n", out)
+        self.assertNotIn("bruit-1\n", out)
+        self.assertNotIn("Post job", out)
 
     def test_open_pass_pr_and_recent_ack_leave_the_next_items(self):
         self.gh([self.pr(5, "openhands/alerting-2-1"), self.pr(6, "feat/autre")])
