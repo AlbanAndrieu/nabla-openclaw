@@ -11,10 +11,10 @@ du code : ils ne sont plus parqués et redeviennent des items de passe.
 | GOOGLE-01 | RUNTIME | API et UI ACCEPTED ; reste le client CLI de GOOGLE-02 | docs/recettes/google-02.md |
 | GOOGLE-02 | RUNTIME | jeton Gateway et lecture privée sur la Workstation | docs/recettes/google-02.md |
 | Vérifier aussi Fluid Provisioned Memory | RUNTIME | CLI Vercel authentifiée sur la Workstation | docs/recettes/vercel-fluid-memory.md |
-| SF-01 | RUNTIME | commentaire du propriétaire sur une Draft | docs/recettes/sf-01.md |
+| SF-01 | RUNTIME | passe devbox nabla-compose à lancer (tunnel `ssht`), puis commentaire du propriétaire sur sa Draft | docs/recettes/sf-01.md |
 | Audit complet indépendant dans un sandbox dédié, e | RUNTIME | verdicts OpenHands sur un run scellé réel | docs/recettes/audit-independant.md |
 | SF-03 | RUNTIME | 13 scénarios sur OpenHands local_only, publieur SF-04 pour E11 | docs/recettes/sf-03.md |
-| SF-04 | RUNTIME | activation et verrou multi-hôtes (H11) avant raccordement de submit_local ; bascule big bang | docs/recettes/sf-04.md |
+| SF-04 | RUNTIME | pas de bascule avant qualification des passes OpenHands ≥ devbox (propriétaire, 23/12) ; devbox et OpenHands en parallèle ; reprise vers le 26/12 | docs/recettes/sf-04.md |
 | SF-05 | RUNTIME | dépend de la bascule SF-04, des 13 scénarios SF-03 et de PT-01 ; chart H11 dans nabla-compose | docs/recettes/sf-05.md |
 | PT-01 | RUNTIME | reçus L1/L2/L3 réels au SHA dans les clones FastAPI et Bababou | docs/recettes/pt-01.md |
 | HP-11 / AISEC | RUNTIME | runner de confiance après gates Compose H04 | docs/recettes/hp-11.md |
