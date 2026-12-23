@@ -484,7 +484,8 @@ def parse_failed_log(log):
     for line in log.splitlines():
         msg = ANSI.sub("", line.split("\t", 2)[-1])
         msg = re.sub(r"^\d{4}-\d\d-\d\dT\S+Z ", "", msg).strip()
-        if msg.startswith(("FAILED ", "not ok ")):
+        # « ✖ nom (durée) » : échec de node --test en sortie spec (CI Node 24 du site, 23/12).
+        if msg.startswith(("FAILED ", "not ok ", "✖ ")) and not re.match(r"✖ failing tests:?$", msg):
             node = re.match(r"FAILED (\S+::\S+)", msg)
             item = {"line": msg[:220], "node": node[1] if node else None}
             if item not in tests:
@@ -1370,7 +1371,7 @@ def choose_item(repo, st, chk):
     # dans la même Draft au lieu de reconstater le même échec (bababou #311, 10-11/12).
     draft_proven = bool(st.get("pr_number") or done) and chk.get("status") == "PASS" and chk.get("sha") != chk.get("base")
     for c in [] if draft_proven else st.get("ci") or []:
-        if c["cause"] == "CODE":
+        if c["cause"] in ("CODE", "TEST_ROUGE"):  # test rouge = code à corriger aussi
             return f"CI_ROUGE : cd {repo} && gh run view {int(c['run'])} --log-failed ; corriger, commit, puis {check_cmd}"
     if fastapi_pilot(st) and not draft_proven:
         red = next((c for c in st.get("ci") or [] if c["cause"] != "NON_VÉRIFIÉ"), None)
@@ -2780,7 +2781,7 @@ def delegate_candidates(repo, clone, prs, ci, rows):
     for c in ci or []:
         if str(c["run"]) in busy or (len(str(c["sha"])) >= 8 and str(c["sha"])[:8] in busy):
             continue
-        if c["cause"] == "CODE":
+        if c["cause"] in ("CODE", "TEST_ROUGE"):  # test rouge = code à corriger aussi
             name = re.sub(r"[^a-z0-9]+", "-", c["workflow"].lower()).strip("-")[:40]
             yield {"kind": "CI_ROUGE", "key": f"ci-{name}", "source": f"run {c['run']}", "mark": c["sha"],
                    "text": "\n".join([c["workflow"], *(t["node"] or t["line"] for t in c["tests"]), *map(str, c["errors"])])}

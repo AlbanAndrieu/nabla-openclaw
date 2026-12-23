@@ -91,6 +91,13 @@ class Parsing(unittest.TestCase):
         self.assertEqual(issues[0]["cause"], "CODE")
         self.assertIn("--log", calls[-1])
 
+    def test_node_spec_failures_are_red_tests(self):
+        log = ("node\tunit\t2026-12-23T19:00:00.0000000Z ##[error]Node 24 unit tests failed; compact failure excerpts follow.\n"
+               "node\tunit\t2026-12-23T19:00:00.1000000Z ✖ only the exact wireframe retirement is acknowledged (511.77ms)\n"
+               "node\tunit\t2026-12-23T19:00:00.2000000Z ✖ failing tests:")
+        tests, _ = triage.parse_failed_log(log)
+        self.assertEqual([t["line"] for t in tests], ["✖ only the exact wireframe retirement is acknowledged (511.77ms)"])
+
     def test_ci_cause_separates_code_from_owner_actions(self):
         # 29/11: bash 3.2 mapfile (code), SC2129 in a workflow, Semantic Release without permission.
         self.assertEqual(triage.ci_cause("Dependabot Updates", ["Error: x"], []), "RUNTIME")

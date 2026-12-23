@@ -181,6 +181,9 @@ class Delegate(unittest.TestCase):
         ci = [{"workflow": "CI", "run": 51398853836, "sha": "d94348ec47f3", "cause": "CODE", "tests": [], "errors": ["❌ QG_X"]}]
         first = lambda prs: next(iter(engine.delegate_candidates("nabla-compose", Path("/nonexistent"), [dict(p, number=1) for p in prs], ci, [])), {})
         self.assertEqual(first([])["kind"], "CI_ROUGE")
+        red_test = [dict(ci[0], cause="TEST_ROUGE", tests=[{"line": "✖ contrat", "node": None}])]
+        test_item = next(iter(engine.delegate_candidates("nabla-compose", Path("/nonexistent"), [], red_test, [])))
+        self.assertEqual((test_item["kind"], "✖ contrat" in test_item["text"]), ("CI_ROUGE", True))
         for pr in ({"headRefName": "automation/quality-remediation-51398853836-1", "title": "fix"},
                    {"headRefName": "fix/x", "title": "formatage (remédiation d94348ec)"}):
             self.assertNotEqual(first([pr]).get("kind"), "CI_ROUGE")
