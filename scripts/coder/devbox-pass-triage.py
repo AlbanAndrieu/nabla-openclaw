@@ -1813,6 +1813,15 @@ def scorecard_line(repo, path=SCORECARD):
     return str(line)[:300]
 
 
+def qualification_line(path=SCORECARD):
+    """Verdict SF-04 précalculé par pr-scorecard.py ; absent du relevé = rien à afficher."""
+    try:
+        line = json.loads(path.read_text(encoding="utf-8"))["lines"].get("qualification")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return str(line)[:300] if line else None
+
+
 def efficiency_note(line):
     """Consigne de triage quand le job publie surtout du parquage (au moins 3 PR, efficacité < 3)."""
     m = re.search(r"(\d+) PR, .*?efficacité ([0-9.]+)", line)
@@ -2020,6 +2029,7 @@ def report(repo, context=None):
            "Commits : " + (" ; ".join(commits.splitlines()) or "aucun"),
            "DEPLOYED : NOT_RUN | ACCEPTED : NOT_RUN",
            scorecard_line(repo),
+           *filter(None, [qualification_line()]),
            "Empêchements de publication vérifiés : " + (" ; ".join(publication_reasons) or "aucun"),
            "Réserves de validation (pas nécessairement des échecs) : " + (" ; ".join(reasons) or "aucune")]
     # `reasons` contient les empêchements de publication, puis les réserves de validation.

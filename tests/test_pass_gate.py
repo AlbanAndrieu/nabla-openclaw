@@ -1,6 +1,7 @@
 """Tests hermétiques de scripts/coder/pass-gate.sh : OpenHands n'est appelé qu'avec un item."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -38,6 +39,7 @@ class PassGate(unittest.TestCase):
             # Tête lue dans un fichier : le lanceur simulé la change quand il « pousse ».
             f"#!/bin/sh\n[ -e {self.work}/head ] || exit 0\necho https://github.com/AlbanAndrieu/nabla-compose/pull/9 $(cat {self.work}/head)\n")
         (bin_dir / "claude").write_text(f"#!/bin/sh\ntouch {self.work}/claude-called\n")
+        self.balance("9.5")
         for tool in bin_dir.iterdir():
             tool.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PASS_TRIAGE": str(engine),
@@ -50,6 +52,13 @@ class PassGate(unittest.TestCase):
     def launch(self, output, rc=0, guard="# modèle Claude refusé", push="b"):
         self.launcher.write_text(f"{guard}\ncat \"$1\" >>\"$FAKE_CALLS\"\necho \"ITER=$2 TOKEN=${{CLAUDE_CODE_OAUTH_TOKEN:-absent}}\" >>\"$FAKE_CALLS\"\n"
                                  f"printf '%s\\n' '{output}'\n{f'echo {push} >{self.work}/head' if push else ''}\nexit {rc}\n")
+
+    def balance(self, usd):
+        """Solde de la clé rendu par le faux Prometheus ; None = injoignable (jamais le LAN dans les tests)."""
+        curl = self.work / "bin/curl"
+        curl.write_text("#!/bin/sh\nexit 7\n" if usd is None else
+                        "#!/bin/sh\necho '" + json.dumps({"data": {"result": [{"value": [0, usd]}] if usd else []}}) + "'\n")
+        curl.chmod(0o755)
 
     def gate(self, out=ITEM, rc=0):
         v = subprocess.run(["bash", str(GATE), str(self.clone)], env={**self.env, "FAKE_OUT": out}, cwd=self.work,
@@ -83,6 +92,37 @@ class PassGate(unittest.TestCase):
                 self.launch(output, rc=1)
                 self.gate(rc=1)
                 self.assertFalse(self.acks.exists())
+                for old in (self.work / "logs").glob("pass-gate-*"):
+                    old.unlink()
+
+    def test_exhausted_key_gets_one_try_a_day_then_waits(self):
+        self.balance("0.095")
+        probe = self.work / "logs/.openhands-budget-probe"
+        self.assertIn("ITER=60", self.gate())  # essai : seul un appel rafraîchit le solde d'une clé remise à zéro
+        self.assertTrue(probe.exists())
+
+        def again():
+            self.calls.unlink(missing_ok=True)
+            self.acks.unlink(missing_ok=True)
+            for old in (self.work / "logs").glob("pass-gate-*"):
+                old.unlink()
+            return self.gate()
+
+        self.assertEqual(again(), "")
+        self.assertIn("solde de la clé openhands : 0.095 USD", self.log)
+        self.assertFalse(self.acks.exists())  # item non perdu
+        os.utime(probe, (0, 0))
+        self.assertIn("ITER=60", again())
+        self.balance("9.5")
+        self.assertIn("ITER=60", again())
+
+    def test_unknown_balance_does_not_stop_the_passes(self):
+        for usd in (None, "", "NaN"):
+            with self.subTest(usd=usd):
+                self.balance(usd)
+                self.assertIn("ITER=60", self.gate())
+                self.assertIn("solde de la clé openhands NOT_RUN", self.log)
+                self.calls.unlink()
                 for old in (self.work / "logs").glob("pass-gate-*"):
                     old.unlink()
 

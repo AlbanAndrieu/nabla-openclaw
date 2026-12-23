@@ -12,6 +12,8 @@
 # Variables : PASS_TRIAGE (moteur, défaut : devbox-pass-triage.py voisin),
 #   PASS_GATE_LAUNCHER (défaut $NABLA_COMPOSE_DIR ou ~/w/nabla-compose, scripts/talos/start-openhands-task.sh),
 #   PASS_GATE_ITERATIONS (défaut 60), PASS_GATE_LOG_DIR (défaut ~/w/nabla-ops/logs),
+#   PASS_GATE_MIN_USD (solde minimal de la clé openhands, défaut 2 : une passe coûte environ 2,3 USD),
+#   PASS_GATE_PROMETHEUS (défaut http://172.17.0.24:9090),
 #   PASS_GATE_WAIT (attente d'une autre passe, défaut 2700 s), PASS_GATE_DRY_RUN=1 (écrit la consigne seulement),
 #   PASS_GATE_RUNNER (moteur : openhands seul). Claude et Codex sont refusés (propriétaire, 23/12 :
 #   Codex et la clé NABLA_FREE servent à autre chose, route LiteLLM `codex` de nabla-compose).
@@ -158,6 +160,24 @@ fi
 # Un seul conteneur OpenHands pour tous les dépôts : les passes s'attendent au lieu de le saturer.
 exec 8>"${logdir}/.pass-gate-openhands.lock"
 flock -w "${PASS_GATE_WAIT:-2700}" 8 || { note "OpenHands occupé, item laissé à la passe suivante"; exit 0; }
+
+# Clé LiteLLM presque vide : la passe serait coupée en route et l'item reproposé à chaque heure (23/12 : 9,90 USD
+# sur 10 en 4 passes). Un essai par 24 h reste permis : LiteLLM ne rafraîchit parfois le solde d'une clé remise à
+# zéro qu'à son premier appel, sans essai la porte resterait fermée. Solde illisible : la passe a lieu.
+probe=${logdir}/.openhands-budget-probe
+left=$(curl -fsS -m 5 -G "${PASS_GATE_PROMETHEUS:-http://172.17.0.24:9090}/api/v1/query" --data-urlencode \
+  'query=max(litellm_remaining_api_key_budget_metric{job="litellm_budgets",api_key_alias="openhands"})' 2>/dev/null |
+  python3 -c 'import json,sys; v=float(json.load(sys.stdin)["data"]["result"][0]["value"][1]); v==v or sys.exit(1); print(round(v,3))' 2>/dev/null) || left=""
+if [[ -z ${left} ]]; then
+  note "solde de la clé openhands NOT_RUN (Prometheus illisible)"
+elif python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= float(sys.argv[2]))' "${left}" "${PASS_GATE_MIN_USD:-2}"; then
+  if [[ -n $(find "${probe}" -mmin -1440 2>/dev/null) ]]; then
+    note "solde de la clé openhands : ${left} USD, item laissé jusqu'à la remise à zéro (essai toutes les 24 h)"
+    exit 0
+  fi
+  touch "${probe}"
+  note "solde de la clé openhands : ${left} USD, essai du jour"
+fi
 
 note "item ${key} confié à OpenHands (${task})"
 bash "${launcher}" "${task}" "${PASS_GATE_ITERATIONS:-60}" >>"${log}" 2>&1 8>&- 9>&- || rc=$?

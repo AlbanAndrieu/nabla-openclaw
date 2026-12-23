@@ -55,6 +55,51 @@ class Scorecard(unittest.TestCase):
                          {"model": "gpt-6-astra", "requests": 23, "tokens_in": 800, "tokens_out": 25, "usd": 1.6})
         self.assertIn("key_alias = 'openclaw-pass'", sc.spend_query([{"repo": "r", "number": 1, "createdAt": "2026-12-20T01:00:00Z"}]))
 
+    def test_openhands_prs_are_scored_apart_from_the_devbox(self):
+        self.assertEqual(sc.executor_of("openhands/roadmap-pass-20261223"), "openhands")
+        self.assertEqual(sc.executor_of("openclaw/openhands-x"), "openhands")
+        self.assertEqual(sc.executor_of("openclaw/roadmap-pass-1"), "devbox")
+        self.assertEqual(sc.job_of("nabla-compose", "openhands/roadmap-pass-1"), "nabla-compose-roadmap-pass")
+        now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+        base = {"created": "2026-12-22T10:00:00Z", "job": "j", "efficiency": 5}
+        data = sc.trend([base | {"pr": "r#1", "confidence": 9},  # ancien relevé sans exécutant : devbox
+                         base | {"pr": "r#2", "confidence": 3, "executor": "openhands"}], now)
+        self.assertEqual(data["last7"]["exécutant:devbox"]["confidence"], 9.0)
+        self.assertEqual(data["last7"]["exécutant:openhands"]["confidence"], 3.0)
+
+    def test_sf04_qualification_needs_volume_and_parity(self):
+        dev = {"prs": 15, "confidence": 8.9, "efficiency": 6.3}
+        line = lambda oh: sc.qualification_line({"last7": {"exécutant:openhands": oh, "exécutant:devbox": dev}})  # noqa: E731
+        self.assertIn("QUALIFIÉE", line({"prs": 6, "confidence": 9.0, "efficiency": 6.3}))
+        low = line({"prs": 4, "confidence": 7.2, "efficiency": 4.5})
+        self.assertIn("non qualifiée (4/5 PR OpenHands, confidence 7.2 < 8.9, efficiency 4.5 < 6.3)", low)
+        self.assertIn("non qualifiée (confidence", line({"prs": 9, "confidence": 8.0, "efficiency": 7.0}))
+        self.assertIn("NOT_RUN", sc.qualification_line({"last7": {"exécutant:devbox": dev}}))
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.json"
+            self.assertIsNone(triage.qualification_line(f))
+            f.write_text(json.dumps({"lines": {"tout": "x"}}))
+            self.assertIsNone(triage.qualification_line(f))
+            f.write_text(json.dumps({"lines": {"qualification": low}}))
+            self.assertEqual(triage.qualification_line(f), low)
+
+    def test_collect_keeps_exact_prefixes_without_duplicates(self):
+        pages = {"openclaw/": [{"number": 1, "headRefName": "openclaw/roadmap-pass-1"},
+                               {"number": 2, "headRefName": "feat/openclaw/x"}],
+                 "openhands/": [{"number": 3, "headRefName": "openhands/roadmap-pass-1"},
+                                {"number": 3, "headRefName": "openhands/roadmap-pass-1"}]}
+
+        def fake_run(cmd, **_):
+            prefix = cmd[cmd.index("--search") + 1].split()[0].removeprefix("head:")
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(pages[prefix] if "nabla-compose" in cmd[4] else []))
+
+        orig, sc.subprocess.run = sc.subprocess.run, fake_run
+        try:
+            got = sorted(p["number"] for p in sc.collect("2026-12-01"))
+        finally:
+            sc.subprocess.run = orig
+        self.assertEqual(got, [1, 3])
+
     def test_trend_compares_last_week_with_the_previous_one(self):
         now = datetime(2026, 12, 20, tzinfo=timezone.utc)
         rows = [{"pr": "r#1", "created": "2026-12-18T10:00:00Z", "job": "r-roadmap-pass", "model": "gpt-6-astra",
