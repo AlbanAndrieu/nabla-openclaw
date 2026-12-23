@@ -2737,6 +2737,11 @@ OFFLINE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*[a-z]?) \[(?:hors-ligne|CODE)\
 ROW_HOURS_FACTOR = 7  # une ligne de roadmap sans tâche codable ne se repropose qu'une fois par semaine
 CONTENT_LIMIT = 3000
 DEFERRED_ROW = re.compile(r"(?i)suspendu|différé|no-go")
+# Ligne de tableau dont le code est fusionné et dont il ne reste qu'une réception (navigateur, Preview, prod) :
+# le worker n'a que GitHub en réseau. 23/12 : SEC-01 du site (« Fusionné #343 | Recette clavier… ») choisi à vide.
+# Idem quand la recette est déjà marquée NOT_RUN ou que le reste appartient à un autre dépôt (« FastAPI : … »).
+RECEPTION_ONLY = re.compile(r"(?i)^\|[^|]*\|[^|]*\bfusionn[ée]+s?\b(?:[^|]*\brecette NOT_RUN\b|[^|]*\|\s*(?:recette|vérifier|"
+                            r"contrôler|mesurer|réceptionner|fastapi\s*:|compose\s*:|openclaw\s*:))")
 # Ordre métier repris de `PROJECTS` (scripts/agent-pass-triage.py de nabla-compose) : le portefeuille y
 # liste aussi les items d'autres dépôts. Sans entrée ici, l'ordre des sources de la roadmap fait foi.
 DELEGATE_ROWS = {"nabla-compose": ("H17", "H05", "H13", "H10", "H16", "H04", "H19", "H18")}
@@ -2790,6 +2795,8 @@ def delegate_candidates(repo, clone, prs, ci, rows):
         slug = re.sub(r"[^a-z0-9]+", "-", ident.lower()).strip("-")[:40]
         if slug:
             line = (clone / i["source"]).read_text(encoding="utf-8", errors="replace").splitlines()[i["line"] - 1]
+            if RECEPTION_ONLY.search(line.strip()):
+                continue
             yield {"kind": "ROADMAP", "key": f"roadmap-{slug}", "source": f"{i['source']}:{i['line']}", "mark": line, "text": line}
 
 

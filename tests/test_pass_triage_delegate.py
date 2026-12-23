@@ -185,6 +185,21 @@ class Delegate(unittest.TestCase):
                    {"headRefName": "fix/x", "title": "formatage (remédiation d94348ec)"}):
             self.assertNotEqual(first([pr]).get("kind"), "CI_ROUGE")
 
+    def test_merged_rows_left_with_reception_only_are_not_delegated(self):
+        spec = importlib.util.spec_from_file_location("delegate_engine2", SCRIPT)
+        engine = importlib.util.module_from_spec(spec)
+        sys.modules["delegate_engine2"] = engine
+        self.addCleanup(sys.modules.pop, "delegate_engine2")
+        spec.loader.exec_module(engine)
+        skip = "| SEC-01 | Fusionné #343 ; amélioration CODED des grilles | Recette clavier, mobile ; destinations |"
+        keep = ("| SEC-08 | Fusionné #341 côté Site | Ajouter le filtre KEV au widget |",
+                "| A3 | à coder : extraire le module | Vérifier en Preview |")
+        for row in (skip, "| SEC-05 | Fusionnés #343 ; couverture CODED, recette NOT_RUN | Tri global CTID |",
+                    "| SEC-06 | Fusionné #341 côté Site | FastAPI : avis MSRC, KEV/EPSS |"):
+            self.assertTrue(engine.RECEPTION_ONLY.search(row), row)
+        for row in keep:
+            self.assertFalse(engine.RECEPTION_ONLY.search(row), row)
+
     def test_unreadable_prs_fail_closed(self):
         self.gh(None)
         self.assertIn("ITEM : BLOQUÉ", self.item())
