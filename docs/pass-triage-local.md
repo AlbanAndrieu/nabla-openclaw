@@ -103,7 +103,8 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   seule : la branche et l'arbre du clone ne comptent pas. Ordre : PR `openhands/*` en conflit ou
   rouge, `master` rouge par le code, première tâche OpenSpec ouverte étiquetée `[hors-ligne]` ou
   `[CODE]` (ordre de `openspec/README.md`), puis ligne de roadmap non parquée. Un item dont la branche
-  `openhands/<clé>` a une PR ouverte est sauté ; un item inchangé n'est pas reconfié avant 24 h
+  `openhands/<clé>` a une PR ouverte est sauté, comme une tâche dont une PR ouverte modifie la ligne
+  dans `tasks.md` (devbox) ; `start` applique la même règle ; un item inchangé n'est pas reconfié avant 24 h
   (7 jours pour une ligne de roadmap). PR illisibles : `BLOQUÉ`. La porte mémorise l'item
   (`--ack`) seulement si la conversation existe et n'a pas échoué.
 - **La passe livre sans réception runtime** : PR Draft, `DEPLOYED`/`ACCEPTED` en `NOT_RUN` avec la

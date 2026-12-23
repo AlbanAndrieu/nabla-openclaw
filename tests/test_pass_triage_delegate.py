@@ -117,6 +117,24 @@ class Delegate(unittest.TestCase):
         self.env["PASS_TRIAGE_UNCHANGED_HOURS"] = "0"
         self.assertEqual(self.item(), "ITEM : TASK alerting-2-3")
 
+    def test_task_carried_by_another_engine_is_not_paid_twice(self):
+        # PR devbox : la branche ne nomme pas la tâche, la ligne cochée la désigne.
+        path, src = "openspec/changes/alerting/tasks.md", self.root / "src"
+        self.git(src, "switch", "-qc", "openclaw/roadmap-pass-20261223")
+        (src / path).write_text(TASKS.replace("[ ] 2.1", "[x] 2.1"))
+        self.git(src, "commit", "-qam", "livre 2.1")
+        head = self.git(src, "rev-parse", "HEAD")
+        self.git(src, "switch", "-q", "master")
+        pr = self.pr(7, "openclaw/roadmap-pass-20261223", headRefOid=head, files=[{"path": path}])
+        self.gh([pr])
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-3")
+        # Tête illisible : aucune tâche de ce changement, mais la passe continue ailleurs.
+        self.gh([{**pr, "headRefName": "openclaw/absente"}])
+        self.assertEqual(self.item(), "ITEM : ROADMAP roadmap-h04")
+        # Un fork ne peut pas réserver une tâche.
+        self.gh([{**pr, "isCrossRepository": True}])
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-1")
+
     def test_only_the_worker_own_red_pr_is_repaired_and_once_per_head(self):
         red = {"statusCheckRollup": [{"name": "pre-commit", "conclusion": "FAILURE"}]}
         self.gh([self.pr(8, "feat/humain", **red), self.pr(9, "openhands/x", isCrossRepository=True, **red)])
