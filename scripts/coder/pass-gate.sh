@@ -9,10 +9,17 @@
 # Variables : PASS_TRIAGE (moteur, défaut : devbox-pass-triage.py voisin), PASS_GATE_MODEL (force),
 #   PASS_GATE_CODE_MODEL (défaut opus), PASS_GATE_LIGHT_MODEL (défaut sonnet),
 #   PASS_GATE_PERMISSION_MODE (défaut auto), PASS_GATE_LOG_DIR (défaut ~/w/nabla-ops/logs),
-#   PASS_GATE_DRY_RUN=1 (n'appelle pas claude).
+#   PASS_GATE_DRY_RUN=1 (n'appelle aucun modèle).
+# Moteur (décision du propriétaire du 23/12 : « Le moteur doit etre openhands ») :
+#   PASS_GATE_RUNNER=openhands (défaut) : openhands-pass.py, LLM LiteLLM, ni Claude ni Sonnet ; puis
+#   porte de qualité locale (CPU) sur la tête de la PR livrée, verdict commenté sur la PR.
+#   PASS_GATE_QUALITY_CMD (défaut : mise run agent-pre-push, sinon just test), PASS_GATE_QUALITY_TIMEOUT (2400 s).
+#   PASS_GATE_RUNNER=claude : ancien moteur, sur demande explicite seulement.
 set -euo pipefail
 
 clone=$(cd "${1:?usage: pass-gate.sh <clone>}" && pwd)
+# Portes des dépôts (just, mise, node) : shims mise même sous cron ou dans un shell sans profil.
+[[ -d ${HOME}/.local/share/mise/shims ]] && PATH=${HOME}/.local/share/mise/shims:${PATH}
 repo=$(basename "${clone}")
 engine=${PASS_TRIAGE:-$(dirname "$(readlink -f "$0")")/devbox-pass-triage.py}
 logdir=${PASS_GATE_LOG_DIR:-${HOME}/w/nabla-ops/logs}
@@ -38,6 +45,13 @@ if [[ ${pre} == "PRECHECK : IDLE"* ]]; then
   exit 0
 fi
 
+# Moteur OpenHands : le clone local ne sert qu'au triage (l'agent travaille dans son propre clone).
+# S'il est propre, le recaler sur une branche locale de triage à la base, jamais poussée.
+if [[ ${PASS_GATE_RUNNER:-openhands} == openhands && -z $(git -C "${clone}" status --porcelain 2>/dev/null) ]] &&
+  git -C "${clone}" fetch -q --prune origin 2>>"${log}"; then
+  default=$(git -C "${clone}" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/master)
+  git -C "${clone}" switch -q -C "pass-triage/${repo}" "${default}" 2>>"${log}" || true
+fi
 out=$(python3 "${engine}" start --root "${clone}" 2>&1) || true
 printf '%s\n' "${out}" >>"${log}"
 item=$(grep -m1 '^ITEM : ' <<<"${out}" || true)
@@ -45,6 +59,77 @@ item=$(grep -m1 '^ITEM : ' <<<"${out}" || true)
 if [[ -z ${item} || ${item} == "ITEM : BLOQUÉ"* || ${item} == "ITEM : BLOCAGE_CACHE"* ]]; then
   note "pas d'ITEM exploitable, modèle non appelé"
   exit 0
+fi
+
+if [[ ${PASS_GATE_RUNNER:-openhands} == openhands ]]; then
+  slug=$(git -C "${clone}" remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##' || true)
+  task=${logdir}/pass-gate-${repo}-${stamp}.task.txt
+  {
+    cat <<EOF
+Passe ${repo} ${stamp} du dépôt GitHub ${slug}, langue : français. Personne ne répond : ne poser aucune
+question, décider et finir. But : livrer du code testé, au moindre coût.
+1. git clone --depth 50 --no-recurse-submodules https://github.com/${slug} (GITHUB_TOKEN) ; reprendre la
+   branche de la PR visée par l'ITEM, sinon créer openhands/pass-$(date +%Y%m%d) depuis la branche par
+   défaut. Lire AGENTS.md. Avant de modifier une PR, poser le label claim:openhands-${stamp} (gh pr edit
+   --add-label) et sauter la PR si elle porte déjà un autre label claim: récent.
+2. Conteneur : 2 CPU, 4 Gio partagés avec l'agent, sortie réseau vers GitHub seulement. Tests ciblés
+   uniquement (timeout 600 ; Python : /home/openhands/workspace/.nabla/venv-test/bin/python -m pytest -q,
+   unittest ou node --test selon le dépôt) ; jamais d'installation de paquets ni la suite complète :
+   la porte complète tourne sur la workstation après ta passe et commente la PR. Lire par plages
+   (grep -n, sed -n), jamais un fichier entier de plus de 300 lignes.
+3. Réception runtime (TrueNAS, SSH, déploiement, matériel) : jamais possible ici et jamais bloquante.
+   Livrer le prochain pas codable (garde, test négatif, script check/apply, contrat hors ligne, fiche de
+   recette avec la commande exacte) ; réception NOT_RUN.
+4. Décision du propriétaire : jamais bloquante. La challenger (vraiment nécessaire ? quel défaut
+   réversible ?), appliquer ce défaut s'il existe, sinon la noter dans la PR sous « Décisions
+   différées » une seule fois et passer à la suite.
+5. Relecture : avant de pousser, lancer une sous-conversation (start_child_conversation, isolation
+   worktree) qui relit le diff, relance les tests ciblés et répond OK ou la liste des défauts ; corriger.
+6. Un commit par changement, message conventionnel ; pousser ; ouvrir ou compléter la PR Draft (Résumé,
+   Preuves, Risque de fusion, CODED/TESTED, DEPLOYED/ACCEPTED NOT_RUN). Pousser même sans réception.
+Interdits : merge, PR Ready, push sur la branche par défaut, contourner un hook, afficher un secret.
+Réponse finale : URL de la PR (ou AUCUNE_PR et la raison), une ligne par élément, décisions différées.
+
+Triage (fait sur la workstation, ne pas le relancer) :
+${out}
+
+Résultat des commandes du triage :
+EOF
+    grep -E '^COMMAND : ' <<<"${out}" | while IFS= read -r line; do
+      printf -- '--- %s\n' "${line#COMMAND : }" | cut -c1-200
+      (cd "${clone}" && timeout 60 bash -c "${line#COMMAND : }" 2>&1 | head -c 3000) || true
+      printf '\n'
+    done
+  } >"${task}"
+  note "passe confiée à OpenHands (${task})"
+  if [[ ${PASS_GATE_DRY_RUN:-} == 1 ]]; then
+    note "DRY_RUN, OpenHands non appelé"
+    exit 0
+  fi
+  rc=0
+  python3 "${PASS_GATE_OPENHANDS:-$(dirname "$(readlink -f "$0")")/openhands-pass.py}" "${task}" --tag "repo=${repo}" --tag "run=${stamp}" \
+    >>"${log}" 2>&1 || rc=$?
+  # Porte complète sur le CPU local (gratuit) : le pod n'a ni les outils ni le réseau pour la faire.
+  pr=$(grep -oE "https://github\.com/${slug}/pull/[0-9]+" "${log}" | tail -1 || true)
+  if [[ -n ${pr} && -z $(git -C "${clone}" status --porcelain) ]]; then
+    head=$(gh pr view "${pr}" --json headRefName --jq .headRefName)
+    back=$(git -C "${clone}" symbolic-ref --quiet --short HEAD || git -C "${clone}" rev-parse HEAD)
+    git -C "${clone}" fetch -q origin "${head}" && git -C "${clone}" switch -q --detach FETCH_HEAD
+    sha=$(git -C "${clone}" rev-parse --short HEAD)
+    quality=${PASS_GATE_QUALITY_CMD:-}
+    if [[ -z ${quality} ]]; then
+      if (cd "${clone}" && mise tasks ls 2>/dev/null | grep -q '^agent-pre-push'); then quality="mise run agent-pre-push"
+      elif [[ -f ${clone}/justfile ]]; then quality="just test"; fi
+    fi
+    qrc=0
+    (cd "${clone}" && timeout "${PASS_GATE_QUALITY_TIMEOUT:-2400}" bash -c "${quality:-true}") >"${log%.log}.quality.log" 2>&1 || qrc=$?
+    git -C "${clone}" switch -q "${back}" 2>/dev/null || git -C "${clone}" switch -q --detach "${back}"
+    verdict=PASS; ((qrc == 0)) || verdict="FAIL (rc=${qrc})"
+    note "porte locale ${verdict} sur ${sha} : ${quality:-aucune}"
+    gh pr comment "${pr}" --body "Porte locale de la workstation \`${quality:-aucune}\` : **${verdict}** sur \`${sha}\`.
+$( ((qrc == 0)) || { echo; echo '```'; grep -E 'FAIL|Error|error:|❌' "${log%.log}.quality.log" | head -15; echo '```'; })" >/dev/null 2>>"${log}" || true
+  fi
+  exit "${rc}"
 fi
 
 if [[ -n ${PASS_GATE_MODEL:-} ]]; then

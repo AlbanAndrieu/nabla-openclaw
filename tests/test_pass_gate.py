@@ -27,7 +27,9 @@ class PassGate(unittest.TestCase):
         claude.write_text("#!" + sys.executable + "\nimport os,sys\nopen(os.environ['FAKE_CALLS'],'a').write(' '.join(sys.argv[1:])+'\\n')\n")
         claude.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PASS_TRIAGE": str(engine),
-                    "PASS_GATE_LOG_DIR": str(self.work / "logs"), "FAKE_CALLS": str(self.calls)}
+                    "PASS_GATE_LOG_DIR": str(self.work / "logs"), "FAKE_CALLS": str(self.calls),
+                    # Les tests historiques visent l'ancien moteur ; OpenHands a les siens plus bas.
+                    "PASS_GATE_RUNNER": "claude"}
         for k in ("PASS_GATE_MODEL", "PASS_GATE_DRY_RUN"):
             self.env.pop(k, None)
 
@@ -66,6 +68,37 @@ class PassGate(unittest.TestCase):
 
     def test_conflict_goes_to_the_light_model(self):
         self.assertIn("--model sonnet", self.gate("", "ITEM : CONFLIT_BRANCHE : cd x"))
+
+
+
+class OpenHandsRunner(PassGate):
+    """Moteur par défaut depuis le 23/12 : ni Claude ni Sonnet, consigne autonome, porte locale."""
+
+    def setUp(self):
+        super().setUp()
+        self.env.pop("PASS_GATE_RUNNER")
+        fake = self.work / "openhands-pass.py"
+        fake.write_text("import os,shutil,sys\nshutil.copy(sys.argv[1], os.environ['FAKE_CALLS']+'.task')\n"
+                        "print('OPENHANDS_CONVERSATION=c1\\nOPENHANDS_STATUS=finished\\nAUCUNE_PR : rien')\n")
+        self.env["PASS_GATE_OPENHANDS"] = str(fake)
+
+    def test_roadmap_item_goes_to_the_code_model(self):
+        calls = self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : x\nCOMMAND : echo contenu-item")
+        self.assertEqual(calls, "", "claude ne doit jamais être appelé")
+        task = Path(f"{self.calls}.task").read_text()
+        self.assertIn("contenu-item", task)
+        self.assertIn("jamais bloquante", task)
+        self.assertIn("start_child_conversation", task)
+        self.assertIn("Interdits : merge", task)
+
+    def test_expired_auth_is_reported_for_the_owner(self):
+        self.skipTest("propre au moteur claude")
+
+    def test_pass_is_logged_as_stream_json_with_a_cost_summary(self):
+        self.skipTest("propre au moteur claude")
+
+    def test_conflict_goes_to_the_light_model(self):
+        self.skipTest("propre au moteur claude : OpenHands n'a qu'un profil")
 
 
 if __name__ == "__main__":
