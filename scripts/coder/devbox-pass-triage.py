@@ -495,10 +495,10 @@ def parse_failed_log(log):
                 name = re.match(r"not ok \d+ - (.+)", tests[-1]["line"])
                 tests[-1]["node"] = location[1] + "::" + name[1] if name else None
                 continue
-            if re.search(r"##\[error\]|[Ee]rror:|command not found|not accessible|SC\d{4}", msg) and 'echo "' not in msg:
+            if re.search(r"##\[error\]|[Ee]rror:|command not found|not accessible|SC\d{4}|❌|\bQG_[A-Z_]+:", msg) and 'echo "' not in msg:
                 if msg[:220] not in errors:
                     errors.append(msg[:220])
-        elif re.search(r"##\[error\]|[Ee]rror:|command not found|not accessible|SC\d{4}", msg) and 'echo "' not in msg:
+        elif re.search(r"##\[error\]|[Ee]rror:|command not found|not accessible|SC\d{4}|❌|\bQG_[A-Z_]+:", msg) and 'echo "' not in msg:
             if msg[:220] not in errors:
                 errors.append(msg[:220])
     return tests[:3], errors[:5]
@@ -734,6 +734,13 @@ def master_ci(clone, base_branch="master", required=()):
             code, log = run(["gh", "run", "view", str(r["databaseId"]), "--log-failed"], clone, 45)
             if code == 0:
                 tests, errors = parse_failed_log(log)
+                if not tests and all("Process completed with exit code" in e for e in errors):
+                    # Étape fautive en continue-on-error (porte agent du site, 23/12) : verte pour GitHub,
+                    # --log-failed ne garde que le `exit 1` de l'étape d'application. Lire le job entier.
+                    full_code, full = run(["gh", "run", "view", str(r["databaseId"]), "--log"], clone, 60)
+                    if full_code == 0:
+                        tests, more = parse_failed_log(full)
+                        errors = [e for e in more if "❌" in e or "QG_" in e] or more or errors
                 cause = ci_cause(r["workflowName"], errors, tests)
             else:
                 cause = "CODE"  # red is known even if its log is inaccessible

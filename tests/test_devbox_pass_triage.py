@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +73,23 @@ class Parsing(unittest.TestCase):
         self.assertEqual(tests, [{"line": f"FAILED {NODE} - AssertionError: 17537 > 16000", "node": NODE},
                                  {"line": "not ok 3 - renders the price", "node": None}])
         self.assertEqual(errors, ["##[error]SC2129: Consider using { cmd1; cmd2; } >> file"])
+
+    def test_continue_on_error_step_is_read_from_the_full_job_log(self):
+        failed = "quality\tEnforce\t2026-12-23T16:58:00.0000000Z ##[error]Process completed with exit code 1."
+        full = ("quality\tRun gate\t2026-12-23T16:57:00.0000000Z Error: only a warning\n"
+                "quality\tRun gate\t2026-12-23T16:57:01.0000000Z ❌ QG_LARGE_DELETION: public/wireframe.css was deleted\n"
+                + failed)
+        calls = []
+        def fake_run(cmd, *_):
+            calls.append(cmd)
+            return 0, full if "--log" in cmd else failed
+        runs = [{"workflowName": "CI", "conclusion": "failure", "databaseId": 7, "headSha": "abc", "status": "completed"}]
+        with mock.patch.object(triage, "ref", return_value="abc"), mock.patch.object(triage, "ci_sha", return_value="abc"), \
+                mock.patch.object(triage, "gh_json", return_value=runs), mock.patch.object(triage, "run", fake_run):
+            issues = triage.master_ci(Path("."))
+        self.assertEqual(issues[0]["errors"], ["❌ QG_LARGE_DELETION: public/wireframe.css was deleted"])
+        self.assertEqual(issues[0]["cause"], "CODE")
+        self.assertIn("--log", calls[-1])
 
     def test_ci_cause_separates_code_from_owner_actions(self):
         # 29/11: bash 3.2 mapfile (code), SC2129 in a workflow, Semantic Release without permission.
