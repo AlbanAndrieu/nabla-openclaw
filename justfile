@@ -95,6 +95,11 @@ pass-scorecard footer="" dir="~/w/nabla-ops/logs/openclaw-scorecard":
 coder-backups *repos:
     python3 scripts/coder/backup-index.py {{repos}}
 
+# Diagnostic d'un job coder en timeout (Workstation, lecture seule) : saturation TrueNAS,
+# repli local, appel bloqué avant le relais. Commande donnée par l'alerte du heartbeat.
+coder-timeout-diag start minutes="30":
+    python3 scripts/coder/job-timeout-diag.py --start "{{start}}" --minutes {{minutes}}
+
 # TrueNAS Gateway restart between coder passes only: check (read-only, default) or apply.
 truenas-restart-gateway mode="check":
     scripts/coder/restart-gateway-truenas.sh {{mode}}

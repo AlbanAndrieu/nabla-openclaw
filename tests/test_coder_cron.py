@@ -41,7 +41,7 @@ class CoderCron(unittest.TestCase):
         # skipped the runner and made up its summary); 15/12: the referee too (9-27 s, 43 output tokens,
         # no cache read: the same REFEREE_READY SHA copied from its session for a week).
         # 05/12 13:43: codex without reasoning stopped after the clone; its jobs run with thinking medium.
-        self.assertIn('[[ $model == */gpt-5.3-codex || $model == */claude-sonnet-5-5 || $model == */gpt-6-astra ]] && thinking=medium', script)
+        self.assertIn('[[ $model == */gpt-5.3-codex || $model == */gpt-6-astra ]] && thinking=medium', script)
         self.assertIn("${thinking:+--thinking $thinking}", script)
         self.assertEqual(overrides, {NAME: "litellm-coder/gpt-4.1",  # 05/12: no codex credit, weaker-model check
                                      # 20/12: Claude no longer answers on the relay; Astra served these jobs by fallback.
@@ -58,9 +58,20 @@ class CoderCron(unittest.TestCase):
             # Without `reasoning: true`, OpenClaw sends no reasoning_effort and --thinking does nothing.
             # gpt-4.1 gets no --thinking (only codex and Claude do), so it needs no reasoning flag.
             entry = next(m for m in seed["models"]["providers"][provider]["models"] if m["id"] == model)
-            if model in ("gpt-5.3-codex", "claude-sonnet-5-5", "gpt-6-astra"):
+            if model in ("gpt-5.3-codex", "gpt-6-astra"):
                 self.assertTrue(entry.get("reasoning"), model)
         self.assertIn("${model:+--model $model}", script)
+
+    def test_devbox_never_runs_on_claude(self):
+        # Propriétaire, 23/12 : pas de Claude pour la devbox ; `claude -p` reste dans pass-gate.sh (#121).
+        # Le 19/12, l'audit encore déployé sur claude-sonnet-5-5 n'a produit aucune dépense ni réponse.
+        script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
+        seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))
+        code = "\n".join(l.split("#", 1)[0] for l in script.splitlines())
+        self.assertNotIn("claude", code.lower())
+        coder = [m["id"] for m in seed["models"]["providers"]["litellm-coder"]["models"]]
+        allow = seed["agents"]["defaults"]["modelPolicy"]["allow"]
+        self.assertFalse([m for m in coder + allow if "claude" in m.lower()])
 
     def test_message_keeps_the_guardrails(self):
         message = (ROOT / f"policies/cron/{NAME}.message.md").read_text(encoding="utf-8")

@@ -201,8 +201,20 @@ export function failingCoderJobs(jobs) {
       // Première phrase seulement : la suite des erreurs OpenClaw est un mode d'emploi (« Check your connection… »).
       const cause = String(job.state.lastError ?? "cause inconnue").split(/\n|(?<=\.)\s/)[0].trim().slice(0, 160);
       return [`coderjobs:${job.id}`, "warn", `Job coder ${jobRef(job.name ?? job.id)} en échec `
-        + `${job.state.consecutiveErrors} fois de suite : ${cause}${/budget/i.test(cause) ? ` · [LiteLLM](${LITELLM_UI})` : ""}`];
+        + `${job.state.consecutiveErrors} fois de suite : ${cause}${/budget/i.test(cause) ? ` · [LiteLLM](${LITELLM_UI})` : ""}`
+        + timeoutDiag(job, cause)];
     });
+}
+
+// 23/12 : quatre timeouts de security-audit-daily (« last phase: model-call-started ») ont demandé
+// une vingtaine d'appels d'outils pour séparer saturation TrueNAS, repli local et appel bloqué ;
+// l'alerte donne la commande Workstation qui refait ce recoupement sur la fenêtre du dernier run.
+export function timeoutDiag(job, cause) {
+  const at = job.state?.lastRunAtMs;
+  if (!/timed out/i.test(cause) || !Number.isFinite(at)) return "";
+  const start = new Date(at).toLocaleString("sv-SE", { timeZone: "Europe/Paris" }).slice(0, 16);
+  const minutes = Math.ceil((job.payload?.timeoutSeconds ?? 1800) / 60);
+  return ` · diagnostic : \`just coder-timeout-diag "${start}" ${minutes}\``;
 }
 
 // execFile's message is the command line; the cause is the CLI's first stderr line.
