@@ -102,6 +102,10 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   Hors de l'app, `claude -p` a besoin d'un jeton longue durée : `claude setup-token` par le
   propriétaire, `CLAUDE_CODE_OAUTH_TOKEN=…` dans `~/.config/agent-pass/env` (0600), lu par les
   deux portes ; sans lui la passe échoue et le journal l'indique (`AUTH à faire par le propriétaire`).
+  Chaque passe est journalisée en `stream-json` (`pass-gate-<dépôt>-<horodatage>.jsonl`) ; le
+  `.log` voisin reçoit le résumé de `scripts/coder/pass-cost.py` (tours, outils, tokens, coût,
+  sorties d'outil les plus lourdes, commandes répétées) puis le compte rendu : c'est la mesure
+  à lire avant d'optimiser une passe, sans relire la transcription.
 - **Réserver avant de modifier une PR** : `pass-triage claim <dépôt> <PR>` pose le label
   `claim:<propriétaire>` (session Claude Code, `PASS_TRIAGE_OWNER` ou nom d'hôte) ; code 3 =
   réservée ailleurs, la sauter. `start` classe une PR réservée par un autre `RÉSERVÉE` et ne
