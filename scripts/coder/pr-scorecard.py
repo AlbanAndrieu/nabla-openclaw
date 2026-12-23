@@ -93,7 +93,7 @@ def spend_query(prs: list[dict]) -> str:
         "select w.pr, s.model_group, count(*), coalesce(sum(s.prompt_tokens),0), coalesce(sum(s.completion_tokens),0), "
         "round(coalesce(sum(s.spend),0)::numeric, 4) "
         "from w join \"LiteLLM_SpendLogs\" s on s.\"startTime\" between w.t - interval '30 minutes' and w.t "
-        "join \"LiteLLM_VerificationToken\" v on v.token = s.api_key and v.key_alias = 'openclaw-coder' "
+        "join \"LiteLLM_VerificationToken\" v on v.token = s.api_key and v.key_alias = 'openclaw-pass' "
         "group by 1, 2 order by 1, 3 desc;\n")
 
 

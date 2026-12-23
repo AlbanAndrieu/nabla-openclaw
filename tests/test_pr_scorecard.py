@@ -53,7 +53,7 @@ class Scorecard(unittest.TestCase):
         out = "nabla-compose#1|gpt-6-astra|20|700|20|1.5\nnabla-compose#1|gpt-4.1|3|100|5|0.1\nbad line\n"
         self.assertEqual(sc.parse_spend(out)["nabla-compose#1"],
                          {"model": "gpt-6-astra", "requests": 23, "tokens_in": 800, "tokens_out": 25, "usd": 1.6})
-        self.assertIn("key_alias = 'openclaw-coder'", sc.spend_query([{"repo": "r", "number": 1, "createdAt": "2026-12-20T01:00:00Z"}]))
+        self.assertIn("key_alias = 'openclaw-pass'", sc.spend_query([{"repo": "r", "number": 1, "createdAt": "2026-12-20T01:00:00Z"}]))
 
     def test_trend_compares_last_week_with_the_previous_one(self):
         now = datetime(2026, 12, 20, tzinfo=timezone.utc)

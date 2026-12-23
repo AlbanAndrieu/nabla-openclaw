@@ -43,7 +43,7 @@
   "model": {
     "provider": "litellm-coder",
     "model": "gpt-6-astra",
-    "key_alias": "openclaw-coder",
+    "key_alias": "openclaw-pass",
     "budget": "11 USD per 7 days (10 EUR per week, nabla-compose provision-openclaw-litellm-keys.py)",
     "key_secret_provider": "litellm-coder-key",
     "key_file": "/home/node/.openclaw/credentials/litellm/coder.key"
