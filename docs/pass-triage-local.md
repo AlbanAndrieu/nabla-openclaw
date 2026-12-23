@@ -115,6 +115,9 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
   La porte refuse un lanceur sans garde anti-Claude (code 3). Une seule conversation à la fois,
   tous dépôts confondus. Le `.log` reçoit modèle, statut, `OPENHANDS_COST_USD` et
   `LIVRAISON=<PR>` (`AUCUN_COMMIT` si une PR à réparer n'a pas reçu de commit) ; la consigne est dans le `.txt` voisin. `PASS_GATE_DRY_RUN=1` n'écrit qu'elle.
+- Budget : sous 2 USD de solde sur la clé LiteLLM `openhands` (`PASS_GATE_MIN_USD`, lu dans Prometheus), la porte
+  n'appelle pas OpenHands et garde l'item. Un essai par 24 h reste permis, car LiteLLM ne rafraîchit parfois le
+  solde d'une clé remise à zéro qu'à son premier appel. Solde illisible : la passe a lieu, `NOT_RUN` au journal.
 - **Mode local manuel** (`start`/`check`/`report`) : `PASS_TRIAGE_PUSH=1` autorise la publication de la
   branche dès la porte L3 verte (#125). `pass-cost.py` résume un journal JSON de Codex ou de Claude.
 - **Bascule de nabla-compose** : remplacer dans la crontab
