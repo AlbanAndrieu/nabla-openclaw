@@ -132,6 +132,22 @@ class PassGate(unittest.TestCase):
         self.assertEqual(self.gate(rc=2), "")
         self.assertIn("refusé", self.log)
 
+    def test_default_launcher_comes_from_reviewed_master_not_the_worktree(self):
+        compose = self.work / "compose"
+        g = lambda *a: subprocess.run(["git", "-C", str(compose), *a], check=True, capture_output=True)
+        talos = compose / "scripts/talos"
+        talos.mkdir(parents=True)
+        (talos / "start-openhands-task.sh").write_text(self.launcher.read_text())
+        g("init", "-q", "-b", "master")
+        g("-c", "user.email=t@e.invalid", "-c", "user.name=t", "commit", "-qam", "x", "--allow-empty")
+        g("add", "."); g("-c", "user.email=t@e.invalid", "-c", "user.name=t", "commit", "-qm", "launcher")
+        g("update-ref", "refs/remotes/origin/master", "HEAD")
+        (talos / "start-openhands-task.sh").write_text("# arbre de travail sans garde\n")
+        self.env.pop("PASS_GATE_LAUNCHER")
+        self.env["NABLA_COMPOSE_DIR"] = str(compose)
+        self.assertIn("ITER=60", self.gate())
+        self.assertIn("task_tracker", self.calls.read_text())  # consigne d'économie transmise
+
     def test_gate_has_no_claude_runner(self):
         source = GATE.read_text()
         for word in ("claude -p", "PASS_GATE_MODEL", "PASS_GATE_CODE_MODEL", "sonnet"):
