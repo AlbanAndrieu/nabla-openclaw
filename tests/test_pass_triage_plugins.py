@@ -71,7 +71,7 @@ class PluginFlow(unittest.TestCase):
         self.f.sha = self.f.git(self.clone, "rev-parse", "HEAD")
         self.gh()
 
-    def gh(self, prs=(), conclusion="success", workflows=("Python package", "Production Smoke")):
+    def gh(self, prs=(), conclusion="success", workflows=("Master red remediation",)):
         self.f.data.write_text(json.dumps({"prs": list(prs), "runs": [
             {"workflowName": name, "status": "completed", "conclusion": conclusion,
              "databaseId": i + 1, "headSha": self.f.sha} for i, name in enumerate(workflows)]}))
@@ -114,7 +114,7 @@ class PluginFlow(unittest.TestCase):
         self.assertIn("NO_REPLY : interdit", report)
 
     def test_missing_required_master_workflow_never_green(self):
-        self.gh(workflows=("Python package",))
+        self.gh(workflows=("Semantic Release",))
         self.assertIn("ITEM : CI_NON_VÉRIFIÉE", self.tool("start")[1])
         out = self.tool("report")[1]
         self.assertNotIn("CI master : verte", out)
@@ -122,7 +122,7 @@ class PluginFlow(unittest.TestCase):
 
     def test_report_rechecks_required_workflows(self):
         self.tool("start")
-        self.gh(workflows=("Python package",))
+        self.gh(workflows=("Semantic Release",))
         out = self.tool("report")[1]
         self.assertIn("CI master : UNVERIFIED", out)
         self.assertIn("NO_REPLY : interdit", out)

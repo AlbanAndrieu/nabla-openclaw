@@ -122,7 +122,9 @@ PLUGINS = {
 }
 # Native FastAPI parity policy belongs to the engine, not the facts-only plugin.
 FASTAPI_PILOT = "fastapi-roadmap-v1"
-FASTAPI_REQUIRED_MASTER = frozenset(("Python package", "Production Smoke"))
+# 23/12 : fastapi-sample ne lance plus sur master que `Master red remediation`, qui rejoue les portes
+# Python, CodeQL et Production Smoke après chaque fusion (REQUIRED_MASTER_RUNS de son CLI natif).
+FASTAPI_REQUIRED_MASTER = frozenset(("Master red remediation",))
 FASTAPI_L1_DOCS = "just docs-links"
 FASTAPI_L1_UI = "just ui-quick"
 FASTAPI_L2 = "bash scripts/agent-quality-gate.sh --fix"
@@ -1407,7 +1409,9 @@ def choose_item(repo, st, chk):
         rm["next"] = target
     else:
         target = rm.get("next")
-    task = None if st.get("plugin") else code_task(repo, st, done)
+    # Une tâche OpenSpec `[CODE]` libre passe avant la priorité de l'extension, comme dans le CLI natif
+    # de fastapi-sample (23/12) : sinon le pilote reproposait H17, dont seule la recette reste.
+    task = code_task(repo, st, done)
     if task:
         st["code_task"] = task
         return (f"CODE : `{task['id']}` : {task['title']} ; lire `{task['source']}:{task['line']}`, puis la proposition et la spec "

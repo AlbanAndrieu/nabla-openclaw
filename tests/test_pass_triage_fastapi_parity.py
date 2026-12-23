@@ -35,6 +35,8 @@ class CrossRepoParity(unittest.TestCase):
         f.setUp()
         self.addCleanup(f.doCleanups)
         f.url.write_text("https://github.com/AlbanAndrieu/fastapi-sample.git")
+        # Le CLI natif écarte 24 h un item déjà proposé : chaque test le relit plusieurs fois.
+        f.env["AGENT_PASS_UNCHANGED_HOURS"] = "0"
         for path in (ADAPTER, NATIVE, ROADMAP):
             dest = f.clone / path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +63,7 @@ else: sys.exit(1)
         f.git(f.clone, "fetch", "-q", "origin", "master")
         f.sha = f.git(f.clone, "rev-parse", "HEAD")
 
-    def evidence(self, *, workflows=("Python package", "Production Smoke"), conclusion="success", pr=False, red=False):
+    def evidence(self, *, workflows=("Master red remediation",), conclusion="success", pr=False, red=False):
         f = self.f
         prs = []
         if pr:
@@ -97,9 +99,22 @@ else: sys.exit(1)
         self.assertIn("NO_REPLY : interdit", self.common("report"))
 
     def test_actual_roadmap(self):
+        # La roadmap réelle évolue (H05 ACCEPTED le 18/12) : les deux moteurs doivent nommer le même item.
         self.commit_base()
         self.evidence()
-        self.assert_selection("H05", "ROADMAP : traite l'item `H05`")
+        item = next(line for line in self.native("start").splitlines() if line.startswith("ITEM="))[5:]
+        self.assertIn(item, ("H05", "H17"))
+        self.assert_selection(item, f"ROADMAP : traite l'item `{item}`")
+
+    def test_free_openspec_code_task_comes_first(self):
+        change = self.f.clone / "openspec/changes/auth-h16"
+        change.mkdir(parents=True)
+        (change / "tasks.md").write_text("- [x] 1.1 [CODE] Fait\n- [ ] 1.2 [CODE] Tester le refus\n")
+        (self.f.clone / "openspec/README.md").write_text("| H16 | [b](changes/auth-h16/tasks.md) |\n")
+        self.commit_base()
+        self.evidence()
+        self.assertIn("TACHE=openspec/changes/auth-h16/tasks.md : 1.2 Tester le refus", self.native("start"))
+        self.assert_selection("CODE", "CODE : `auth-h16 1.2`")
 
     def test_accepted_h05_advances(self):
         (self.f.clone / ROADMAP).write_text("## P0 — Priorités\n| H05 | ACCEPTED | preuve |\n| H17 | CODED | preuve |\n")
@@ -115,7 +130,7 @@ else: sys.exit(1)
 
     def test_missing_required_master(self):
         self.commit_base()
-        self.evidence(workflows=("Python package",))
+        self.evidence(workflows=("Semantic Release",))
         self.assert_selection("MASTER_EVIDENCE", "CI_NON_VÉRIFIÉE")
         self.assertNotIn("CI master : verte", self.common("report"))
 
