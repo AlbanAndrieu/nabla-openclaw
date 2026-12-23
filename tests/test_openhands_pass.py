@@ -1,0 +1,75 @@
+"""Tests hermétiques de scripts/coder/openhands-pass.py (aucun appel réseau)."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import unittest
+
+SPEC = importlib.util.spec_from_file_location("openhands_pass", Path(__file__).resolve().parents[1] / "scripts/coder/openhands-pass.py")
+oh = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(oh)
+
+
+class Guard(unittest.TestCase):
+    def run_guard(self, text):
+        return subprocess.run(["bash", "-c", oh.guard_command()], input=text, text=True).returncode
+
+    def test_forbidden_commands_are_blocked(self):
+        # 23/12 16:10 : un pip install dans le canvas a rendu l'agent-server muet.
+        for cmd in ("pip install .", "uv pip install x", "gh pr merge 3", "git commit --no-verify",
+                    "git push origin master", "git push origin HEAD:main",
+                    "git remote set-url origin https://${GITHUB_TOKEN}@github.com/o/r.git"):
+            self.assertEqual(self.run_guard('{"command": "%s"}' % cmd), 2, cmd)
+
+    def test_normal_commands_pass(self):
+        for cmd in ("echo ok", "git push -u origin openhands/pass-20261223", "gh pr create --draft --base master"):
+            self.assertEqual(self.run_guard('{"command": "%s"}' % cmd), 0, cmd)
+
+
+class Payload(unittest.TestCase):
+    def test_conversation_uses_the_profile_budget_hook_and_lookup_secrets(self):
+        body = oh.build_conversation("p1", "k", 120, 3.0, {"repo": "x"})
+        self.assertEqual(body["agent_profile_id"], "p1")
+        self.assertNotIn("agent_settings", body)  # exclusif avec agent_profile_id (HTTP 422 constaté)
+        self.assertNotIn("initial_message", body)  # le goal démarre la conversation (sinon HTTP 409)
+        self.assertEqual(body["max_budget_per_run"], 3.0)
+        self.assertEqual(body["hook_config"]["pre_tool_use"][0]["matcher"], "terminal")
+        self.assertEqual(body["secrets"]["GH_TOKEN"]["kind"], "LookupSecret")
+
+    def test_goal_requires_a_delivered_pr_or_a_reason(self):
+        goal = oh.build_goal("faire X", 3)
+        self.assertIn("AUCUNE_PR", goal["objective"])
+        self.assertEqual(goal["max_iterations"], 3)
+
+    def test_summary_sums_cost_over_models(self):
+        state = {"execution_status": "finished", "stats": {"usage_to_metrics": {
+            "default": {"model_name": "litellm_proxy/coder", "accumulated_cost": 0.03},
+            "child": {"model_name": "litellm_proxy/coder", "accumulated_cost": 0.02}}}}
+        self.assertEqual(oh.summary(state), ("finished", 0.05, "litellm_proxy/coder"))
+
+
+class Automation(unittest.TestCase):
+    def test_pass_is_a_cron_prompt_automation_on_the_coder_profile(self):
+        spec = importlib.util.spec_from_file_location("auto", Path(__file__).resolve().parents[1] / "scripts/coder/openhands-automation.py")
+        auto = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(auto)
+        want = auto.desired("nabla-compose", "17 */4 * * *", 1800)
+        self.assertEqual(want["trigger"], {"type": "cron", "schedule": "17 */4 * * *", "timezone": "Europe/Paris"})
+        self.assertEqual(want["repos"], [{"url": "https://github.com/AlbanAndrieu/nabla-compose", "provider": "github"}])
+        self.assertEqual(want["model"], "coder")
+        self.assertNotIn("<repo>", want["prompt"])
+        self.assertIn("Interdits : merge", want["prompt"])
+
+
+class Launcher(unittest.TestCase):
+    def test_claude_models_are_refused(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/coder/openhands-pass.py"
+        v = subprocess.run(["python3", str(script), "/dev/null"], env={"PATH": "/usr/bin:/bin", "OPENHANDS_MODEL": "litellm_proxy/claude-sonnet-5-5"},
+                           capture_output=True, text=True)
+        self.assertEqual(v.returncode, 2)
+        self.assertIn("modèle Claude refusé", v.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
