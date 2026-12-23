@@ -67,6 +67,22 @@ class Scorecard(unittest.TestCase):
         self.assertEqual(data["last7"]["exécutant:devbox"]["confidence"], 9.0)
         self.assertEqual(data["last7"]["exécutant:openhands"]["confidence"], 3.0)
 
+    def test_sf04_qualification_needs_volume_and_parity(self):
+        dev = {"prs": 15, "confidence": 8.9, "efficiency": 6.3}
+        line = lambda oh: sc.qualification_line({"last7": {"exécutant:openhands": oh, "exécutant:devbox": dev}})  # noqa: E731
+        self.assertIn("QUALIFIÉE", line({"prs": 6, "confidence": 9.0, "efficiency": 6.3}))
+        low = line({"prs": 4, "confidence": 7.2, "efficiency": 4.5})
+        self.assertIn("non qualifiée (4/5 PR OpenHands, confidence 7.2 < 8.9, efficiency 4.5 < 6.3)", low)
+        self.assertIn("non qualifiée (confidence", line({"prs": 9, "confidence": 8.0, "efficiency": 7.0}))
+        self.assertIn("NOT_RUN", sc.qualification_line({"last7": {"exécutant:devbox": dev}}))
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "s.json"
+            self.assertIsNone(triage.qualification_line(f))
+            f.write_text(json.dumps({"lines": {"tout": "x"}}))
+            self.assertIsNone(triage.qualification_line(f))
+            f.write_text(json.dumps({"lines": {"qualification": low}}))
+            self.assertEqual(triage.qualification_line(f), low)
+
     def test_collect_keeps_exact_prefixes_without_duplicates(self):
         pages = {"openclaw/": [{"number": 1, "headRefName": "openclaw/roadmap-pass-1"},
                                {"number": 2, "headRefName": "feat/openclaw/x"}],

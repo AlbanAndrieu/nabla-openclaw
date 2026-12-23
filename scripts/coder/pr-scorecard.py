@@ -202,6 +202,21 @@ def trend_line(data: dict, key: str = "tout") -> str:
             f"efficacité {cur['efficiency']}{delta('efficiency')}, coût {cur['usd']} USD")
 
 
+QUALIF_MIN_PRS = 5
+
+
+def qualification_line(data: dict) -> str:
+    """Critère SF-04 (docs/recettes/sf-04.md) : OpenHands au moins égal à la devbox sur 7 j."""
+    oh, dev = (data.get("last7", {}).get(f"exécutant:{x}") for x in ("openhands", "devbox"))
+    if not oh or not dev:
+        return "Qualification SF-04 : NOT_RUN (aucune PR OpenHands ou devbox sur 7 j)"
+    gaps = [f"{oh['prs']}/{QUALIF_MIN_PRS} PR OpenHands"] if oh["prs"] < QUALIF_MIN_PRS else []
+    gaps += [f"{k} {oh[k]} < {dev[k]}" for k in ("confidence", "efficiency") if oh[k] < dev[k]]
+    verdict = "QUALIFIÉE" if not gaps else "non qualifiée (" + ", ".join(gaps) + ")"
+    return (f"Qualification SF-04 : {verdict} ; openhands {oh['prs']} PR {oh['confidence']}/{oh['efficiency']}, "
+            f"devbox {dev['prs']} PR {dev['confidence']}/{dev['efficiency']}")
+
+
 def collect(since: str) -> list[dict]:
     prs, seen = [], set()
     for repo in REPOS:
@@ -254,6 +269,7 @@ def main() -> int:
         data = trend(history or rows, now)
         # Lignes prêtes pour le rapport de passe (pass-triage les affiche telles quelles, sans calcul).
         data["lines"] = {key: trend_line(data, key) for key in data["last7"]}
+        data["lines"]["qualification"] = qualification_line(data)
         args.trend.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(trend_line(data))
     return 0
