@@ -36,7 +36,10 @@ import urllib.request
 TERMINAL = {"finished", "error", "stuck", "paused", "waiting_for_confirmation"}
 STABLE_POLLS = int(os.environ.get("OPENHANDS_STABLE_POLLS", 3))
 # Refus d'outil (regex sur l'entrée de l'action terminal, JSON sur stdin ; code 2 = bloquer).
-DENY = r"pip3? install|uv (pip|tool) install|gh pr (merge|ready)|--no-verify|push[^\n]*\b(origin\s+)?(HEAD:)?(master|main)\b"
+# 23/12 18:05 : l'agent a mis ${GITHUB_TOKEN} dans l'URL du remote (jeton en clair dans .git/config).
+DENY = (r"pip3? install|uv (pip|tool) install|gh pr (merge|ready)|--no-verify"
+        r"|push[^\n]*\b(origin\s+)?(HEAD:)?(master|main)\b"
+        r"|https://[^ /]*(TOKEN|\$\{?GH|ghp_|github_pat_)[^ /]*@")
 
 
 def guard_command() -> str:

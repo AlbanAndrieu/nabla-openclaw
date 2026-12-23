@@ -18,7 +18,8 @@ class Guard(unittest.TestCase):
     def test_forbidden_commands_are_blocked(self):
         # 23/12 16:10 : un pip install dans le canvas a rendu l'agent-server muet.
         for cmd in ("pip install .", "uv pip install x", "gh pr merge 3", "git commit --no-verify",
-                    "git push origin master", "git push origin HEAD:main"):
+                    "git push origin master", "git push origin HEAD:main",
+                    "git remote set-url origin https://${GITHUB_TOKEN}@github.com/o/r.git"):
             self.assertEqual(self.run_guard('{"command": "%s"}' % cmd), 2, cmd)
 
     def test_normal_commands_pass(self):

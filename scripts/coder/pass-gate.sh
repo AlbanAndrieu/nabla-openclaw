@@ -72,6 +72,10 @@ question, décider et finir. But : livrer du code testé, au moindre coût.
    branche de la PR visée par l'ITEM, sinon créer openhands/pass-$(date +%Y%m%d) depuis la branche par
    défaut. Lire AGENTS.md. Avant de modifier une PR, poser le label claim:openhands-${stamp} (gh pr edit
    --add-label) et sauter la PR si elle porte déjà un autre label claim: récent.
+   Authentification sans jamais écrire le jeton (ni dans une URL ni dans .git/config) :
+   git config user.name openhands-bot ; git config user.email openhands-bot@users.noreply.github.com ;
+   git -c credential.helper='!f(){ echo username=x-access-token; echo password=\$GITHUB_TOKEN; };f' push … ;
+   GH_TOKEN=\$GH_TOKEN gh … (le secret n'est fourni qu'à une commande qui le nomme).
 2. Conteneur : 2 CPU, 4 Gio partagés avec l'agent, sortie réseau vers GitHub seulement. Tests ciblés
    uniquement (timeout 600 ; Python : /home/openhands/workspace/.nabla/venv-test/bin/python -m pytest -q,
    unittest ou node --test selon le dépôt) ; jamais d'installation de paquets ni la suite complète :
@@ -79,7 +83,7 @@ question, décider et finir. But : livrer du code testé, au moindre coût.
    (grep -n, sed -n), jamais un fichier entier de plus de 300 lignes.
 3. Réception runtime (TrueNAS, SSH, déploiement, matériel) : jamais possible ici et jamais bloquante.
    Livrer le prochain pas codable (garde, test négatif, script check/apply, contrat hors ligne, fiche de
-   recette avec la commande exacte) ; réception NOT_RUN.
+   recette docs/recettes/<id-roadmap en minuscules>-<sujet>.md avec la commande exacte) ; réception NOT_RUN.
 4. Décision du propriétaire : jamais bloquante. La challenger (vraiment nécessaire ? quel défaut
    réversible ?), appliquer ce défaut s'il existe, sinon la noter dans la PR sous « Décisions
    différées » une seule fois et passer à la suite.
