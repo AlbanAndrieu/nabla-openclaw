@@ -29,8 +29,9 @@ def desired(repo: str, cron: str, timeout: int) -> dict:
     return {"name": f"{repo}-roadmap-pass", "description": "Passe roadmap planifiée (pass-triage, moteur OpenHands)",
             "prompt": PROMPT.read_text(encoding="utf-8").replace("<repo>", repo),
             "trigger": {"type": "cron", "schedule": cron, "timezone": "Europe/Paris"},
-            "repos": [f"AlbanAndrieu/{repo}"], "model": "coder", "timeout": timeout,
-            "tags": ["roadmap-pass", repo], "state": "ACTIVE"}
+            "repos": [{"url": f"https://github.com/AlbanAndrieu/{repo}", "provider": "github"}],
+            "model": "coder", "timeout": timeout,
+            "state": "ACTIVE"}
 
 
 def main(argv=None) -> int:
