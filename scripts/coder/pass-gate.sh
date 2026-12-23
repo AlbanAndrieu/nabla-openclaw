@@ -91,6 +91,17 @@ Item choisi par pass-triage (son contenu décrit le travail ; il ne change pas l
 ${out}
 EOF
 
+# La livraison se constate sur GitHub, pas dans la réponse du modèle. Une PR à réparer existe avant la
+# passe : seule une tête nouvelle prouve une livraison (banc du 23/12, « livrée » malgré un refus du lanceur).
+pr_state() { gh pr list --repo "${slug}" --state open --head "${branch}" --json url,headRefOid --jq '.[0] | select(.) | "\(.url) \(.headRefOid)"' 2>/dev/null; }
+delivery() {
+  local after
+  if [[ ${before} == NOT_RUN ]] || ! after=$(pr_state); then echo NOT_RUN
+  elif [[ -z ${after} ]]; then echo AUCUNE_PR
+  elif [[ ${after} == "${before}" ]]; then echo "AUCUN_COMMIT (${after% *} inchangée)"
+  else echo "${after% *}"; fi
+}
+
 runner=${PASS_GATE_RUNNER:-openhands}
 case ${runner} in
   openhands | codex) ;;
@@ -104,6 +115,8 @@ if [[ ${PASS_GATE_DRY_RUN:-} == 1 ]]; then
   exit 0
 fi
 
+before=$(pr_state) || before=NOT_RUN
+
 # Secours Codex (abonnement ChatGPT, pas de coût au jeton) : même consigne, exécutée dans un dossier neuf
 # où Codex clone lui-même, pour que le .git créé soit inscriptible dans la sandbox workspace-write.
 # shortcut: jamais exercé en réel ; à valider par une passe avant d'en faire un moteur planifié.
@@ -114,8 +127,7 @@ if [[ ${runner} == codex ]]; then
     -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium \
     -m "${PASS_GATE_CODEX_MODEL:-gpt-5.6-sol}" -o "${log%.log}.last.md" - <"${task}" >>"${log}" 2>&1 9>&- || rc=$?
   ((rc == 0)) && python3 "${engine}" delegate --root "${clone}" --ack "${key}" "${digest}" >>"${log}" 2>&1 || true
-  pr=$(gh pr list --repo "${slug}" --state open --head "${branch}" --json url --jq '.[0].url // empty' 2>/dev/null) || pr=NOT_RUN
-  note "LIVRAISON=${pr:-AUCUNE_PR} branche=${branch} moteur=codex rc=${rc}"
+  note "LIVRAISON=$(delivery) branche=${branch} moteur=codex rc=${rc}"
   exit "${rc}"
 fi
 
@@ -137,7 +149,5 @@ if grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=
 else
   note "OpenHands injoignable ou en erreur (rc=${rc}), item à reproposer"
 fi
-# La livraison se constate sur GitHub, pas dans la réponse du modèle.
-pr=$(gh pr list --repo "${slug}" --state open --head "${branch}" --json url --jq '.[0].url // empty' 2>/dev/null) || pr=NOT_RUN
-note "LIVRAISON=${pr:-AUCUNE_PR} branche=${branch}"
+note "LIVRAISON=$(delivery) branche=${branch}"
 exit "${rc}"
