@@ -34,6 +34,7 @@ import urllib.error
 import urllib.request
 
 TERMINAL = {"finished", "error", "stuck", "paused", "waiting_for_confirmation"}
+STABLE_POLLS = int(os.environ.get("OPENHANDS_STABLE_POLLS", 3))
 # Refus d'outil (regex sur l'entrée de l'action terminal, JSON sur stdin ; code 2 = bloquer).
 DENY = r"pip3? install|uv (pip|tool) install|gh pr (merge|ready)|--no-verify|push[^\n]*\b(origin\s+)?(HEAD:)?(master|main)\b"
 
@@ -146,12 +147,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"OPENHANDS_STATUS=unreachable ({type(error).__name__})")
         return 2
     try:
-        state = {}
+        state, stable = {}, 0
         deadline = time.time() + args.wait_minutes * 60
         while time.time() < deadline:
-            time.sleep(20)
+            time.sleep(30)
             state = canvas.poll(f"/api/conversations/{cid}") or state
-            if state.get("execution_status") in TERMINAL:
+            # Entre deux tours d'audit du goal, la conversation passe brièvement « finished » puis
+            # repart (23/12 17:49 : audit « NOT yet complete », relance) ; l'API n'expose pas l'état du
+            # goal : fin retenue après STABLE_POLLS relevés terminaux consécutifs.
+            stable = stable + 1 if state.get("execution_status") in TERMINAL else 0
+            if stable >= STABLE_POLLS:
                 break
         status, cost, models = summary(state)
         print(f"OPENHANDS_STATUS={status}\nOPENHANDS_COST={cost:.4f} USD modèles={models}")
