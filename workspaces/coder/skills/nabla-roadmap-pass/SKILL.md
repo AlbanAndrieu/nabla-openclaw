@@ -14,8 +14,8 @@ pièges de chaîne d'outils, chemins protégés), dans `<repo>/.agents/skills/<r
 | Exécutant | Triage | Publication |
 |---|---|---|
 | devbox OpenClaw | `/home/coder/bin/pass-triage start <repo>` (sections 1 à 7) | `pass-triage report` |
-| porte Workstation (`agent-pass-gate.sh`, Codex) | déjà fait, sortie dans la consigne | par la porte : écrire le message de commit au chemin donné, ne pas commiter ni pousser (sandbox : `.git` en lecture seule) |
-| OpenHands (Talos) | déjà fait, sortie et contenu des ITEMS dans la consigne | le pod clone, commite, pousse et ouvre la Draft lui-même |
+| porte Workstation (`pass-gate.sh`, `agent-pass-gate.sh`) en secours Codex (`PASS_GATE_RUNNER`/`AGENT_PASS_RUNNER=codex`) | déjà fait, sortie dans la consigne | par la porte : écrire le message de commit au chemin donné, ne pas commiter ni pousser (sandbox : `.git` en lecture seule) |
+| OpenHands (Talos), moteur actif par défaut | déjà fait, sortie et contenu des ITEMS dans la consigne | le pod clone, commite, pousse et ouvre la Draft lui-même |
 
 Ce skill et l'adaptateur du dépôt sont recopiés dans la consigne par la porte
 quand l'exécutant ne voit pas ce dépôt (Codex, OpenHands). Personne ne répond
@@ -123,8 +123,9 @@ OWNER/SERVICE).
 Toute ligne `OWNER_WAIT`, `PARKED` ou « à arbitrer » rencontrée est contestée
 avant d'être respectée :
 
-1. **Prémisse.** La vérifier : sonde HTTPS publique en lecture, `git grep`
-   dans nabla-compose ou le dépôt, fichier déjà fusionné. Le 23/12, la
+1. **Prémisse.** La vérifier : est-ce une action réservée ? un accès déjà
+   disponible sur la Workstation la lève-t-il ? Sonde HTTPS publique en
+   lecture, `git grep` dans nabla-compose ou le dépôt, fichier déjà fusionné. Le 23/12, la
    « nouvelle exposition » de l'émetteur Keycloak du site était déjà publique.
 2. **FAUSSE** (hors liste fermée, ou prémisse déjà vraie) : appliquer le défaut
    le plus sûr et réversible, retirer le marqueur et écrire
