@@ -39,7 +39,9 @@ STABLE_POLLS = int(os.environ.get("OPENHANDS_STABLE_POLLS", 3))
 # Refus d'outil (regex sur l'entrée de l'action terminal, JSON sur stdin ; code 2 = bloquer).
 # 23/12 18:05 : l'agent a mis ${GITHUB_TOKEN} dans l'URL du remote (jeton en clair dans .git/config).
 DENY = (r"pip3? install|uv (pip|tool) install|gh pr (merge|ready)|--no-verify"
-        r"|push[^\n]*\b(origin\s+)?(HEAD:)?(master|main)\b"
+        # Seul le segment `git push` compte (23/12 23:21 : `git push -u origin <branche> && gh pr create
+        # --base master` et un corps de PR bloqués) ; le hook reçoit du JSON, d'où le `\\n` littéral.
+        r"|git\s+push(?:(?!\\n)[^;&|\n])*?\s(?:\S*:)?(?:refs/heads/)?(?:master|main)(?![\w/.-])"
         r"|https://[^ /]*(TOKEN|\$\{?GH|ghp_|github_pat_)[^ /]*@")
 
 

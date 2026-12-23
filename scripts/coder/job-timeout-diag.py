@@ -114,7 +114,7 @@ def main():
     ap.add_argument("--start", required=True, help="début du run, heure de Paris (AAAA-MM-JJ HH:MM)")
     ap.add_argument("--minutes", type=int, default=30, help="durée de la fenêtre (timeout du job)")
     ap.add_argument("--before", type=int, default=30, help="minutes lues avant le run pour la charge TrueNAS")
-    ap.add_argument("--key-alias", default="openclaw-coder")
+    ap.add_argument("--key-alias", default="openclaw-pass")
     args = ap.parse_args()
     start = dt.datetime.strptime(args.start, "%Y-%m-%d %H:%M").replace(tzinfo=PARIS)
     t0, t1 = start.timestamp(), start.timestamp() + 60 * args.minutes
