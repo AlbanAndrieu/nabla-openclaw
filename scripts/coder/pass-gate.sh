@@ -187,13 +187,13 @@ fi
 
 note "item ${key} confié à OpenHands (${task})"
 bash "${launcher}" "${task}" "${PASS_GATE_ITERATIONS:-60}" >>"${log}" 2>&1 8>&- 9>&- || rc=$?
-# Mémoriser l'item seulement si la conversation existe et n'a pas échoué : sinon il est reproposé.
-if grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=(error|stuck)$' "${log}"; then
+pr=$(delivery)
+# Mémoriser l'item si une PR est livrée, ou si la conversation existe et n'a pas échoué : sinon il est reproposé.
+if [[ ${pr} == http* ]] || { grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=(error|stuck)$' "${log}"; }; then
   python3 "${engine}" delegate --root "${clone}" --ack "${key}" "${digest}" >>"${log}" 2>&1 || true
 else
   note "OpenHands injoignable ou en erreur (rc=${rc}), item à reproposer"
 fi
-pr=$(delivery)
 note "LIVRAISON=${pr} branche=${branch}"
 autofix
 exit "${rc}"
