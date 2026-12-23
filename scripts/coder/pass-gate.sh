@@ -68,9 +68,17 @@ if [[ ${PASS_GATE_DRY_RUN:-} == 1 ]]; then
 fi
 
 cd "${clone}"
+# stream-json : tours, outils et tokens mesurables après coup ; le journal texte reçoit le
+# résumé de pass-cost.py et le compte rendu final, le détail reste dans le .jsonl voisin.
+jsonl=${log%.log}.jsonl
+rc=0
 PASS_TRIAGE_OWNER="ws-${repo}-${stamp}" claude -p "${prompt}" --model "${model}" \
-  --permission-mode "${PASS_GATE_PERMISSION_MODE:-auto}" --output-format text >>"${log}" 2>&1 \
-  || { note "claude a échoué"
-       grep -q 'Failed to authenticate' "${log}" &&
-         note "AUTH à faire par le propriétaire : claude setup-token, puis CLAUDE_CODE_OAUTH_TOKEN dans ${env_file} (0600)"
-       exit 1; }
+  --permission-mode "${PASS_GATE_PERMISSION_MODE:-auto}" --output-format stream-json --verbose \
+  >"${jsonl}" 2>>"${log}" || rc=$?
+python3 "$(dirname "$(readlink -f "$0")")/pass-cost.py" "${jsonl}" >>"${log}" 2>&1 || true
+if ((rc != 0)); then
+  note "claude a échoué"
+  grep -qs 'Failed to authenticate' "${log}" "${jsonl}" &&
+    note "AUTH à faire par le propriétaire : claude setup-token, puis CLAUDE_CODE_OAUTH_TOKEN dans ${env_file} (0600)"
+  exit 1
+fi

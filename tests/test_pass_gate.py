@@ -57,6 +57,13 @@ class PassGate(unittest.TestCase):
         log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
         self.assertIn("AUTH à faire par le propriétaire", log)
 
+    def test_pass_is_logged_as_stream_json_with_a_cost_summary(self):
+        calls = self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : traite l'item H05")
+        self.assertIn("--output-format stream-json --verbose", calls)
+        log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
+        self.assertIn("TOURS=", log)  # résumé pass-cost.py, même sans événement
+        self.assertTrue(list((self.work / "logs").glob("pass-gate-*.jsonl")))
+
     def test_conflict_goes_to_the_light_model(self):
         self.assertIn("--model sonnet", self.gate("", "ITEM : CONFLIT_BRANCHE : cd x"))
 
