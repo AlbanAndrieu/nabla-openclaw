@@ -76,9 +76,11 @@ inter-dépôts place H17 devant H05 : arbitrer le reçu exact du préflight H05
 avant de changer l'ordre local. H05 précède H17 tant que la cellule de statut
 de H05 n'est pas exactement ACCEPTED ; une référence historique, une
 mention négative ou un résultat absent ne suffit pas. Le CLI historique
-réutilise le même parseur H05/H17. Le moteur commun exige désormais les
-deux workflows exacts `Python package` et `Production Smoke` au SHA de
-master, à start et report. Il conserve les autres contrôles CI connus :
+réutilise le même parseur H05/H17. Le moteur commun exige le workflow
+exact `Master red remediation` au SHA de master, à start et report (depuis
+le 23/12, il rejoue les portes Python, CodeQL et Production Smoke après
+chaque fusion). Une tâche OpenSpec `[CODE]` libre passe avant la priorité
+H05/H17, comme dans le CLI natif. Il conserve les autres contrôles CI connus :
 un workflow manquant, ignoré ou en échec ne prouve pas une CI verte.
 Pour une Draft existante ou un HEAD modifié, il route L1 selon les
 chemins (documentation seule, UI ou gate générale), puis lance L2 natif
