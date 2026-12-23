@@ -17,6 +17,5 @@ du code : ils ne sont plus parqués et redeviennent des items de passe.
 | SF-04 | RUNTIME | activation et verrou multi-hôtes (H11) avant raccordement de submit_local ; bascule big bang | docs/recettes/sf-04.md |
 | SF-05 | RUNTIME | dépend de la bascule SF-04, des 13 scénarios SF-03 et de PT-01 ; chart H11 dans nabla-compose | docs/recettes/sf-05.md |
 | PT-01 | RUNTIME | reçus L1/L2/L3 réels au SHA dans les clones FastAPI et Bababou | docs/recettes/pt-01.md |
-| 10 | DÉCISION (fusion) | nabla-compose#744 en Draft, porte agent-pre-push verte | fusion par le propriétaire |
 | HP-11 / AISEC | RUNTIME | runner de confiance après gates Compose H04 | docs/recettes/hp-11.md |
-| NET-01 | DÉCISION (matériel) | essai câble débranché (R7000, Freebox) | manipulation par le propriétaire |
+| NET-01 | DÉCISION (matériel) | en attente sur décision du propriétaire (23/12) : essai câble débranché (R7000, Freebox) | manipulation par le propriétaire, non planifiée |
