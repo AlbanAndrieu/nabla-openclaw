@@ -14,4 +14,5 @@ du code : ils ne sont plus parqués et redeviennent des items de passe.
 | SF-01 | RUNTIME | commentaire du propriétaire sur une Draft | docs/recettes/sf-01.md |
 | Audit complet indépendant dans un sandbox dédié, e | RUNTIME | verdicts OpenHands sur un run scellé réel | docs/recettes/audit-independant.md |
 | SF-03 | RUNTIME | 13 scénarios sur OpenHands local_only, publieur SF-04 pour E11 | docs/recettes/sf-03.md |
+| SF-04 | RUNTIME | activation et verrou multi-hôtes (H11) avant raccordement de submit_local ; bascule big bang | docs/recettes/sf-04.md |
 | NET-01 | DÉCISION (matériel) | essai câble débranché (R7000, Freebox) | manipulation par le propriétaire |
