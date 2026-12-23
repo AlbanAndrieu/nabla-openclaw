@@ -94,18 +94,30 @@ NOT_RUN tant que la réception n'a pas été constatée.
 Mesure du 22/12 : une session `/loop` de plusieurs jours a relu 2,2 milliards de tokens de
 cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstation et devbox :
 
-- **Passe planifiée = porte shell, puis session neuve.** Sur la workstation,
-  `scripts/coder/pass-gate.sh <clone>` (une ligne de crontab par dépôt) fait `precheck` et
-  `start` sans modèle ; il n'appelle `claude -p` (opus pour du code, sonnet pour conflit,
-  rebase ou retour de PR) que s'il y a un ITEM. Les devbox ont l'équivalent
-  (`policies/cron/roadmap-pass.trigger.js`). Pas de `/loop` dans une session longue.
-  Hors de l'app, `claude -p` a besoin d'un jeton longue durée : `claude setup-token` par le
-  propriétaire, `CLAUDE_CODE_OAUTH_TOKEN=…` dans `~/.config/agent-pass/env` (0600), lu par les
-  deux portes ; sans lui la passe échoue et le journal l'indique (`AUTH à faire par le propriétaire`).
-  Chaque passe est journalisée en `stream-json` (`pass-gate-<dépôt>-<horodatage>.jsonl`) ; le
-  `.log` voisin reçoit le résumé de `scripts/coder/pass-cost.py` (tours, outils, tokens, coût,
-  sorties d'outil les plus lourdes, commandes répétées) puis le compte rendu : c'est la mesure
-  à lire avant d'optimiser une passe, sans relire la transcription.
+- **Passe planifiée = porte shell, puis OpenHands** (décision du 23/12 : OpenHands est le moteur
+  par défaut, jamais de modèle Claude). Sur la workstation, `scripts/coder/pass-gate.sh <clone>`
+  (une ligne de crontab par dépôt) appelle `pass-triage delegate`, sans modèle ; OpenHands ne
+  reçoit une consigne que s'il y a un item neuf. Les devbox gardent leur équivalent
+  (`policies/cron/roadmap-pass.trigger.js`), inchangé. Pas de `/loop` dans une session longue.
+- **`pass-triage delegate --root <clone>`** choisit un seul item sur `origin/<base>`, en lecture
+  seule : la branche et l'arbre du clone ne comptent pas. Ordre : PR `openhands/*` en conflit ou
+  rouge, `master` rouge par le code, première tâche OpenSpec `[hors-ligne]` ouverte (ordre de
+  `openspec/README.md`), puis ligne de roadmap non parquée. Un item dont la branche
+  `openhands/<clé>` a une PR ouverte est sauté ; un item inchangé n'est pas reconfié avant 24 h
+  (7 jours pour une ligne de roadmap). PR illisibles : `BLOQUÉ`. La porte mémorise l'item
+  (`--ack`) seulement si la conversation existe et n'a pas échoué.
+- **La passe livre sans réception runtime** : PR Draft, `DEPLOYED`/`ACCEPTED` en `NOT_RUN` avec la
+  commande de réception. Une décision est d'abord contestée ; un choix réversible, gratuit et sûr
+  est appliqué, le reste va dans « Décisions différées » de la PR.
+- **Lanceur** : `scripts/talos/start-openhands-task.sh` de nabla-compose (`NABLA_COMPOSE_DIR` ou
+  `~/w/nabla-compose`, sinon `PASS_GATE_LAUNCHER`), qui possède le profil LiteLLM et l'accès Talos.
+  La porte refuse un lanceur sans garde anti-Claude (code 3). Une seule conversation à la fois,
+  tous dépôts confondus. Le `.log` reçoit modèle, statut, `OPENHANDS_COST_USD` et
+  `LIVRAISON=<PR>` ; la consigne est dans le `.txt` voisin. `PASS_GATE_DRY_RUN=1` n'écrit qu'elle.
+- **Bascule de nabla-compose** : remplacer dans la crontab
+  `…/nabla-compose/scripts/agent-pass-gate.sh <clone>` par
+  `…/nabla-openclaw/scripts/coder/pass-gate.sh <clone>`, jamais les deux à la fois. Critères et
+  retour arrière : [recette PT-01](recettes/pt-01.md).
 - **Réserver avant de modifier une PR** : `pass-triage claim <dépôt> <PR>` pose le label
   `claim:<propriétaire>` (session Claude Code, `PASS_TRIAGE_OWNER` ou nom d'hôte) ; code 3 =
   réservée ailleurs, la sauter. `start` classe une PR réservée par un autre `RÉSERVÉE` et ne

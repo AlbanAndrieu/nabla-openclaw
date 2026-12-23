@@ -145,6 +145,22 @@ BABABOU_PARITY_REF=<sha de 40 caractères> \
 L'ancien `scripts/agent/pass_triage.py` n'est ni modifié ni retiré : wrapper ou
 retrait seulement après parité des vraies portes (`just p0`, Quality) au SHA exact.
 
+## Compose — délégation à OpenHands (23/12/2026)
+
+Pas d'extension : les tâches OpenSpec `[hors-ligne]` sont une convention commune à tous les
+dépôts, donc portées par le moteur (`delegate`), et l'ABI v1 n'admet que des ID enregistrés.
+Seul l'ordre métier de Compose est propre au dépôt (`DELEGATE_ROWS`, égal à `PROJECTS` du
+triage natif, vérifié par `COMPOSE_PARITY_ROOT`).
+
+| Triage natif de Compose | `pass-triage delegate` |
+| --- | --- |
+| Tâches `[hors-ligne]`, ordre de l'index | identique (même clé, même ligne, même source) |
+| Deux items par passe | un seul, contexte plus court |
+| Toute PR rouge ou en conflit | seulement `openhands/*` ; les autres restent à leur auteur |
+| PR `BEHIND` | non confiée : une synchronisation ne justifie pas un modèle |
+| Lignes H17…H18 non `ACCEPTED` | même ordre, moins celles parquées par le dernier runbook |
+| Porte locale avant la passe | aucune : le HEAD est celui de `master`, sa CI fait foi |
+
 ## Point d'entrée commun
 
 Après revue/merge et installation explicite du protocole 3 et de l'adaptateur

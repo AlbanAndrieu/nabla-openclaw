@@ -31,3 +31,15 @@ Le résultat SHALL rester non accepté ; aucun fallback cloud ni activation auto
 #### Scenario: Pilote et benchmark indépendant — contrôle négatif
 - **WHEN** un reçu du worker n'est pas vérifié indépendamment ou dépasse le budget
 - **THEN** le résultat SHALL rester non accepté ; aucun fallback cloud ni activation automatique.
+
+### Requirement: Délégation des passes à OpenHands
+
+La porte planifiée SHALL confier au plus un item neuf par passe à OpenHands et SHALL ne jamais appeler un modèle Claude. La sélection SHALL être faite sans modèle et sans modifier la branche ni l'arbre du clone.
+
+#### Scenario: Tâche hors ligne disponible
+- **WHEN** une tâche OpenSpec `[hors-ligne]` est ouverte, sans PR `openhands/<clé>` ni envoi récent
+- **THEN** la porte SHALL la confier à OpenHands, l'absence de réception runtime restant `NOT_RUN` sans bloquer la livraison.
+
+#### Scenario: Preuve GitHub absente ou lanceur non gardé
+- **WHEN** les PR ouvertes sont illisibles ou le lanceur ne refuse pas les modèles Claude
+- **THEN** la porte SHALL s'arrêter sans appeler de modèle.

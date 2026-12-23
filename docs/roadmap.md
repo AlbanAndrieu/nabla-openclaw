@@ -213,6 +213,9 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
   parité contre l'ancien `pass_triage.py` au SHA `165afc43` **TESTED** (voir
   [le contrat](pass-triage-plugins.md)). Copie de l'adaptateur dans nabla-site-bababou,
   vraies portes `just p0`/Quality, wrapper ou retrait de l'ancien script : **NOT_RUN**.
+  **23/12 (Compose, OpenHands par défaut) :** `pass-triage delegate` et `pass-gate.sh` sans
+  Claude **CODED**, parité hermétique avec le triage natif de Compose **TESTED** ; passe réelle,
+  bascule de la crontab et retrait des scripts natifs : **NOT_RUN** ([recette](recettes/pt-01.md)).
   **11/12 :** mode local en service sur six dépôts (nabla-openclaw, nabla-yubikey,
   ansible-workstation, dotfiles en clone isolé, nabla-compose, fastapi-sample) avec
   porte et L3 au SHA ; le moteur lit désormais les cases à cocher (#76), parque

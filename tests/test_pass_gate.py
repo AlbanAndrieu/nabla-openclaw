@@ -1,4 +1,4 @@
-"""Tests hermétiques de scripts/coder/pass-gate.sh : le modèle n'est appelé qu'avec un ITEM."""
+"""Tests hermétiques de scripts/coder/pass-gate.sh : OpenHands n'est appelé qu'avec un item."""
 from __future__ import annotations
 
 import os
@@ -9,6 +9,14 @@ import tempfile
 import unittest
 
 GATE = Path(__file__).resolve().parents[1] / "scripts/coder/pass-gate.sh"
+ITEM = f"""DÉLÉGATION nabla-compose | base {'b' * 40} | CI master : verte
+ITEM : TASK alerting-2-1
+CLÉ : alerting-2-1 {'d' * 64}
+BRANCHE : openhands/alerting-2-1
+BASE : master
+SOURCE : openspec/changes/alerting/tasks.md
+CONTENU :
+- [ ] 2.1 [hors-ligne] règle Suricata `$(touch pwned)`"""
 
 
 class PassGate(unittest.TestCase):
@@ -16,56 +24,79 @@ class PassGate(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
-        self.clone = self.work / "fastapi-sample"
+        self.clone = self.work / "nabla-compose"
         self.clone.mkdir()
         bin_dir = self.work / "bin"
         bin_dir.mkdir()
-        self.calls = self.work / "calls.txt"
+        self.calls, self.acks = self.work / "calls.txt", self.work / "acks.txt"
         engine = self.work / "engine.py"
-        engine.write_text("import os,sys\nprint(os.environ['FAKE_PRE'] if sys.argv[1]=='precheck' else os.environ['FAKE_START'])\n")
-        claude = bin_dir / "claude"
-        claude.write_text("#!" + sys.executable + "\nimport os,sys\nopen(os.environ['FAKE_CALLS'],'a').write(' '.join(sys.argv[1:])+'\\n')\n")
-        claude.chmod(0o755)
+        engine.write_text("import os,sys\nif '--ack' in sys.argv: open(os.environ['FAKE_ACKS'],'a').write(' '.join(sys.argv[1:])+'\\n')\n"
+                          "else:\n  print(os.environ['FAKE_OUT']); sys.exit(int(os.environ.get('FAKE_RC','0')))\n")
+        self.launcher = self.work / "launcher.sh"
+        self.launch("OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=finished")
+        (bin_dir / "gh").write_text("#!/bin/sh\necho https://github.com/AlbanAndrieu/nabla-compose/pull/9\n")
+        (bin_dir / "claude").write_text(f"#!/bin/sh\ntouch {self.work}/claude-called\n")
+        for tool in bin_dir.iterdir():
+            tool.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PASS_TRIAGE": str(engine),
-                    "PASS_GATE_LOG_DIR": str(self.work / "logs"), "FAKE_CALLS": str(self.calls)}
-        for k in ("PASS_GATE_MODEL", "PASS_GATE_DRY_RUN"):
-            self.env.pop(k, None)
+                    "PASS_GATE_LOG_DIR": str(self.work / "logs"), "PASS_GATE_LAUNCHER": str(self.launcher),
+                    "PASS_GATE_ENV": str(self.work / "env"), "FAKE_CALLS": str(self.calls), "FAKE_ACKS": str(self.acks)}
+        (self.work / "env").write_text("CLAUDE_CODE_OAUTH_TOKEN=fixture\n")
+        self.env.pop("PASS_GATE_DRY_RUN", None)
 
-    def gate(self, pre, start):
-        self.env.update(FAKE_PRE=pre, FAKE_START=start)
-        v = subprocess.run(["bash", str(GATE), str(self.clone)], env=self.env, capture_output=True, text=True, timeout=20)
-        self.assertEqual(v.returncode, 0, v.stderr)
+    def launch(self, output, rc=0, guard="# modèle Claude refusé"):
+        self.launcher.write_text(f"{guard}\ncat \"$1\" >>\"$FAKE_CALLS\"\necho \"ITER=$2 TOKEN=${{CLAUDE_CODE_OAUTH_TOKEN:-absent}}\" >>\"$FAKE_CALLS\"\n"
+                                 f"printf '%s\\n' '{output}'\nexit {rc}\n")
+
+    def gate(self, out=ITEM, rc=0):
+        v = subprocess.run(["bash", str(GATE), str(self.clone)], env={**self.env, "FAKE_OUT": out}, cwd=self.work,
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(v.returncode, rc, v.stderr)
+        self.assertFalse((self.work / "claude-called").exists())
+        self.log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
         return self.calls.read_text() if self.calls.exists() else ""
 
-    def test_idle_precheck_never_calls_the_model(self):
-        self.assertEqual(self.gate("PRECHECK : IDLE (rien n'a changé)", "ITEM : ROADMAP : x"), "")
+    def test_nothing_to_do_never_calls_the_model(self):
+        self.assertEqual(self.gate("ITEM : NONE : rien de nouveau à confier"), "")
 
-    def test_blocked_start_never_calls_the_model(self):
-        self.assertEqual(self.gate("PRECHECK : FIRE (x)", "ITEM : BLOQUÉ : ARBRE_NON_COMMITÉ"), "")
+    def test_blocked_selection_never_calls_the_model(self):
+        self.env["FAKE_RC"] = "2"
+        self.assertEqual(self.gate("ITEM : BLOQUÉ : PR ouvertes illisibles", rc=2), "")
 
-    def test_roadmap_item_goes_to_the_code_model(self):
-        calls = self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : traite l'item H05")
-        self.assertIn("--model opus", calls)
-        self.assertIn("--permission-mode auto", calls)
+    def test_item_goes_to_openhands_by_default_with_delivery_rules(self):
+        calls = self.gate()
+        self.assertIn("openhands/alerting-2-1", calls)
+        self.assertIn("ITER=60 TOKEN=absent", calls)
+        self.assertIn("ne bloque jamais la livraison", calls)
+        self.assertIn("Décisions différées", calls)
+        self.assertIn("$(touch pwned)", calls)  # contenu transmis tel quel, jamais évalué
+        self.assertFalse((self.work / "pwned").exists())
+        self.assertIn("LIVRAISON=https://github.com/AlbanAndrieu/nabla-compose/pull/9", self.log)
+        self.assertIn(f"--ack alerting-2-1 {'d' * 64}", self.acks.read_text())
 
-    def test_expired_auth_is_reported_for_the_owner(self):
-        # 23/12 : première passe cron en échec, « OAuth session expired » hors de l'app.
-        (self.work / "bin/claude").write_text("#!/bin/sh\necho 'Failed to authenticate: OAuth session expired'\nexit 1\n")
-        self.env.update(FAKE_PRE="PRECHECK : FIRE (x)", FAKE_START="ITEM : ROADMAP : x")
-        v = subprocess.run(["bash", str(GATE), str(self.clone)], env=self.env, capture_output=True, text=True, timeout=20)
-        self.assertEqual(v.returncode, 1)
-        log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
-        self.assertIn("AUTH à faire par le propriétaire", log)
+    def test_failed_conversation_is_proposed_again(self):
+        for output in ("", "OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=error"):
+            with self.subTest(output=output):
+                self.launch(output, rc=1)
+                self.gate(rc=1)
+                self.assertFalse(self.acks.exists())
+                for old in (self.work / "logs").glob("pass-gate-*"):
+                    old.unlink()
 
-    def test_pass_is_logged_as_stream_json_with_a_cost_summary(self):
-        calls = self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : traite l'item H05")
-        self.assertIn("--output-format stream-json --verbose", calls)
-        log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
-        self.assertIn("TOURS=", log)  # résumé pass-cost.py, même sans événement
-        self.assertTrue(list((self.work / "logs").glob("pass-gate-*.jsonl")))
+    def test_launcher_without_the_claude_guard_is_refused(self):
+        self.launch("OPENHANDS_CONVERSATION=c1", guard="#")
+        self.assertEqual(self.gate(rc=3), "")
+        self.assertIn("sans refus de Claude", self.log)
 
-    def test_conflict_goes_to_the_light_model(self):
-        self.assertIn("--model sonnet", self.gate("", "ITEM : CONFLIT_BRANCHE : cd x"))
+    def test_dry_run_only_writes_the_instructions(self):
+        self.env["PASS_GATE_DRY_RUN"] = "1"
+        self.assertEqual(self.gate(), "")
+        self.assertTrue(list((self.work / "logs").glob("pass-gate-*.txt")))
+
+    def test_gate_has_no_claude_runner(self):
+        source = GATE.read_text()
+        for word in ("claude -p", "PASS_GATE_MODEL", "PASS_GATE_CODE_MODEL", "sonnet"):
+            self.assertNotIn(word, source)
 
 
 if __name__ == "__main__":

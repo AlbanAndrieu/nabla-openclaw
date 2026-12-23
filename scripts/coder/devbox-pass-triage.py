@@ -13,6 +13,8 @@ model (gpt-4.1, gpt-5.3-codex, Claude) treats the one item printed and copies th
   pass-triage publish <repo> --title T --body-file F
                              daily job: checks, red/green tests, repo gate, then push + Draft PR
   pass-triage pr-guard F      gh wrapper: refuses a PR body, commit or file that breaks the guards
+  pass-triage delegate --root /clone
+                             read-only choice of one item for a remote worker (OpenHands, pass-gate.sh)
   pass-triage claim|release <repo> <PR>  label claim:<propriétaire> : les autres sessions et devbox sautent la PR (6 h)
 
 start and check are idempotent: called again while running, they wait up to 110 s for the result,
@@ -815,9 +817,10 @@ def roadmap(clone, sources):
     # un message ou une fixture n'est pas une tâche.
     todo = git(clone, "grep", "-nE", r"(^|[^\"'])(#|//|/\*)\s*(TODO|FIXME)\b", "--",
                "*.py", "*.ts", "*.tsx", "*.mjs", "*.js", "*.sh", ":!tests/", ":!**/tests/")[1]
-    return {"open": items, "next": next((i for i in items if i["id"].split(" — ")[0] not in parked
-                     and not any(i["id"][:50].startswith(t[:50]) or t.startswith(i["id"][:50]) for t in titles)
-                     and not item_ids(f"{i['id']} {i['title'][:30]}") & parked), None),
+    free = [i for i in items if i["id"].split(" — ")[0] not in parked
+            and not any(i["id"][:50].startswith(t[:50]) or t.startswith(i["id"][:50]) for t in titles)
+            and not item_ids(f"{i['id']} {i['title'][:30]}") & parked]
+    return {"open": items, "free": free, "next": next(iter(free), None),
             "parked": sorted(parked | {t[:50] for t in titles}), "runbook": str(books[-1].relative_to(clone)) if books else None,
             "todo": [line[:160] for line in todo.splitlines()[:3]], "unfiled": unfiled}
 
@@ -2478,8 +2481,8 @@ def branch_allowed(branch):
                 and ".." not in branch and "//" not in branch)
 
 
-def local_context(directory):
-    """Only explicit, allowlisted personal clones; never scan HOME or Job."""
+def local_clone(directory):
+    """(dépôt, clone) : only explicit, allowlisted personal clones; never scan HOME or Job."""
     raw = Path(directory).expanduser()
     if not raw.is_absolute() or not raw.is_dir():
         raise ValueError("ROOT_ABSOLUE_REQUISE")
@@ -2494,7 +2497,11 @@ def local_context(directory):
     if not match or match[1] not in LOCAL_REPOS:
         # Never echo the origin: it might contain credentials or a Job URL.
         raise ValueError("ORIGIN_PERSONNEL_NON_AUTORISE")
-    repo = match[1]
+    return match[1], clone
+
+
+def local_context(directory):
+    repo, clone = local_clone(directory)
     branch = git(clone, "branch", "--show-current")[1].strip()
     if not branch_allowed(branch):
         raise ValueError("BRANCHE_PROTEGEE_OU_DETACHEE")
@@ -2630,6 +2637,133 @@ def local_main(action, directory, ident=None):
     return 0
 
 
+# Délégation à un worker distant (23/12, propriétaire : OpenHands est le moteur par défaut des passes).
+# Le worker ne voit pas ce clone : `delegate` choisit un seul item sur origin/<base>, sans modèle, sans
+# porte locale et sans toucher à la branche ni à l'arbre du clone. Il ne réserve ni ne publie rien.
+DELEGATE_PREFIX = "openhands/"
+OFFLINE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*) \[hors-ligne\] ")
+ROW_HOURS_FACTOR = 7  # une ligne de roadmap sans tâche codable ne se repropose qu'une fois par semaine
+CONTENT_LIMIT = 3000
+DEFERRED_ROW = re.compile(r"(?i)suspendu|différé|no-go")
+# Ordre métier repris de `PROJECTS` (scripts/agent-pass-triage.py de nabla-compose) : le portefeuille y
+# liste aussi les items d'autres dépôts. Sans entrée ici, l'ordre des sources de la roadmap fait foi.
+DELEGATE_ROWS = {"nabla-compose": ("H17", "H05", "H13", "H10", "H16", "H04", "H19", "H18")}
+
+
+def offline_tasks(clone):
+    """Tâches OpenSpec ouvertes marquées `[hors-ligne]`, dans l'ordre de l'index openspec/README.md."""
+    index, tasks = clone / "openspec/README.md", []
+    if not index.is_file():
+        return tasks
+    for change in dict.fromkeys(re.findall(r"\(changes/([a-z0-9-]+)/tasks\.md\)", index.read_text(encoding="utf-8"))):
+        source = f"openspec/changes/{change}/tasks.md"
+        if (clone / source).is_file():
+            for line in (clone / source).read_text(encoding="utf-8").splitlines():
+                if (m := OFFLINE_TASK.match(line)):
+                    tasks.append({"key": f"{change}-{m[1].replace('.', '-')}", "source": source, "text": line})
+    return tasks
+
+
+def delegated_path(repo):
+    return IDLE_DIR / repo / "delegated.json"
+
+
+def delegate_candidates(repo, clone, prs, ci, rows):
+    """Candidats dans l'ordre du moteur : PR de passe à réparer, master rouge, tâche hors ligne, roadmap."""
+    heads = {p["number"]: p.get("headRefOid") or "" for p in prs}
+    for state in ("CONFLIT", "CHECK_ROUGE"):
+        for p in rows:
+            # Seules les PR du worker : celles des autres auteurs restent à leur propriétaire.
+            if p["state"] == state and p["head"].startswith(DELEGATE_PREFIX):
+                yield {"kind": f"PR_{state}", "key": f"pr-{p['number']}", "branch": p["head"], "source": f"PR #{p['number']}",
+                       "mark": heads[p["number"]], "text": f"{p['title']} ; contrôle : {p['check'] or 'conflit avec la base'}"}
+    for c in ci or []:
+        if c["cause"] == "CODE":
+            name = re.sub(r"[^a-z0-9]+", "-", c["workflow"].lower()).strip("-")[:40]
+            yield {"kind": "CI_ROUGE", "key": f"ci-{name}", "source": f"run {c['run']}", "mark": c["sha"],
+                   "text": "\n".join([c["workflow"], *(t["node"] or t["line"] for t in c["tests"]), *map(str, c["errors"])])}
+    for t in offline_tasks(clone):
+        yield dict(t, kind="TASK", mark=t["text"])
+    order, items = DELEGATE_ROWS.get(repo), []
+    for i in roadmap(clone, LOCAL_REPOS[repo].sources)["free"]:
+        ident = next(iter(ITEM_ID.findall(f"{i['id']} {i['title'][:30]}")), i["id"])
+        if not DEFERRED_ROW.search(f"{i['id']} {i['title']}") and (not order or ident in order):
+            items.append((ident, i))
+    for ident, i in sorted(items, key=lambda x: order.index(x[0])) if order else items:
+        slug = re.sub(r"[^a-z0-9]+", "-", ident.lower()).strip("-")[:40]
+        if slug:
+            line = (clone / i["source"]).read_text(encoding="utf-8", errors="replace").splitlines()[i["line"] - 1]
+            yield {"kind": "ROADMAP", "key": f"roadmap-{slug}", "source": f"{i['source']}:{i['line']}", "mark": line, "text": line}
+
+
+def delegate_choice(repo, clone, prs, ci, now=None):
+    """Premier candidat ni en cours dans une PR ouverte, ni déjà confié récemment dans le même état."""
+    rows = classify_prs(prs, "")
+    taken = {p["headRefName"] for p in prs}
+    seen, now = load(delegated_path(repo)) or {}, now or time.time()
+    for c in delegate_candidates(repo, clone, prs, ci, rows):
+        c["digest"] = hashlib.sha256(c["mark"].encode()).hexdigest()
+        if "branch" not in c:
+            c["branch"] = DELEGATE_PREFIX + c["key"]
+            if c["branch"] in taken:
+                continue
+        old = seen.get(c["key"])
+        hours = UNCHANGED_HOURS * (ROW_HOURS_FACTOR if c["kind"] == "ROADMAP" else 1)
+        if isinstance(old, dict) and old.get("digest") == c["digest"] and 0 <= now - old.get("at", -1) < hours * 3600:
+            continue
+        return c
+    return None
+
+
+def delegate(directory, ack=None):
+    """`delegate --root C` imprime l'item ; `--ack CLÉ EMPREINTE` le mémorise une fois le worker lancé."""
+    os.umask(0o077)
+    try:
+        repo, clone = local_clone(directory)
+    except (ValueError, OSError) as exc:
+        print(f"ITEM : BLOQUÉ : {exc}")
+        return 2
+    if ack:
+        key, digest = ack
+        if not re.fullmatch(r"[a-z0-9-]{1,120}", key) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            print("ACK : REFUSÉ : clé ou empreinte invalide")
+            return 2
+        path = delegated_path(repo)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        save(path, {**(load(path) or {}), key: {"digest": digest, "at": int(time.time())}})
+        print(f"ACK : {key}")
+        return 0
+    default = LOCAL_BASE.get(repo, "master")
+    if git(clone, "fetch", "-q", "origin", default)[0] or not (base := ref(clone, f"origin/{default}")):
+        print(f"ITEM : BLOQUÉ : origin/{default} illisible")
+        return 2
+    prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
+                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup,labels,updatedAt")
+    if not isinstance(prs, list) or len(prs) >= 100:
+        print("ITEM : BLOQUÉ : PR ouvertes illisibles, risque de doublon")
+        return 2
+    ci = master_ci(clone, default)
+    with tempfile.TemporaryDirectory(prefix="pass-triage-") as tmp:
+        view = Path(tmp) / repo
+        # Lecture seule de la base : ni l'arbre ni la branche du clone ne comptent. Pas de hook de checkout.
+        code, _ = run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", str(view), base], clone, 120)
+        try:
+            if code:
+                print("ITEM : BLOQUÉ : arbre de lecture indisponible")
+                return 2
+            item = delegate_choice(repo, view, prs, ci)
+        finally:
+            git(clone, "worktree", "remove", "--force", str(view))
+    print(f"DÉLÉGATION {repo} | base {base} | CI {default} : {ci_line(ci)}")
+    if not item:
+        print("ITEM : NONE : rien de nouveau à confier")
+        return 0
+    print("\n".join([f"ITEM : {item['kind']} {item['key']}", f"CLÉ : {item['key']} {item['digest']}",
+                     f"BRANCHE : {item['branch']}", f"BASE : {default}", f"SOURCE : {item['source']}",
+                     "CONTENU :", item["text"][:CONTENT_LIMIT]]))
+    return 0
+
+
 def main(argv):
     if argv[1:] == ["--version"]:
         print("pass-triage protocol " + PROTOCOL_VERSION)
@@ -2642,6 +2776,10 @@ def main(argv):
         for ident, spec in PLUGINS.items():
             print(f"{ident} {spec.repo} local opt-in {PLUGIN_SCHEMA} sha256={spec.sha256}")
         return 0
+    if len(argv) == 4 and argv[1:3] == ["delegate", "--root"]:
+        return delegate(argv[3])
+    if len(argv) == 7 and argv[1:3] == ["delegate", "--root"] and argv[4] == "--ack":
+        return delegate(argv[3], argv[5:7])
     if len(argv) in (4, 6) and argv[1] in ("start", "check", "report") and argv[2] == "--root":
         if len(argv) == 4:
             return local_main(argv[1], argv[3])
@@ -2691,7 +2829,7 @@ def main(argv):
         print(result["text"])
         return 0 if result["text"].startswith(("PR_DRAFT", "EN_COURS")) else 1
     if len(argv) != 3 or argv[1] not in ("start", "spec-start", "check", "report"):
-        print("usage: pass-triage start|spec-start|check|report|precheck|salvage <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID]; profiles; plugins; --version", file=sys.stderr)
+        print("usage: pass-triage start|spec-start|check|report|precheck|salvage <repo> OR publish <repo> --title T --body-file F OR pr-guard F OR start|check|report --root /absolute/clone [--plugin ID] OR delegate --root /absolute/clone [--ack KEY DIGEST]; profiles; plugins; --version", file=sys.stderr)
         return 2
     repo = argv[2].removesuffix(".git").rsplit("/", 1)[-1]
     if repo not in REPOS:

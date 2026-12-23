@@ -1,0 +1,172 @@
+"""`pass-triage delegate` : choix d'un item pour OpenHands, sans modèle ni écriture dans le clone."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/coder/devbox-pass-triage.py"
+TASKS = """# Tâches
+- [x] 2.0 [hors-ligne] déjà livrée
+- [ ] 2.1 [hors-ligne] règle Suricata
+- [ ] 2.2 recette sur TrueNAS
+- [ ] 2.3 [hors-ligne] modèle Slack
+"""
+PORTFOLIO = """| ID | Dépôt | Statut |
+|---|---|---|
+| Suspendus/différés | H07/H08 | plus tard |
+| H06 | fastapi-sample | OPEN |
+| H18 | nabla-compose | OPEN |
+| H04 | nabla-compose | OPEN |
+"""
+GH = """#!/usr/bin/env python3
+import json, os, sys
+d = json.load(open(os.environ["FAKE_GH"]))
+a = sys.argv[1:]
+if a[:2] == ["pr", "list"] and d["prs"] is not None: print(json.dumps(d["prs"]))
+elif a[:2] == ["run", "list"] and d["runs"]: print(json.dumps(d["runs"]))
+else: sys.exit(1)
+"""
+
+
+class Delegate(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        (self.root / "gitconfig").touch()
+        self.real = shutil.which("git")
+        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": str(self.root / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_AUTHOR_NAME": "f", "GIT_AUTHOR_EMAIL": "f@example.invalid", "GIT_COMMITTER_NAME": "f",
+                    "GIT_COMMITTER_EMAIL": "f@example.invalid", "REAL_GIT": self.real,
+                    "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_GH": str(self.root / "gh.json"),
+                    "PASS_TRIAGE_STATE": str(self.root / "state")}
+        self.write_bin("git", '#!/bin/sh\n[ "$*" = "remote get-url origin" ] && { echo https://github.com/AlbanAndrieu/nabla-compose.git; exit; }\nexec "$REAL_GIT" "$@"\n')
+        self.write_bin("gh", GH)
+        src = self.root / "src"
+        (src / "openspec/changes/alerting").mkdir(parents=True)
+        (src / "docs").mkdir()
+        (src / "openspec/README.md").write_text("[t](changes/alerting/tasks.md)\n[x](changes/absent/tasks.md)\n")
+        (src / "openspec/changes/alerting/tasks.md").write_text(TASKS)
+        (src / "docs/roadmap-portfolio.md").write_text(PORTFOLIO)
+        self.git(src, "init", "-q", "-b", "master")
+        self.git(src, "add", ".")
+        self.git(src, "commit", "-qm", "fixture")
+        self.sha = self.git(src, "rev-parse", "HEAD")
+        self.clone = self.root / "nabla-compose"
+        self.git(self.root, "clone", "-q", str(src), str(self.clone))
+        self.gh()
+
+    def write_bin(self, name, text):
+        (self.bin / name).write_text(text)
+        (self.bin / name).chmod(0o755)
+
+    def git(self, cwd, *args):
+        return subprocess.check_output([self.real, *args], cwd=cwd, env=self.env, text=True).strip()
+
+    def gh(self, prs=(), conclusion="success"):
+        runs = [{"workflowName": "Quality Gate", "status": "completed", "conclusion": conclusion, "databaseId": 7,
+                 "headSha": self.sha}] if conclusion else []
+        Path(self.env["FAKE_GH"]).write_text(json.dumps({"prs": None if prs is None else list(prs), "runs": runs}))
+
+    def pr(self, number, head, **kw):
+        return {"number": number, "title": "t", "headRefName": head, "headRefOid": "a" * 40, "baseRefName": "master",
+                "isDraft": True, "isCrossRepository": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+                "statusCheckRollup": [], "labels": [], "updatedAt": "2026-12-23T00:00:00Z", **kw}
+
+    def tool(self, *extra):
+        p = subprocess.run([sys.executable, str(SCRIPT), "delegate", "--root", str(self.clone), *extra],
+                           env=self.env, text=True, capture_output=True, timeout=30)
+        return p.stdout + p.stderr
+
+    def item(self):
+        return next((x for x in self.tool().splitlines() if x.startswith("ITEM : ")), "")
+
+    def ack(self):
+        key = next(x for x in self.tool().splitlines() if x.startswith("CLÉ : ")).split()
+        self.assertIn("ACK : " + key[2], self.tool("--ack", key[2], key[3]))
+
+    def test_first_offline_task_on_the_base_even_from_a_dirty_default_branch(self):
+        (self.clone / "local.txt").write_text("travail en cours")
+        out = self.tool()
+        self.assertIn("ITEM : TASK alerting-2-1", out)
+        self.assertIn("BRANCHE : openhands/alerting-2-1", out)
+        self.assertIn("règle Suricata", out)
+        # Lecture seule : ni branche, ni arbre, ni worktree résiduel, ni mémoire sans ack.
+        self.assertEqual(self.git(self.clone, "status", "--porcelain"), "?? local.txt")
+        self.assertEqual(self.git(self.clone, "branch", "--show-current"), "master")
+        self.assertEqual(len(self.git(self.clone, "worktree", "list").splitlines()), 1)
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-1")
+
+    def test_open_pass_pr_and_recent_ack_leave_the_next_items(self):
+        self.gh([self.pr(5, "openhands/alerting-2-1"), self.pr(6, "feat/autre")])
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-3")
+        self.ack()
+        # Ordre métier de Compose : H04 avant H18 ; ni l'item d'un autre dépôt, ni un différé.
+        self.assertEqual(self.item(), "ITEM : ROADMAP roadmap-h04")
+        self.ack()
+        self.assertEqual(self.item(), "ITEM : ROADMAP roadmap-h18")
+        self.ack()
+        self.assertIn("ITEM : NONE", self.item())
+        self.env["PASS_TRIAGE_UNCHANGED_HOURS"] = "0"
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-3")
+
+    def test_only_the_worker_own_red_pr_is_repaired_and_once_per_head(self):
+        red = {"statusCheckRollup": [{"name": "pre-commit", "conclusion": "FAILURE"}]}
+        self.gh([self.pr(8, "feat/humain", **red), self.pr(9, "openhands/x", isCrossRepository=True, **red)])
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-1")
+        self.gh([self.pr(9, "openhands/x", **red)])
+        out = self.tool()
+        self.assertIn("ITEM : PR_CHECK_ROUGE pr-9", out)
+        self.assertIn("BRANCHE : openhands/x", out)
+        self.ack()
+        self.assertEqual(self.item(), "ITEM : TASK alerting-2-1")
+        self.gh([self.pr(9, "openhands/x", headRefOid="b" * 40, **red)])
+        self.assertEqual(self.item(), "ITEM : PR_CHECK_ROUGE pr-9")
+
+    def test_red_master_comes_first_and_unknown_ci_does_not_block(self):
+        self.gh(conclusion="failure")
+        self.assertEqual(self.item(), "ITEM : CI_ROUGE ci-quality-gate")
+        self.gh(conclusion=None)
+        out = self.tool()
+        self.assertIn("UNVERIFIED", out)
+        self.assertIn("ITEM : TASK alerting-2-1", out)
+
+    def test_unreadable_prs_fail_closed(self):
+        self.gh(None)
+        self.assertIn("ITEM : BLOQUÉ", self.item())
+
+    def test_ack_refuses_foreign_values(self):
+        self.assertIn("REFUSÉ", self.tool("--ack", "../x", "a" * 64))
+        self.assertFalse((self.root / "state").exists())
+
+    @unittest.skipUnless(os.environ.get("COMPOSE_PARITY_ROOT"), "COMPOSE_PARITY_ROOT absent")
+    def test_parity_with_the_native_compose_triage(self):
+        clone = Path(os.environ["COMPOSE_PARITY_ROOT"])
+        loaded = []
+        for name, path in (("engine", SCRIPT), ("native", clone / "scripts/agent-pass-triage.py")):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            self.addCleanup(sys.modules.pop, name)
+            spec.loader.exec_module(module)
+            loaded.append(module)
+        engine, native = loaded
+        ours = [(t["key"], t["text"], t["source"]) for t in engine.offline_tasks(clone)]
+        self.assertTrue(ours)
+        self.assertEqual(ours, [(k, *v) for k, v in native.offline_tasks(clone).items()])
+        self.assertEqual(engine.DELEGATE_ROWS["nabla-compose"], native.PROJECTS["nabla-compose"]["priorities"])
+        # Le moteur ne propose jamais une ligne que le triage natif tient pour close.
+        rows = {k.removeprefix("roadmap-").upper() for k in
+                (c["key"] for c in engine.delegate_candidates("nabla-compose", clone, [], [], []) if c["kind"] == "ROADMAP")}
+        self.assertLessEqual(rows, set(native.roadmap_rows(clone, "nabla-compose")))
+
+
+if __name__ == "__main__":
+    unittest.main()
