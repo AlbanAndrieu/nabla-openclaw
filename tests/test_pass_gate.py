@@ -71,6 +71,32 @@ class PassGate(unittest.TestCase):
     def test_nothing_to_do_never_calls_the_model(self):
         self.assertEqual(self.gate("ITEM : NONE : rien de nouveau à confier"), "")
 
+    def test_missing_validations_go_to_the_openspec_recette(self):
+        # Propriétaire, 23/12 : sans SSH TrueNAS, la validation devient une étape de recette, pas un blocage.
+        calls = self.gate()
+        self.assertIn("section « ## Recette »", calls)
+        self.assertIn("« OWNER_WAIT »", calls)
+        self.assertIn("Pousser dès le premier commit testé", calls)
+
+    def test_balance_is_read_on_the_key_the_pass_spends(self):
+        curl = self.work / "bin/curl"
+        curl.write_text(f'#!/bin/sh\necho "$*" >>{self.work}/query\nexit 7\n')
+        self.env["PASS_GATE_KEY_ALIAS"] = "openhands-pass"
+        self.gate()
+        self.assertIn('api_key_alias="openhands-pass"', (self.work / "query").read_text())
+        self.assertIn("solde de la clé openhands-pass NOT_RUN", self.log)
+
+    def test_worker_launcher_passes_the_task_and_refuses_claude(self):
+        launcher = GATE.with_name("openhands-worker-launcher.sh")
+        fake = self.work / "pass.py"
+        fake.write_text("import os,sys\nprint(os.environ['OPENHANDS_TARGET'], *sys.argv[1:])\n")
+        env = {**self.env, "OPENHANDS_PASS": str(fake), "OPENHANDS_MODEL": "litellm_proxy/gpt-6-astra"}
+        env.pop("OPENHANDS_TARGET", None)
+        run = lambda **e: subprocess.run(["bash", str(launcher), "t.txt", "40"], env={**env, **e}, capture_output=True, text=True)
+        self.assertEqual(run().stdout.strip(), "worker:taloswkws t.txt --max-iterations 40")
+        self.assertEqual(run(OPENHANDS_MODEL="claude-sonnet-5-5").returncode, 4)
+        self.assertIn("modèle Claude refusé", launcher.read_text())  # garde exigée par pass-gate.sh
+
     def test_blocked_selection_never_calls_the_model(self):
         self.env["FAKE_RC"] = "2"
         self.assertEqual(self.gate("ITEM : BLOQUÉ : PR ouvertes illisibles", rc=2), "")
