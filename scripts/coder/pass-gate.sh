@@ -16,6 +16,8 @@
 set -euo pipefail
 
 clone=$(cd "${1:?usage: pass-gate.sh <clone>}" && pwd)
+# Portes des dépôts (just, mise, node) : shims mise même sous cron ou dans un shell sans profil.
+[[ -d ${HOME}/.local/share/mise/shims ]] && PATH=${PATH}:${HOME}/.local/share/mise/shims  # en fin : un outil déjà dans le PATH reste prioritaire
 engine=${PASS_TRIAGE:-$(dirname "$(readlink -f "$0")")/devbox-pass-triage.py}
 name=$(basename "${clone}")
 

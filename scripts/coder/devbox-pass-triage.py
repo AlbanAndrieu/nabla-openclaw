@@ -2545,8 +2545,8 @@ def prepare_local_branch(repo, clone):
         if len(current) != 1 or p.get("isDraft") is not True or p.get("baseRefName") != default or p.get("headRefOid") != head or remote_head != head:
             return {"error": f"PR_GUARD_HEAD_BASE_DRAFT ; gh pr view {int(p['number'])} --json headRefOid,baseRefName,isDraft"}
     else:
-        if prs:
-            return {"error": "PR_SELECTION ; gh pr list --state open ; réutiliser la Draft compatible ou arbitrer avec le propriétaire"}
+        # 23/12 (propriétaire) : une décision ne bloque plus une passe. D'autres PR ouvertes restent dans
+        # l'inventaire, où le triage propose leur reprise ; une branche neuve sur la base continue.
         if remote_head is not None or head != base:
             return {"error": "BRANCHE_EXISTANTE_OU_COMMITS_NON_ATTESTES ; préparer une branche neuve sur la base"}
         p = {}
