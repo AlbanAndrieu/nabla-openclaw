@@ -94,7 +94,7 @@ Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
 Interdits : merge d'une PR, push sur ${base}, PR Ready, contourner un hook, afficher un secret, affaiblir un test.
 Un message sans appel d'outil termine la passe : n'en écrire qu'un, à la toute fin, jamais une annonce.
 Économie (chaque tour relit tout le contexte ; passe du 23/12 : 32 tours, 2,1 M jetons d'entrée) : pas de
-task_tracker ni de plan écrit pour un seul item ; lire par plages (grep -n, sed -n 'a,bp'), jamais un
+task_tracker, de plan écrit ni d'invoke_skill (AGENTS.md suffit) pour un seul item ; lire par plages (grep -n, sed -n 'a,bp'), jamais un
 fichier ou un journal entier ; regrouper les commandes indépendantes dans un même appel terminal.
 Réponse finale : URL de la PR, ou AUCUNE_PR avec la raison.
 
