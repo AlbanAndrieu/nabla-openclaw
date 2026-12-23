@@ -300,11 +300,18 @@ class Parsing(unittest.TestCase):
                 self.assertIn("OpenSpec", triage.selection_reason(first["item"], first))
                 # Dans la même passe, ou si une PR porte la tâche : la suivante.
                 self.assertIn("auth-h16 1.3", choose(state(1000, issued=[{"item": first["item"]}])))
-                self.assertIn("auth-h16 1.3", choose(state(1000, heads=["pass/auth-h16-1.2"])))
+                self.assertIn("auth-h16 1.3", choose(state(1000, taken=["auth-h16-1-2"])))
+                self.assertTrue(choose(state(1000, taken=["auth-h16/*"])).startswith("ROADMAP"))
                 # Tentée sans aboutir : la passe d'après ne la repaie pas avant 24 h.
                 triage.record_proposal("fastapi-sample", first)
                 self.assertIn("auth-h16 1.3", choose(state(2000)))
                 self.assertTrue(choose(state(2000, issued=[{"item": "CODE : `auth-h16 1.3` : x"}])).startswith("ROADMAP"))
+
+    def test_branch_names_of_both_engines_mark_the_same_task(self):
+        for head in ("pass/auth-h16-1.2", "openhands/auth-h16-1-2"):
+            self.assertEqual(triage.taken_tasks(None, "b", [{"headRefName": head}]), ["auth-h16-1-2"])
+        self.assertEqual(triage.taken_tasks(None, "b", [{"headRefName": "openhands/auth-h16-1-2", "isCrossRepository": True},
+                                                        {"headRefName": "feat/x", "files": [{"path": "docs/a.md"}]}]), [])
 
     def test_unchanged_roadmap_item_turns_into_improvement_until_its_row_changes(self):
         # Porté de fastapi-sample#612 (21/12) : même comportement sur toutes les devbox.

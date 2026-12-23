@@ -601,6 +601,34 @@ def classify_prs(prs, branch):
     return rows
 
 
+TASK_BRANCH = re.compile(r"(?:pass|openhands)/(.+)")
+TASKS_FILE = re.compile(r"openspec/changes/([a-z0-9-]+)/tasks\.md")
+
+
+def task_key(change, number):
+    return f"{change}-{number.replace('.', '-')}"
+
+
+def taken_tasks(clone, base, prs):
+    """Tâches OpenSpec déjà portées par une PR ouverte, quel que soit le moteur : par le nom de la branche
+    (`pass/`, `openhands/`) ou par une ligne de tâche que la PR modifie (devbox : `openclaw/roadmap-pass-…`)."""
+    taken = set()
+    for p in prs:
+        if p.get("isCrossRepository"):
+            continue
+        if (m := TASK_BRANCH.fullmatch(p.get("headRefName") or "")):
+            taken.add(m[1].replace(".", "-"))
+        paths = {m[0]: m[1] for f in p.get("files") or [] if (m := TASKS_FILE.fullmatch(f.get("path") or ""))}
+        head = p.get("headRefOid")
+        fetched = paths and valid_sha(head) and not git(clone, "fetch", "-q", "origin", f"refs/heads/{p['headRefName']}")[0]
+        for path, change in paths.items():
+            code, diff = git(clone, "diff", "--no-ext-diff", "--unified=0", f"{base}...{head}", "--", path) if fetched else (1, "")
+            # PR illisible : tout le changement attend, plutôt que de payer deux fois la même tâche.
+            taken |= {f"{change}/*"} if code else {task_key(change, n) for n in re.findall(
+                r"^\+- \[[ xX]\] (\d+(?:\.\d+)*[a-z]?) ", diff, re.M)}
+    return sorted(taken)
+
+
 def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
     """Choose an existing compatible Draft before creating a branch. Fail closed."""
     if not clean(clone):
@@ -639,7 +667,7 @@ def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
             return {"error": "BRANCHE_INDISPONIBLE"}
         return {"branch": branch, "pr": None, "pr_number": None, "start_head": base,
                 "base": base, "remote_head": None, "merge": "nouvelle branche depuis master", "inventory": [],
-                "heads": [p.get("headRefName") for p in prs]}
+                "taken": taken_tasks(clone, base, prs)}
     branch = pr["headRefName"]
     if not branch_allowed(branch) or not valid_sha(pr.get("headRefOid")):
         return {"error": "PR_GUARD_HEAD_NOT_PINNED"}
@@ -667,7 +695,7 @@ def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
         return {"error": "PR_GUARD_BASE_CONFLICT : synchronisation non vérifiée"}
     return {"branch": branch, "pr": pr["url"], "pr_number": pr["number"], "start_head": head,
             "base": base, "remote_head": before, "merge": merge, "inventory": [pr],
-            "heads": [p.get("headRefName") for p in prs]}
+            "taken": taken_tasks(clone, base, [p for p in prs if p is not pr])}
 
 
 def ci_run_ok(r, latest, required):
@@ -1251,8 +1279,10 @@ def code_task(repo, st, done):
         index = (clone / OPENSPEC_INDEX).read_text(encoding="utf-8")
     except OSError:
         return None
-    taken = set(st.get("heads") or []) | {p.get("head") for p in st.get("prs") or []}
+    taken = set(st.get("taken") or [])
     for change in dict.fromkeys(CHANGE_LINK.findall(index)):
+        if f"{change}/*" in taken:
+            continue
         source = f"openspec/changes/{change}/tasks.md"
         try:
             lines = (clone / source).read_text(encoding="utf-8").splitlines()
@@ -1263,7 +1293,7 @@ def code_task(repo, st, done):
             if not m:
                 continue
             target = {"id": f"{change} {m[1]}", "title": m[2].replace("`", "")[:160], "source": source, "line": number}
-            if (f"pass/{change}-{m[1]}" not in taken and not any(i.startswith(f"CODE : `{target['id']}`") for i in done)
+            if (task_key(change, m[1]) not in taken and not any(i.startswith(f"CODE : `{target['id']}`") for i in done)
                     and not proposed_before(repo, st, target)):
                 return target
     return None
@@ -2579,7 +2609,7 @@ def prepare_local_branch(repo, clone):
     if not head or not branch_allowed(branch):
         return {"error": "BRANCHE_PROTEGEE_OU_DETACHEE"}
     prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
-                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup,labels,updatedAt")
+                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup,labels,updatedAt,files")
     if not isinstance(prs, list) or len(prs) >= 100:
         return {"error": "PR_GUARD_GITHUB_UNAVAILABLE ; gh pr list --state open"}
     base = ref(clone, f"origin/{default}")
@@ -2601,7 +2631,8 @@ def prepare_local_branch(repo, clone):
         p = {}
     return {"branch": branch, "pr": p.get("url"), "pr_number": p.get("number"),
             "start_head": head, "base": base, "remote_head": remote_head,
-            "merge": "déjà à jour", "inventory": prs}
+            "merge": "déjà à jour", "inventory": prs,
+            "taken": taken_tasks(clone, base, [p for p in prs if p not in current])}
 
 
 def local_command(action, clone, ident=None):
@@ -2714,7 +2745,7 @@ def offline_tasks(clone):
         if (clone / source).is_file():
             for line in (clone / source).read_text(encoding="utf-8").splitlines():
                 if (m := OFFLINE_TASK.match(line)):
-                    tasks.append({"key": f"{change}-{m[1].replace('.', '-')}", "source": source, "text": line})
+                    tasks.append({"key": task_key(change, m[1]), "change": change, "source": source, "text": line})
     return tasks
 
 
@@ -2750,12 +2781,15 @@ def delegate_candidates(repo, clone, prs, ci, rows):
             yield {"kind": "ROADMAP", "key": f"roadmap-{slug}", "source": f"{i['source']}:{i['line']}", "mark": line, "text": line}
 
 
-def delegate_choice(repo, clone, prs, ci, now=None):
+def delegate_choice(repo, clone, prs, ci, now=None, base=None):
     """Premier candidat ni en cours dans une PR ouverte, ni déjà confié récemment dans le même état."""
     rows = classify_prs(prs, "")
     taken = {p["headRefName"] for p in prs}
+    busy = set(taken_tasks(clone, base or ref(clone, "HEAD"), prs))
     seen, now = load(delegated_path(repo)) or {}, now or time.time()
     for c in delegate_candidates(repo, clone, prs, ci, rows):
+        if c["kind"] == "TASK" and {c["key"], f"{c['change']}/*"} & busy:
+            continue
         c["digest"] = hashlib.sha256(c["mark"].encode()).hexdigest()
         if "branch" not in c:
             c["branch"] = DELEGATE_PREFIX + c["key"]
@@ -2802,7 +2836,7 @@ def delegate(directory, ack=None):
         print(f"ITEM : BLOQUÉ : origin/{default} illisible")
         return 2
     prs = gh_json(clone, "pr", "list", "--state", "open", "--limit", "100", "--json",
-                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup,labels,updatedAt")
+                  "number,title,headRefName,headRefOid,baseRefName,isDraft,isCrossRepository,url,mergeable,mergeStateStatus,statusCheckRollup,labels,updatedAt,files")
     if not isinstance(prs, list) or len(prs) >= 100:
         print("ITEM : BLOQUÉ : PR ouvertes illisibles, risque de doublon")
         return 2
@@ -2815,7 +2849,7 @@ def delegate(directory, ack=None):
             if code:
                 print("ITEM : BLOQUÉ : arbre de lecture indisponible")
                 return 2
-            item = delegate_choice(repo, view, prs, ci)
+            item = delegate_choice(repo, view, prs, ci, base=base)
         finally:
             git(clone, "worktree", "remove", "--force", str(view))
     print(f"DÉLÉGATION {repo} | base {base} | CI {default} : {ci_line(ci)}")
