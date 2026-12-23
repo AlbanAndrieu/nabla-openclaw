@@ -1840,8 +1840,11 @@ def report(repo, context=None):
     # A red master is not a reason to block a locally proven repair in a Draft.
     # It remains a reason to block the green icon and silence.
     publication_reasons = list(reasons)
-    publish_ok = bool(local_ahead and not reasons and not local)
-    draft_due = bool(not local and changed and not current and not local_ahead
+    # 23/12 (propriétaire) : la porte planifiée (pass-gate.sh, PASS_TRIAGE_PUSH=1) publie sa branche de
+    # travail dès la porte L3 verte ; la réception runtime (SSH, LAN) reste NOT_RUN sans bloquer la livraison.
+    pushes = not local or os.environ.get("PASS_TRIAGE_PUSH") == "1"
+    publish_ok = bool(local_ahead and not reasons and pushes)
+    draft_due = bool(pushes and changed and not current and not local_ahead
                      and sha and remote_head == sha and not reasons)
     draft_cmd = (f"gh pr create --draft --base {shlex.quote(base_branch)} --head {shlex.quote(branch)} "
                  "--title '<type>(<portée>): <sujet>' --body-file <corps.md> "
@@ -1935,15 +1938,17 @@ def report(repo, context=None):
         out.append(plugin_line(proof) if plugin_valid(st, proof, sha, base) or
                    (plugin_bound(st, proof, sha, base) and (proof.get("plugin") or {}).get("status") in ("FAIL", "BLOCKED", "NOT_RUN"))
                    else "Extension : NOT_RUN (preuve absente, invalide ou obsolète)")
-    if local:
+    if local and not pushes:
         out.append("PUBLICATION : " + ("preuves locales à revoir" if local_ahead and not reasons else "non autorisée par le moteur") + " ; politique/hooks et autorisation distincte ; aucun push automatique")
     elif publish_ok:
-        out.append(f"PUBLICATION_AUTORISÉE : cd {repo} && git push -u origin {shlex.quote(branch)} ; "
+        # Workstation : git-agent-push (HTTPS, journal résumé), jamais d'URL ni d'authentification par `git -c`.
+        push = "git-agent-push" if local else "git push"
+        out.append(f"PUBLICATION_AUTORISÉE : cd {clone if local else repo} && {push} -u origin {shlex.quote(branch)} ; "
                    + ("la PR Draft existante suit la branche" if current else "puis " + draft_cmd)
                    + " ; relancer report")
     elif draft_due:
         # bababou 13/12 : branche poussée, aucune PR ; sans cette ligne la passe s'arrêtait là.
-        out.append(f"PR_DRAFT_À_CRÉER : cd {repo} && {draft_cmd} ; relancer report")
+        out.append(f"PR_DRAFT_À_CRÉER : cd {clone if local else repo} && {draft_cmd} ; relancer report")
     elif local_ahead:
         out.append("PUBLICATION_BLOQUÉE : corriger les preuves ; " + (
             push_backup(clone, branch, sha, recovery) if not forbidden and not violations and diff_code == 0

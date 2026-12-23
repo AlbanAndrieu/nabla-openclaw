@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Résumé en quelques lignes d'un journal `claude -p --output-format stream-json`.
+"""Résumé en quelques lignes d'un journal `codex exec --json` ou `claude -p --output-format stream-json`.
 
 Usage : pass-cost.py <journal.jsonl> [top=8]
 Affiche tours, appels par outil, tokens, coût, sorties d'outil les plus lourdes, commandes
@@ -18,6 +18,8 @@ heavy = []
 turns = 0
 ctx_max = 0
 result = None
+usage = collections.Counter()  # codex : somme des `turn.completed`
+answer = None  # codex : dernier `agent_message`
 for line in open(path, encoding="utf-8", errors="replace"):
     try:
         ev = json.loads(line)
@@ -49,6 +51,23 @@ for line in open(path, encoding="utf-8", errors="replace"):
                 heavy.append((size, calls.get(block.get("tool_use_id"), "?")))
     elif kind == "result":
         result = ev
+    elif kind == "turn.completed":
+        turns += 1
+        usage.update({k: v for k, v in (ev.get("usage") or {}).items() if isinstance(v, int)})
+    elif kind == "item.completed":
+        item = ev.get("item") or {}
+        name = item.get("type", "?")
+        if name == "agent_message":
+            answer = item.get("text")
+            continue
+        if name in ("error", "reasoning"):
+            continue
+        tools[name] += 1
+        label = " ".join(str(item.get("command") or item.get("tool") or item.get("query")
+                             or [c.get("path") for c in item.get("changes") or []]).split())[:110]
+        if name == "command_execution":
+            cmds[label] += 1
+        heavy.append((len(item.get("aggregated_output") or ""), f"{name}: {label}"))
 
 print(f"TOURS={turns} APPELS={sum(tools.values())} CONTEXTE_MAX={ctx_max}")
 if result:
@@ -58,6 +77,11 @@ if result:
         round(result.get("total_cost_usd", 0), 2), u.get("input_tokens"),
         u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens"),
         u.get("output_tokens")))
+elif usage:
+    # Abonnement ChatGPT : pas de coût en dollars dans le journal, les tokens font foi.
+    print("RESULTAT={} TOKENS in={} cache_read={} out={} reasoning={}".format(
+        "success" if answer else "sans_compte_rendu", usage["input_tokens"],
+        usage["cached_input_tokens"], usage["output_tokens"], usage["reasoning_output_tokens"]))
 else:
     print("RESULTAT=EN_COURS")
 print("OUTILS " + " ".join(f"{k}={v}" for k, v in tools.most_common()))
@@ -69,6 +93,7 @@ if rep:
     print("COMMANDES_REPETEES :")
     for n, c in sorted(rep, reverse=True)[:top]:
         print(f"  x{n}  {c}")
-if result and result.get("result"):
+final = result.get("result") if result else answer
+if final:
     print("COMPTE_RENDU :")
-    print(result["result"])
+    print(final)

@@ -23,9 +23,9 @@ class PassGate(unittest.TestCase):
         self.calls = self.work / "calls.txt"
         engine = self.work / "engine.py"
         engine.write_text("import os,sys\nprint(os.environ['FAKE_PRE'] if sys.argv[1]=='precheck' else os.environ['FAKE_START'])\n")
-        claude = bin_dir / "claude"
-        claude.write_text("#!" + sys.executable + "\nimport os,sys\nopen(os.environ['FAKE_CALLS'],'a').write(' '.join(sys.argv[1:])+'\\n')\n")
-        claude.chmod(0o755)
+        codex = bin_dir / "codex"
+        codex.write_text("#!" + sys.executable + "\nimport os,sys\nopen(os.environ['FAKE_CALLS'],'a').write(' '.join(sys.argv[1:])+' PUSH='+os.environ.get('PASS_TRIAGE_PUSH','')+'\\n')\n")
+        codex.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PASS_TRIAGE": str(engine),
                     "PASS_GATE_LOG_DIR": str(self.work / "logs"), "FAKE_CALLS": str(self.calls)}
         for k in ("PASS_GATE_MODEL", "PASS_GATE_DRY_RUN"):
@@ -45,27 +45,36 @@ class PassGate(unittest.TestCase):
 
     def test_roadmap_item_goes_to_the_code_model(self):
         calls = self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : traite l'item H05")
-        self.assertIn("--model opus", calls)
-        self.assertIn("--permission-mode auto", calls)
+        self.assertIn("-m gpt-5.6-terra -c model_reasoning_effort=medium", calls)
+        self.assertIn("--ignore-user-config", calls)
+        self.assertIn("-s workspace-write", calls)
+        self.assertIn("PUSH=1", calls)  # la passe publie sa branche sans réception runtime
+        self.assertIn("## Questions", calls)  # décision non réservée : option par défaut, question différée
 
     def test_expired_auth_is_reported_for_the_owner(self):
-        # 23/12 : première passe cron en échec, « OAuth session expired » hors de l'app.
-        (self.work / "bin/claude").write_text("#!/bin/sh\necho 'Failed to authenticate: OAuth session expired'\nexit 1\n")
+        (self.work / "bin/codex").write_text("#!/bin/sh\necho 'Error: Not logged in' >&2\nexit 1\n")
         self.env.update(FAKE_PRE="PRECHECK : FIRE (x)", FAKE_START="ITEM : ROADMAP : x")
         v = subprocess.run(["bash", str(GATE), str(self.clone)], env=self.env, capture_output=True, text=True, timeout=20)
         self.assertEqual(v.returncode, 1)
         log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
         self.assertIn("AUTH à faire par le propriétaire", log)
 
-    def test_pass_is_logged_as_stream_json_with_a_cost_summary(self):
+    def test_pass_is_logged_as_json_with_a_cost_summary(self):
         calls = self.gate("PRECHECK : FIRE (x)", "ITEM : ROADMAP : traite l'item H05")
-        self.assertIn("--output-format stream-json --verbose", calls)
+        self.assertIn("exec --json", calls)
         log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
         self.assertIn("TOURS=", log)  # résumé pass-cost.py, même sans événement
         self.assertTrue(list((self.work / "logs").glob("pass-gate-*.jsonl")))
 
     def test_conflict_goes_to_the_light_model(self):
-        self.assertIn("--model sonnet", self.gate("", "ITEM : CONFLIT_BRANCHE : cd x"))
+        self.assertIn("-m gpt-5.6-luna -c model_reasoning_effort=low", self.gate("", "ITEM : CONFLIT_BRANCHE : cd x"))
+
+    def test_claude_models_are_refused(self):
+        # 23/12 (propriétaire) : ni Claude ni Sonnet pour les passes.
+        self.env.update(PASS_GATE_MODEL="sonnet", FAKE_PRE="PRECHECK : FIRE (x)", FAKE_START="ITEM : ROADMAP : x")
+        v = subprocess.run(["bash", str(GATE), str(self.clone)], env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(v.returncode, 2)
+        self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":
