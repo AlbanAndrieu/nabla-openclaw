@@ -51,7 +51,9 @@ class CoderCron(unittest.TestCase):
                                      **{f"{r}-{ROADMAP}": "litellm-coder/gpt-6-astra" for r in REPOS},
                                      # 20/12 : passe OpenSpec pilote, tâche documentaire vérifiée confiée à gpt-4.1.
                                      "fastapi-sample-openspec-pass": "litellm-coder/gpt-4.1"})
-        for ref in set(overrides.values()) | {"litellm-coder/gpt-5.3-codex"}:
+        # 23/12 (propriétaire) : gpt-5.3-codex (clé NABLA_FREE) passe à la route `codex`, hors des passes.
+        self.assertNotIn("litellm-coder/gpt-5.3-codex", seed["agents"]["defaults"]["modelPolicy"]["allow"])
+        for ref in set(overrides.values()):
             provider, _, model = ref.partition("/")
             self.assertIn(ref, seed["agents"]["defaults"]["modelPolicy"]["allow"])
             self.assertIn(model, [m["id"] for m in seed["models"]["providers"][provider]["models"]])

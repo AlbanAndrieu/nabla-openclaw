@@ -13,8 +13,8 @@
 #   PASS_GATE_LAUNCHER (défaut $NABLA_COMPOSE_DIR ou ~/w/nabla-compose, scripts/talos/start-openhands-task.sh),
 #   PASS_GATE_ITERATIONS (défaut 60), PASS_GATE_LOG_DIR (défaut ~/w/nabla-ops/logs),
 #   PASS_GATE_WAIT (attente d'une autre passe, défaut 2700 s), PASS_GATE_DRY_RUN=1 (écrit la consigne seulement),
-#   PASS_GATE_RUNNER (moteur : openhands, seul actif par défaut ; codex en secours sur la Workstation,
-#   PASS_GATE_CODEX_MODEL, défaut gpt-5.6-sol). Claude reste refusé (décision du 23/12).
+#   PASS_GATE_RUNNER (moteur : openhands seul). Claude et Codex sont refusés (propriétaire, 23/12 :
+#   Codex et la clé NABLA_FREE servent à autre chose, route LiteLLM `codex` de nabla-compose).
 set -euo pipefail
 
 clone=$(cd "${1:?usage: pass-gate.sh <clone>}" && pwd)
@@ -136,9 +136,9 @@ autofix() {
 
 runner=${PASS_GATE_RUNNER:-openhands}
 case ${runner} in
-  openhands | codex) ;;
+  openhands) ;;
   *)
-    note "moteur ${runner} refusé (openhands ou codex)"
+    note "moteur ${runner} refusé (openhands seul)"
     exit 2
     ;;
 esac
@@ -148,22 +148,6 @@ if [[ ${PASS_GATE_DRY_RUN:-} == 1 ]]; then
 fi
 
 before=$(pr_state) || before=NOT_RUN
-
-# Secours Codex (abonnement ChatGPT, pas de coût au jeton) : même consigne, exécutée dans un dossier neuf
-# où Codex clone lui-même, pour que le .git créé soit inscriptible dans la sandbox workspace-write.
-# shortcut: jamais exercé en réel ; à valider par une passe avant d'en faire un moteur planifié.
-if [[ ${runner} == codex ]]; then
-  work=$(mktemp -d -p "${PASS_GATE_WORKDIR:-${logdir}}" "codex-${name}-${stamp}.XXXX")
-  note "item ${key} confié à Codex (${task}, ${work})"
-  codex exec -C "${work}" -s workspace-write --ignore-user-config --ephemeral --skip-git-repo-check \
-    -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium \
-    -m "${PASS_GATE_CODEX_MODEL:-gpt-5.6-sol}" -o "${log%.log}.last.md" - <"${task}" >>"${log}" 2>&1 9>&- || rc=$?
-  ((rc == 0)) && python3 "${engine}" delegate --root "${clone}" --ack "${key}" "${digest}" >>"${log}" 2>&1 || true
-  pr=$(delivery)
-  note "LIVRAISON=${pr} branche=${branch} moteur=codex rc=${rc}"
-  autofix
-  exit "${rc}"
-fi
 
 # Fermé par défaut : un lanceur antérieur à la garde ne vérifierait pas le modèle du profil.
 if ! grep -qs 'modèle Claude refusé' "${launcher}"; then

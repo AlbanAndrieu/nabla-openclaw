@@ -113,25 +113,12 @@ class PassGate(unittest.TestCase):
         self.assertEqual(self.gate(), "")
         self.assertTrue(list((self.work / "logs").glob("pass-gate-*.txt")))
 
-    def test_codex_is_selectable_but_not_the_default(self):
-        bin_dir = self.work / "bin"
-        (bin_dir / "codex").write_text("#!/bin/sh\necho \"CODEX $*\" >>\"$FAKE_CALLS\"\ncat >>\"$FAKE_CALLS\"\n")
-        (bin_dir / "codex").chmod(0o755)
-        self.gate()
-        self.assertNotIn("CODEX", self.calls.read_text())  # OpenHands seul actif
-        self.calls.unlink()
-        self.env["PASS_GATE_RUNNER"] = "codex"
-        calls = self.gate()
-        self.assertIn("CODEX exec", calls)
-        self.assertIn("workspace-write", calls)
-        self.assertNotIn("ITER=", calls)  # lanceur OpenHands non appelé
-        self.assertIn("moteur=codex", self.log)
-        self.assertTrue(self.acks.read_text())
-
     def test_unknown_or_claude_runner_is_refused(self):
-        self.env["PASS_GATE_RUNNER"] = "claude"
-        self.assertEqual(self.gate(rc=2), "")
-        self.assertIn("refusé", self.log)
+        # Codex aussi (propriétaire, 23/12) : il sert à autre chose que les passes.
+        for runner in ("claude", "codex"):
+            self.env["PASS_GATE_RUNNER"] = runner
+            self.assertEqual(self.gate(rc=2), "")
+            self.assertIn(f"moteur {runner} refusé", self.log)
 
     def test_default_launcher_comes_from_reviewed_master_not_the_worktree(self):
         compose = self.work / "compose"

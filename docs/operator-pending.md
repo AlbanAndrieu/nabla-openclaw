@@ -198,9 +198,9 @@ TrueNAS (`sudo cat` local). L'import est confié à une autre session.
   `nabla-compose-dev` et `nabla-roadmap-pass`, job `nabla-compose-roadmap-pass`
   à 02:00) :
   0. **Décisions du propriétaire (21/11)**, voir [coder-agent.md](coder-agent.md) :
-     **O2** App GitHub dédiée à la devbox (pas de compte machine) ; manifeste
-     prêt, création et installation restent à faire par l'opérateur (étapes 1
-     à 4 de la section « Identité GitHub »), puis helpers à adapter ;
+     **O2** App GitHub dédiée à la devbox (pas de compte machine) : ~~création et
+     installation~~ faites le 20/12 (App 6305571, installation 195053059 sur les
+     cinq dépôts du contrat, `deploy/truenas/devbox/github-app.env`) ;
      **O1** le Slack d'OpenClaw porte les notifications du control plane
      FastAPI Sample (F18), en sortie seule (voir l'entrée Slack ci-dessus) ;
   1. ~~Ruleset « Protect master »~~ (fait le 19/11, aligné sur les 52 dépôts
