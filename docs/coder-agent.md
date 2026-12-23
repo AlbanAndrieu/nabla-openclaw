@@ -683,7 +683,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
     non vérifiée sans leurs journaux.
 - **Pas de Claude pour la devbox (propriétaire, 23/12)** : aucun job ni l'allowlist
   `litellm-coder` ne proposent de modèle Claude (`test_devbox_never_runs_on_claude`) ;
-  `claude -p` reste réservé à la porte workstation `pass-gate.sh`.
+  la porte workstation `pass-gate.sh` confie ses passes à OpenHands, sans Claude non plus.
 - **`LiteLLMRouteBudgetExhausted` surévalué (22-23/12)** : LiteLLM TrueNAS compte au prix
   d'Astra les réponses que la Workstation a servies par `bonsai-2:9b`. Le 22/12, 6,55 USD
   d'« Astra » ont été comptés pour la seule fenêtre de l'audit, alors que la dépense réelle

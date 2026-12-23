@@ -63,7 +63,7 @@ class CoderCron(unittest.TestCase):
         self.assertIn("${model:+--model $model}", script)
 
     def test_devbox_never_runs_on_claude(self):
-        # Propriétaire, 23/12 : pas de Claude pour la devbox ; `claude -p` reste dans pass-gate.sh (#121).
+        # Propriétaire, 23/12 : pas de Claude pour la devbox, ni pour pass-gate.sh (OpenHands).
         # Le 19/12, l'audit encore déployé sur claude-sonnet-5-5 n'a produit aucune dépense ni réponse.
         script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
         seed = json.loads((ROOT / "deploy/truenas/openclaw.json").read_text(encoding="utf-8"))

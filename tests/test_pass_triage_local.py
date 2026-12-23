@@ -157,8 +157,8 @@ else: sys.exit(1)
         self.assertIn("État code : CODED", report)
         self.assertNotIn("PUBLICATION_AUTORISÉE", report)
 
-    def test_scheduled_gate_publishes_without_runtime_acceptance(self):
-        # pass-gate.sh exporte PASS_TRIAGE_PUSH=1 : porte verte sur le SHA commité, runtime NOT_RUN.
+    def test_push_opt_in_publishes_without_runtime_acceptance(self):
+        # PASS_TRIAGE_PUSH=1 (opt-in) : porte verte sur le SHA commité, runtime NOT_RUN.
         self.env["PASS_TRIAGE_PUSH"] = "1"
         self.tool("start")
         (self.clone / "scripts/check-agent-instructions.py").write_text("print('PASS new')\n")

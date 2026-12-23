@@ -3,7 +3,7 @@
 
 Usage : pass-cost.py <journal.jsonl> [top=8]
 Affiche tours, appels par outil, tokens, coût, sorties d'outil les plus lourdes, commandes
-répétées, puis le compte rendu final de la passe. Utilisé par pass-gate.sh après chaque passe.
+répétées, puis le compte rendu final de la passe. Outil d'analyse manuel : pass-gate.sh passe par OpenHands, dont le lanceur relève le coût.
 """
 import collections
 import json
