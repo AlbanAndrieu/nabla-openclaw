@@ -48,6 +48,15 @@ class PassGate(unittest.TestCase):
         self.assertIn("--model opus", calls)
         self.assertIn("--permission-mode auto", calls)
 
+    def test_expired_auth_is_reported_for_the_owner(self):
+        # 23/12 : première passe cron en échec, « OAuth session expired » hors de l'app.
+        (self.work / "bin/claude").write_text("#!/bin/sh\necho 'Failed to authenticate: OAuth session expired'\nexit 1\n")
+        self.env.update(FAKE_PRE="PRECHECK : FIRE (x)", FAKE_START="ITEM : ROADMAP : x")
+        v = subprocess.run(["bash", str(GATE), str(self.clone)], env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(v.returncode, 1)
+        log = next((self.work / "logs").glob("pass-gate-*.log")).read_text()
+        self.assertIn("AUTH à faire par le propriétaire", log)
+
     def test_conflict_goes_to_the_light_model(self):
         self.assertIn("--model sonnet", self.gate("", "ITEM : CONFLIT_BRANCHE : cd x"))
 
