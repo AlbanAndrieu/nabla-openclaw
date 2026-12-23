@@ -110,11 +110,11 @@ else: sys.exit(1)
         (self.clone / "untracked").write_text("local")
         self.assertIn("ARBRE_NON_COMMITÉ", self.tool("start"))
 
-    def test_existing_unrelated_pr_is_not_a_new_branch(self):
+    def test_existing_unrelated_pr_does_not_block_the_pass(self):
+        # 23/12 (propriétaire) : une décision ne bloque plus ; la PR reste dans l'inventaire du triage.
         self.gh([{"number": 12, "headRefName": "feat/other", "isDraft": True}])
-        self.assertIn("PR_SELECTION", self.tool("start"))
+        self.assertNotIn("PR_SELECTION", self.tool("start"))
         self.assertEqual(self.git(self.clone, "branch", "--show-current"), "feat/fixture")
-        self.assertIn("NO_REPLY : interdit", self.tool("report"))
 
     def test_collect_local_workstation_without_granting_devbox_scope(self):
         self.url.write_text("git@github.com:AlbanAndrieu/ansible-workstation.git")
