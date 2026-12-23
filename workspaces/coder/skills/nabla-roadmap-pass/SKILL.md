@@ -49,6 +49,13 @@ proxy, action réservée). Une CI rouge sur `master` causée par le dépôt est 
 correctif `CODE` dans la PR de la passe, pas un blocage du propriétaire ; et
 « rien à changer » n'en est jamais un : passe à `ITEM SUIVANT` (22/12).
 
+Privilégie toujours la montée de version (23/12, propriétaire) : face à une
+dépendance, un framework ou un runtime ancien (Bootstrap 4, Node 20, action
+épinglée périmée), migre vers la version maintenue avec ses tests plutôt que
+de contourner, dupliquer ou figer l'ancienne. Une montée majeure se fait par
+lot borné et réversible dans la PR de la passe ; elle n'est pas une décision
+du propriétaire.
+
 Après commit sur la branche de travail, depuis la racine :
 
 ```bash
@@ -79,6 +86,9 @@ rien d'ouvert) et passe à la publication.
 Traite les sources et l'item que le script indique. Sépare `CODE` (implémenter),
 `RUNTIME` (recette Workstation) et `DÉCISION` (action réservée). Avance la part code
 faisable d'un item externe, sans fabriquer de réussite opérationnelle.
+Le propriétaire ne répond pas en cours de passe : challenge chaque « décision
+propriétaire » héritée de la roadmap (est-elle une action réservée ? un accès
+déjà disponible sur la Workstation la lève-t-il ?) avant de la sauter.
 Un choix ouvert n'arrête pas la passe : prends l'option par défaut la plus
 réversible, code-la et pose la question dans `## Questions` de la PR. Seule une
 action réservée au propriétaire se parque `DÉCISION (<catégorie>)`, catégorie

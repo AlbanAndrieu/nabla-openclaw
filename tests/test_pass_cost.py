@@ -39,6 +39,24 @@ class PassCost(unittest.TestCase):
         self.assertLess(out.index("5002"), out.index("  12  "))  # la plus lourde en premier
         self.assertTrue(out.rstrip().endswith("ICONE : ⚠️"))
 
+    def test_codex_exec_json_is_summarised(self):
+        def cmd(c, size):
+            return {"type": "item.completed", "item": {"type": "command_execution", "command": c,
+                                                        "aggregated_output": "x" * size, "exit_code": 0}}
+        events = [{"type": "thread.started"}, cmd("npm test", 9000), cmd("npm test", 20),
+                  {"type": "item.completed", "item": {"type": "agent_message", "text": "Icône : ✅"}},
+                  {"type": "turn.completed", "usage": {"input_tokens": 500, "cached_input_tokens": 400,
+                                                       "output_tokens": 30, "reasoning_output_tokens": 5}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "pass.jsonl"
+            log.write_text("\n".join(json.dumps(e) for e in events) + "\n")
+            out = subprocess.run([sys.executable, str(COST), str(log)], capture_output=True,
+                                 text=True, check=True).stdout
+        self.assertIn("RESULTAT=success TOKENS in=500 cache_read=400 out=30 reasoning=5", out)
+        self.assertIn("x2  npm test", out)
+        self.assertIn("9000  command_execution: npm test", out)
+        self.assertTrue(out.rstrip().endswith("Icône : ✅"))
+
 
 if __name__ == "__main__":
     unittest.main()

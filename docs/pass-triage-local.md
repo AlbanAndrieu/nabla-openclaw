@@ -96,14 +96,19 @@ cache ; une passe sans travail coûtait ~0,65M token. Règles communes workstati
 
 - **Passe planifiée = porte shell, puis session neuve.** Sur la workstation,
   `scripts/coder/pass-gate.sh <clone>` (une ligne de crontab par dépôt) fait `precheck` et
-  `start` sans modèle ; il n'appelle `claude -p` (opus pour du code, sonnet pour conflit,
-  rebase ou retour de PR) que s'il y a un ITEM. Les devbox ont l'équivalent
+  `start` sans modèle ; il n'appelle `codex exec` (`gpt-5.6-terra` effort medium pour du code,
+  `gpt-5.6-luna` effort low pour conflit, rebase ou retour de PR) que s'il y a un ITEM.
+  Décision du 23/12 : ni Claude ni Sonnet pour les passes (la porte refuse ces modèles).
+  Codex tourne sur l'abonnement ChatGPT (`codex login`), sans la config utilisateur (MCP, plugins :
+  36 k au lieu de 48 k tokens d'entrée par appel), en bac à sable `workspace-write` avec `.git`
+  inscriptible et le réseau ouvert (push HTTPS, `gh`). Les devbox ont l'équivalent
   (`policies/cron/roadmap-pass.trigger.js`). Pas de `/loop` dans une session longue.
-  Hors de l'app, `claude -p` a besoin d'un jeton longue durée : `claude setup-token` par le
-  propriétaire, `CLAUDE_CODE_OAUTH_TOKEN=…` dans `~/.config/agent-pass/env` (0600), lu par les
-  deux portes ; sans lui la passe échoue et le journal l'indique (`AUTH à faire par le propriétaire`).
-  Chaque passe est journalisée en `stream-json` (`pass-gate-<dépôt>-<horodatage>.jsonl`) ; le
-  `.log` voisin reçoit le résumé de `scripts/coder/pass-cost.py` (tours, outils, tokens, coût,
+- **La passe livre sans réception runtime.** La porte exporte `PASS_TRIAGE_PUSH=1` : sur porte L3
+  verte au SHA commité, `report` donne `PUBLICATION_AUTORISÉE` (`git-agent-push`), puis
+  `PR_DRAFT_À_CRÉER` ; SSH, LAN et TrueNAS restent `NOT_RUN` (fiche de recette) sans bloquer.
+  Une décision non réservée se tranche par l'option par défaut, question dans `## Questions` de la PR.
+  Chaque passe est journalisée en JSON (`pass-gate-<dépôt>-<horodatage>.jsonl`) ; le
+  `.log` voisin reçoit la durée, le résumé de `scripts/coder/pass-cost.py` (appels, tokens,
   sorties d'outil les plus lourdes, commandes répétées) puis le compte rendu : c'est la mesure
   à lire avant d'optimiser une passe, sans relire la transcription.
 - **Réserver avant de modifier une PR** : `pass-triage claim <dépôt> <PR>` pose le label
