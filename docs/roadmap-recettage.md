@@ -12,3 +12,4 @@ chaque reçu.
 | docs/recettes/audit-independant.md | Audit indépendant (H13) | NOT_RUN | — |
 | docs/recettes/sf-03.md | SF-03 | NOT_RUN | — |
 | docs/recettes/sf-04.md | SF-04 | NOT_RUN | — |
+| docs/recettes/sf-05.md | SF-05 | NOT_RUN | — |
