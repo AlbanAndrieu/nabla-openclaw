@@ -94,7 +94,7 @@ Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
 Interdits : merge d'une PR, push sur ${base}, PR Ready, contourner un hook, afficher un secret, affaiblir un test.
 Un message sans appel d'outil termine la passe : n'en écrire qu'un, à la toute fin, jamais une annonce.
 Économie (chaque tour relit tout le contexte ; passe du 23/12 : 32 tours, 2,1 M jetons d'entrée) : pas de
-task_tracker ni de plan écrit pour un seul item ; lire par plages (grep -n, sed -n 'a,bp'), jamais un
+task_tracker, de plan écrit ni d'invoke_skill (AGENTS.md suffit) pour un seul item ; lire par plages (grep -n, sed -n 'a,bp'), jamais un
 fichier ou un journal entier ; regrouper les commandes indépendantes dans un même appel terminal.
 Réponse finale : URL de la PR, ou AUCUNE_PR avec la raison.
 
@@ -111,6 +111,27 @@ delivery() {
   elif [[ -z ${after} ]]; then echo AUCUNE_PR
   elif [[ ${after} == "${before}" ]]; then echo "AUCUN_COMMIT (${after% *} inchangée)"
   else echo "${after% *}"; fi
+}
+
+# Autofixers de la PR livrée, par le CPU de la Workstation : le conteneur n'a pas les hooks pre-commit.
+# 23/12 : site#436 fusionnée sans format Biome, master rouge (QG_AUTOFIX_REQUIRED). PASS_GATE_AUTOFIX=0 le coupe.
+autofix() {
+  [[ ${PASS_GATE_AUTOFIX:-1} == 1 && ${pr} == http* ]] || return 0
+  local dir
+  dir=$(mktemp -d -p "${logdir}" "autofix-${name}-XXXX")
+  if git clone -q --depth 50 --branch "${branch}" "${PASS_GATE_REMOTE:-https://github.com/${slug}}" "${dir}" 2>>"${log}" &&
+    [[ -f ${dir}/.pre-commit-config.yaml ]] && git -C "${dir}" fetch -q --depth 50 origin "${base}" 2>>"${log}"; then
+    (cd "${dir}" && timeout 900 pre-commit run --from-ref FETCH_HEAD --to-ref HEAD) >>"${log}" 2>&1 || true
+    if [[ -z $(git -C "${dir}" status --porcelain --untracked-files=no) ]]; then
+      note "AUTOFIX : rien à corriger"
+    elif git -C "${dir}" add -u && git -C "${dir}" commit -q -m "style: correctifs automatiques pre-commit de la passe" &&
+      git -C "${dir}" push -q origin "HEAD:${branch}" >>"${log}" 2>&1; then
+      note "AUTOFIX poussé sur ${branch}"
+    else
+      note "AUTOFIX non poussé (voir le journal) : porte du dépôt NOT_RUN"
+    fi
+  fi
+  rm -rf "${dir}"
 }
 
 runner=${PASS_GATE_RUNNER:-openhands}
@@ -138,7 +159,9 @@ if [[ ${runner} == codex ]]; then
     -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=medium \
     -m "${PASS_GATE_CODEX_MODEL:-gpt-5.6-sol}" -o "${log%.log}.last.md" - <"${task}" >>"${log}" 2>&1 9>&- || rc=$?
   ((rc == 0)) && python3 "${engine}" delegate --root "${clone}" --ack "${key}" "${digest}" >>"${log}" 2>&1 || true
-  note "LIVRAISON=$(delivery) branche=${branch} moteur=codex rc=${rc}"
+  pr=$(delivery)
+  note "LIVRAISON=${pr} branche=${branch} moteur=codex rc=${rc}"
+  autofix
   exit "${rc}"
 fi
 
@@ -160,5 +183,7 @@ if grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=
 else
   note "OpenHands injoignable ou en erreur (rc=${rc}), item à reproposer"
 fi
-note "LIVRAISON=$(delivery) branche=${branch}"
+pr=$(delivery)
+note "LIVRAISON=${pr} branche=${branch}"
+autofix
 exit "${rc}"

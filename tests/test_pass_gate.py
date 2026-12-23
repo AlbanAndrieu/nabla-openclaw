@@ -45,6 +45,7 @@ class PassGate(unittest.TestCase):
                     "PASS_GATE_ENV": str(self.work / "env"), "FAKE_CALLS": str(self.calls), "FAKE_ACKS": str(self.acks)}
         (self.work / "env").write_text("CLAUDE_CODE_OAUTH_TOKEN=fixture\n")
         self.env.pop("PASS_GATE_DRY_RUN", None)
+        self.env["PASS_GATE_AUTOFIX"] = "0"  # jamais de clone GitHub dans les tests ; un test dédié l'active
 
     def launch(self, output, rc=0, guard="# modèle Claude refusé", push="b"):
         self.launcher.write_text(f"{guard}\ncat \"$1\" >>\"$FAKE_CALLS\"\necho \"ITER=$2 TOKEN=${{CLAUDE_CODE_OAUTH_TOKEN:-absent}}\" >>\"$FAKE_CALLS\"\n"
@@ -147,6 +148,32 @@ class PassGate(unittest.TestCase):
         self.env["NABLA_COMPOSE_DIR"] = str(compose)
         self.assertIn("ITER=60", self.gate())
         self.assertIn("task_tracker", self.calls.read_text())  # consigne d'économie transmise
+
+    def test_delivered_pr_gets_the_precommit_autofix_pushed(self):
+        remote, seed = self.work / "remote.git", self.work / "seed"
+        def run(*a, cwd=None):
+            return subprocess.run(a, check=True, capture_output=True, text=True, cwd=cwd).stdout
+        ident = ("-c", "user.email=t@e.invalid", "-c", "user.name=t")
+        run("git", "init", "-q", "--bare", "-b", "master", str(remote))
+        run("git", "clone", "-q", str(remote), str(seed))
+        (seed / ".pre-commit-config.yaml").write_text("repos: []\n")
+        (seed / "a.ts").write_text("x\n")
+        run("git", "add", ".", cwd=seed)
+        run("git", *ident, "commit", "-qm", "base", cwd=seed)
+        run("git", "push", "-q", "origin", "master", cwd=seed)
+        run("git", "switch", "-qc", "openhands/alerting-2-1", cwd=seed)
+        (seed / "a.ts").write_text("y  \n")
+        run("git", *ident, "commit", "-qam", "worker", cwd=seed)
+        run("git", "push", "-q", "origin", "openhands/alerting-2-1", cwd=seed)
+        (self.work / "bin/pre-commit").write_text("#!/bin/sh\nsed -i 's/ *$//' a.ts\n")
+        (self.work / "bin/pre-commit").chmod(0o755)
+        self.launch("OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=finished", push="b")
+        self.env.update(PASS_GATE_AUTOFIX="1", PASS_GATE_REMOTE=str(remote), GIT_AUTHOR_NAME="t",
+                        GIT_AUTHOR_EMAIL="t@e.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e.invalid")
+        self.gate()
+        self.assertIn("AUTOFIX poussé sur openhands/alerting-2-1", self.log)
+        pushed = run("git", "--git-dir", str(remote), "show", "openhands/alerting-2-1:a.ts")
+        self.assertEqual(pushed, "y\n")
 
     def test_gate_has_no_claude_runner(self):
         source = GATE.read_text()
