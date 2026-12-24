@@ -3,7 +3,7 @@
 ## 1. Identité et journal des passes
 
 - [x] 1.1 [CODE] `start` calcule `PASS_ID`, `report` le cite ; chaque item de `issued` garde préfixe, début et issue (test hermétique). CODED/TESTED le 24/12 ; passe devbox réelle : voir « Recette ».
-- [ ] 1.2 [CODE] La devbox publie un état de passe expurgé (sans chemin privé ni contenu) lisible par la Workstation.
+- [x] 1.2 [CODE] La devbox publie un état de passe expurgé (sans chemin privé ni contenu) lisible par la Workstation. CODED/TESTED le 24/12 : `~/.pass-triage/<dépôt>/passes.jsonl`, une ligne par passe, liste positive de champs ; lecture réelle : voir « Recette ».
 
 ## 2. Export Langfuse (Workstation)
 
@@ -27,6 +27,10 @@ Validations impossibles sans SSH TrueNAS (indisponible depuis le 23/12), à rejo
 | Tâche | Commande | Critère | Reçu |
 | --- | --- | --- | --- |
 | 1.1 | après déploiement du moteur et une passe devbox : `ssh -o BatchMode=yes truenas 'sudo -n docker exec openclaw-gateway node openclaw.mjs cron list --json --timeout 60000'` pour situer la passe, puis lire son compte rendu | une ligne `PASS_ID : <dépôt>-<AAAAMMJJ>-<sha7>`, une issue par item | NOT_RUN |
+| 1.2 | après la même passe : `ssh -o BatchMode=yes truenas 'sudo -n tail -n 1 /mnt/cpool/openclaw-devbox/home/.pass-triage/<dépôt>/passes.jsonl'` | même `pass_id` que le compte rendu, une entrée par item, aucun chemin ni texte d'item | NOT_RUN |
+
+Deux passes du même jour parties du même HEAD ont le même `PASS_ID` : l'état publié les distingue par `started`,
+et l'export (2.2) devra dériver l'identifiant de trace des deux. Une passe coupée avant `report` n'y figure pas.
 
 Décision contestée le 23/12 : la clé Langfuse (2.1) est un secret, donc réservée au propriétaire, mais elle
 ne bloque que l'export réel (2.4). 2.2 et 2.3 se codent et se testent sans réseau, clé lue dans l'environnement.

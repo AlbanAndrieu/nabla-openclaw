@@ -621,6 +621,9 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   (`~/.pass-triage/<dépôt>/retro.jsonl`) et signale une passe longue, des portes répétées ou des
   réserves qui reviennent. Le modèle ajoute une seule ligne « Amélioration agent : … », sans nouvel
   appel d'outil ; rien n'est fait sur une passe silencieuse (`NO_REPLY`).
+- **État de passe publié** (24/12) : `report` écrit aussi une ligne par passe, silencieuse comprise, dans
+  `~/.pass-triage/<dépôt>/passes.jsonl` (200 au plus) : `PASS_ID`, dates, HEAD, PR, porte, préfixe et
+  issue des items. Aucun texte d'item ni chemin ; la Workstation le lit pour l'export Langfuse.
 - **Outils des hooks** : `just devbox-prewarm` remplit les caches mise et pre-commit
   persistants ; la liste blanche ouvre en plus `nodejs.org`, `gitlab.com`,
   `storage.googleapis.com`, `get.helm.sh`, `dl.k8s.io`, `cache.agilebits.com` et

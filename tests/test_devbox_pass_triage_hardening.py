@@ -643,6 +643,12 @@ class Flow(unittest.TestCase):
         self.assertEqual(st['pass_id'], f"{self.repo}-{st['today']}-{st['start_head'][:7]}")
         self.assertIn(f"PASS_ID : {st['pass_id']} | CI_ROUGE → commit ; ROADMAP → commit", out)
         self.assertEqual([i['sha'] for i in st['issued']], st['iterations'])
+        # État publié pour la Workstation : mêmes items, sans leur texte.
+        raw = (Path(self.env['PASS_TRIAGE_STATE'])/self.repo/'passes.jsonl').read_text()
+        public = json.loads(raw)
+        self.assertEqual((public['pass_id'], public['gate']), (st['pass_id'], 'PASS'))
+        self.assertEqual([(i['prefix'], i['outcome']) for i in public['items']], [('CI_ROUGE', 'commit'), ('ROADMAP', 'commit')])
+        self.assertNotIn(str(self.ws), raw)
         self.assertTrue(all(st['started'] <= i['started'] <= i['ended'] for i in st['issued']))
         with unittest.mock.patch.object(triage, 'ITERATIONS', 2):
             tdir = self.ws/'triage'/self.repo

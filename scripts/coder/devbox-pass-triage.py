@@ -2103,6 +2103,8 @@ def report(repo, context=None):
     # Seule la passe roadmap pilote le pré-triage : une passe OpenSpec vide ne dit rien de la roadmap.
     if not local and not openspec and record_idle(repo, bool(sha) and sha == st["start_head"] and not local_ahead and not draft_due, st["item"]):
         out.append(f"Pré-triage : passe à vide mémorisée ; la suivante ne réveille le modèle que si master ou une PR ouverte changent (au plus {IDLE_HOURS} h)")
+    publish_pass(repo, public_pass(repo, st, proof if proof.get("sha") == sha else {}, sha,
+                                   current[0].get("number") if current else None))
     if silence:
         out.append("FINAL : NO_REPLY")
     else:
@@ -2111,6 +2113,46 @@ def report(repo, context=None):
 
 
 RETRO_KEEP = 30
+PASSES_KEEP = 200  # environ trois semaines à huit passes par jour
+OUTCOMES = {"commit", "recette", "question", "parqué", "bloqué", "NOT_RUN"}
+
+
+def read_rows(path):
+    try:
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def public_pass(repo, st, proof, sha, pr):
+    """État de passe lisible par la Workstation (OpenSpec add-pass-tracing-subagents 1.2).
+
+    Liste positive de champs à format fixe : ni texte d'item, ni chemin, ni motif, donc rien à expurger.
+    """
+    known = lambda value, pattern: value if isinstance(value, str) and re.fullmatch(pattern, value) else None  # noqa: E731
+    when = lambda value: value if type(value) is int else None  # noqa: E731
+    commit = r"[0-9a-f]{40}"
+    return {"version": 1, "pass_id": known(st.get("pass_id"), re.escape(repo) + r"-\d{8}-[0-9a-f]{7}"), "repo": repo,
+            "mode": known(st.get("mode"), "openspec") or "roadmap", "started": when(st.get("started")),
+            "ended": int(time.time()), "head": known(sha, commit), "pr": when(pr),
+            "gate": known(proof.get("status"), "PASS|FAIL|BLOCKED") or "NOT_RUN",
+            "items": [{"prefix": known(i.get("prefix"), r"[A-ZÀ-Ý_]{2,40}") or "AUTRE", "started": when(i.get("started")),
+                       "ended": when(i.get("ended")), "sha": known(i.get("sha"), commit),
+                       "outcome": i.get("outcome") if i.get("outcome") in OUTCOMES else "NOT_RUN"} for i in journal(st)]}
+
+
+def publish_pass(repo, record):
+    """Une ligne par passe ; un `report` relancé remplace la sienne. Jamais bloquant pour le compte rendu."""
+    path = IDLE_DIR / repo / "passes.jsonl"
+    key = lambda r: (r.get("pass_id"), r.get("started"))  # noqa: E731
+    rows = [*(r for r in read_rows(path) if key(r) != key(record)), record][-PASSES_KEEP:]
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
 
 
 def retrospective(repo, st, tdir, result, reasons):
@@ -2124,12 +2166,7 @@ def retrospective(repo, st, tdir, result, reasons):
     checks = len(list(Path(tdir).glob("check-*.json")))
     iterations = len(st.get("iterations", []))
     path = IDLE_DIR / repo / "retro.jsonl"
-    previous = []
-    try:
-        previous = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    except (OSError, ValueError):
-        previous = []
-    previous = [r for r in previous if r.get("pass") != st.get("started")]
+    previous = [r for r in read_rows(path) if r.get("pass") != st.get("started")]
     durations = sorted(r["minutes"] for r in previous if isinstance(r.get("minutes"), int))
     median = durations[len(durations) // 2] if durations else None
     record = {"pass": st.get("started"), "item": st.get("item", "")[:80], "minutes": minutes,

@@ -420,6 +420,34 @@ class Retrospective(unittest.TestCase):
             self.assertEqual(4, len(lines))
 
 
+class PublicPass(unittest.TestCase):
+    STATE = {"pass_id": "fastapi-sample-20261224-abcdef0", "started": 1000, "clone": "/home/coder/private",
+             "item": "ROADMAP : H05 texte privé", "issued": [
+                 {"item": "CODE : texte privé", "prefix": "CODE", "started": 1000, "ended": 1100, "sha": "a" * 40, "outcome": "commit"},
+                 {"item": "x", "prefix": "/home/coder/private", "started": "hier", "sha": "jeton", "outcome": "texte privé"}]}
+
+    def test_only_fixed_format_fields_leave_the_devbox(self):
+        record = triage.public_pass("fastapi-sample", self.STATE, {"status": "PASS", "command": "texte privé"}, "b" * 40, 12)
+        self.assertNotIn("privé", json.dumps(record, ensure_ascii=False))
+        self.assertNotIn("private", json.dumps(record))
+        self.assertEqual((record["pass_id"], record["gate"], record["pr"]), ("fastapi-sample-20261224-abcdef0", "PASS", 12))
+        self.assertEqual(record["items"], [
+            {"prefix": "CODE", "started": 1000, "ended": 1100, "sha": "a" * 40, "outcome": "commit"},
+            {"prefix": "AUTRE", "started": None, "ended": None, "sha": None, "outcome": "NOT_RUN"}])
+
+    def test_every_public_outcome_is_one_the_engine_can_produce_or_the_spec_names(self):
+        blocked = triage.public_pass("fastapi-sample", {"item": "TEST_ROUGE : x", "started": 1}, {}, None, None)
+        self.assertEqual([i["outcome"] for i in blocked["items"]], ["bloqué"])
+        self.assertEqual((blocked["items"][0]["prefix"], blocked["gate"], blocked["pass_id"]), ("TEST_ROUGE", "NOT_RUN", None))
+
+    def test_a_repeated_report_replaces_its_own_pass(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(triage, "IDLE_DIR", Path(tmp) / "state"):
+            for started, pr in ((1, None), (2, None), (2, 7)):
+                triage.publish_pass("r", {"pass_id": "p", "started": started, "pr": pr})
+            rows = triage.read_rows(Path(tmp) / "state/r/passes.jsonl")
+            self.assertEqual([(r["started"], r["pr"]) for r in rows], [(1, None), (2, 7)])
+
+
 class Contract(unittest.TestCase):
     def test_every_agent_repository_has_a_gate_and_the_apply_installs_it(self):
         repos = json.loads((ROOT / "deploy/truenas/devbox/contract.json").read_text(encoding="utf-8"))["repositories"]
