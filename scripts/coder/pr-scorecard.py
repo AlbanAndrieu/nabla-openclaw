@@ -12,6 +12,9 @@ Tourne sur la Workstation (gh authentifié, ControlMaster TrueNAS ouvert), jamai
 6. `--apply-footer` : remplace ou ajoute, à la fin du corps de chaque PR, un bloc balisé
    `<!-- openclaw-scorecard -->` ; sans ce drapeau, rien n'est écrit sur GitHub.
 
+`--langfuse F` est un mode à part : il exporte les passes publiées par la devbox (`passes.jsonl`)
+vers le Langfuse du homelab, une trace par passe et un span par item, avec le coût des SpendLogs.
+
 Lecture seule partout ailleurs. Aucun secret affiché : l'URL de base reste dans le conteneur et
 passe par un tube, comme pour les autres lectures de SpendLogs.
 """
@@ -19,7 +22,11 @@ passe par un tube, comme pour les autres lectures de SpendLogs.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import http.client
 import json
+import os
 import re
 import subprocess
 import sys
@@ -93,33 +100,36 @@ def score(pr: dict) -> dict:
             "roadmap": roadmap, "docs_only": bool(files) and not code, "ci": ci, "takeover": takeover, "size": size}
 
 
-def spend_query(prs: list[dict]) -> str:
-    """Une requête SQL : modèle majoritaire, requêtes, jetons et coût de la fenêtre de chaque PR."""
-    values = ",".join(f"('{p['repo']}#{p['number']}', timestamptz '{p['createdAt']}', '{KEYS[executor_of(p['headRefName'])]}')"
-                      for p in prs)
+def window_query(values: str) -> str:
+    """Une requête SQL : modèles, requêtes, jetons et coût de chaque fenêtre (id, début, fin, clé)."""
     return (
-        "with w(pr, t, k) as (values " + values + ") "
-        "select w.pr, s.model_group, count(*), coalesce(sum(s.prompt_tokens),0), coalesce(sum(s.completion_tokens),0), "
+        "with w(id, t0, t1, k) as (values " + values + ") "
+        "select w.id, s.model_group, count(*), coalesce(sum(s.prompt_tokens),0), coalesce(sum(s.completion_tokens),0), "
         "round(coalesce(sum(s.spend),0)::numeric, 4) "
-        "from w join \"LiteLLM_SpendLogs\" s on s.\"startTime\" between w.t - interval '30 minutes' and w.t "
+        "from w join \"LiteLLM_SpendLogs\" s on s.\"startTime\" between w.t0 and w.t1 "
         "join \"LiteLLM_VerificationToken\" v on v.token = s.api_key and v.key_alias = w.k "
         "group by 1, 2 order by 1, 3 desc;\n")
 
 
-def read_spend(prs: list[dict], ssh: str = "truenas") -> dict:
-    if not prs:
-        return {}
+def spend_query(prs: list[dict]) -> str:
+    """Fenêtre de chaque PR : les 30 minutes qui précèdent sa création, sur la clé de son exécutant."""
+    return window_query(",".join(
+        f"('{p['repo']}#{p['number']}', timestamptz '{p['createdAt']}' - interval '30 minutes', "
+        f"timestamptz '{p['createdAt']}', '{KEYS[executor_of(p['headRefName'])]}')" for p in prs))
+
+
+def read_spend(query: str, ssh: str = "truenas") -> dict:
     url = subprocess.run(["ssh", "-o", "BatchMode=yes", ssh, "sudo -n docker exec litellm sh -c 'printf \"%s\\n\" \"$DATABASE_URL\"'"],
                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, check=True).stdout
     out = subprocess.run(
         ["docker", "run", "--rm", "-i", "--network", "host", "postgres:18", "sh", "-c",
          'read -r U; psql "${U%%\\?*}" -X -q -A -F "|" -t -f -'],
-        input=url + spend_query(prs), capture_output=True, text=True, timeout=300, check=True).stdout
+        input=url + query, capture_output=True, text=True, timeout=300, check=True).stdout
     return parse_spend(out)
 
 
 def parse_spend(out: str) -> dict:
-    """Garde, par PR, le modèle le plus appelé et additionne requêtes, jetons et coût."""
+    """Garde, par fenêtre, le modèle le plus appelé et additionne requêtes, jetons et coût."""
     spend: dict = {}
     for line in out.splitlines():
         parts = line.split("|")
@@ -243,6 +253,121 @@ def collect(since: str) -> list[dict]:
     return prs
 
 
+LANGFUSE = ("172.17.0.24", 3000)  # homelab seulement : adresse fixe, ni proxy ni redirection
+OTLP_PATH = "/api/public/otel/v1/traces"  # l'ancienne API d'ingestion refuse traces et spans en v4
+SETTLED = 2 * 3600  # une passe relance `report` tant qu'elle travaille : n'exporter que son état final
+
+
+def trace_id(p: dict) -> str:
+    """Dérivé du PASS_ID ; `started` sépare deux passes du même jour parties du même HEAD."""
+    return hashlib.sha256(f"{p['pass_id']}|{p['started']}".encode()).hexdigest()[:32]
+
+
+def item_windows(p: dict) -> list[tuple[str, int, int, dict]]:
+    """(identifiant de span, début, fin, item) ; une borne absente reprend celle de la passe."""
+    out = []
+    for n, item in enumerate(p["items"]):
+        start = item.get("started") or p["started"]
+        span = hashlib.sha256(f"{trace_id(p)}|{n}".encode()).hexdigest()[:16]
+        out.append((span, start, max(start, item.get("ended") or p["ended"]), item))
+    return out
+
+
+def pass_spend_query(passes: list[dict]) -> str:
+    return window_query(",".join(f"('{span}', to_timestamp({int(t0)}), to_timestamp({int(t1)}), '{KEYS['devbox']}')"
+                                 for p in passes for span, t0, t1, _ in item_windows(p)))
+
+
+def otlp(passes: list[dict], spend: dict | None) -> dict:
+    """Charge OTLP/JSON : un span racine par passe, un enfant par item. `spend` None = coût NOT_RUN.
+
+    Le coût reste en métadonnée : LiteLLM trace déjà chaque appel, un `cost_details` le compterait deux fois.
+    """
+    def attributes(values: dict) -> list[dict]:
+        return [{"key": k, "value": {"arrayValue": {"values": [{"stringValue": x} for x in v]}} if isinstance(v, list)
+                 else {"stringValue": str(v)}} for k, v in values.items() if v is not None]
+
+    spans = []
+    for p in passes:
+        trace, root = trace_id(p), hashlib.sha256(trace_id(p).encode()).hexdigest()[:16]
+        # Répété sur chaque span : Langfuse ne filtre de façon fiable que les attributs propagés.
+        common = {"langfuse.trace.name": p["pass_id"], "langfuse.session.id": p["repo"],
+                  "langfuse.trace.tags": ["pass", p["mode"]], "langfuse.observation.type": "span"}
+        meta = "langfuse.observation.metadata."
+
+        def span(ident, name, t0, t1, extra, parent=None):
+            return {"traceId": trace, "spanId": ident, **({"parentSpanId": parent} if parent else {}), "name": name, "kind": 1,
+                    "startTimeUnixNano": str(t0 * 10**9), "endTimeUnixNano": str(t1 * 10**9),
+                    "attributes": attributes(common | extra)}
+
+        spans.append(span(root, p["pass_id"], p["started"], max(p["started"], p["ended"]), {
+            f"langfuse.trace.metadata.{k}": p.get(k) for k in ("pr", "gate", "head")}))
+        for ident, t0, t1, item in item_windows(p):
+            cost = {"cost": "NOT_RUN"} if spend is None else spend.get(ident) or {"requests": 0, "usd": 0.0}
+            spans.append(span(ident, item["prefix"], t0, t1, {
+                meta + k: v for k, v in {"outcome": item["outcome"], "sha": item.get("sha"), **cost}.items()}, root))
+    return {"resourceSpans": [{"resource": {"attributes": attributes({"service.name": "pass-triage"})},
+                               "scopeSpans": [{"scope": {"name": "pr-scorecard"}, "spans": spans}]}]}
+
+
+def send_otlp(payload: dict, public: str, secret: str, address: tuple[str, int] = LANGFUSE) -> None:
+    """Un seul POST ; tout refus, même partiel, lève une erreur sans afficher la réponse."""
+    connection = http.client.HTTPConnection(*address, timeout=30)
+    try:
+        connection.request("POST", OTLP_PATH, body=json.dumps(payload).encode(), headers={
+            "Content-Type": "application/json", "x-langfuse-ingestion-version": "4",
+            "Authorization": "Basic " + base64.b64encode(f"{public}:{secret}".encode()).decode()})
+        with connection.getresponse() as response:
+            body = response.read(65_536)
+            if response.status != 200:
+                raise ValueError(f"HTTP_{response.status}")
+        if int((json.loads(body or b"{}").get("partialSuccess") or {}).get("rejectedSpans") or 0):
+            raise ValueError("SPANS_REFUSES")
+    except http.client.HTTPException as error:
+        raise ValueError("TRANSPORT_INCOMPLET") from error
+    finally:
+        connection.close()
+
+
+def export_passes(path: Path, *, no_spend: bool = False, now: float | None = None, read=read_spend, send=send_otlp) -> int:
+    """Exporter une fois chaque passe terminée ; le registre local rend l'export rejouable.
+
+    Langfuse ne documente pas le renvoi d'un même span : les identifiants sont stables, mais
+    c'est `<fichier>.exported` qui évite tout second envoi.
+    """
+    now = now or datetime.now(timezone.utc).timestamp()
+    ledger = path.with_name(path.name + ".exported")
+    done = set(ledger.read_text(encoding="utf-8").split()) if ledger.exists() else set()
+    todo = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        p = json.loads(line)
+        if p.get("version") == 1 and p.get("pass_id") and type(p.get("started")) is int and type(p.get("ended")) is int \
+                and p["ended"] <= now - SETTLED and trace_id(p) not in done:
+            todo[trace_id(p)] = p
+    if not todo:
+        print("Langfuse : aucune passe terminée à exporter")
+        return 0
+    keys = [os.environ.get(f"LANGFUSE_PASS_{name}_KEY", "") for name in ("PUBLIC", "SECRET")]
+    if not all(keys):
+        print(f"Langfuse : NOT_RUN, clé d'ingestion absente ({len(todo)} passe(s) en attente)")
+        return 3
+    passes, spend = list(todo.values()), None
+    if not no_spend:
+        try:
+            spend = read(pass_spend_query(passes))
+        except (OSError, subprocess.SubprocessError):
+            print("Langfuse : SpendLogs illisibles, coût NOT_RUN")
+    try:
+        send(otlp(passes, spend), *keys)
+    except (OSError, ValueError) as error:
+        print(f"Langfuse : FAIL, {error if isinstance(error, ValueError) else 'injoignable'} ; rien n'est marqué exporté")
+        return 1
+    with ledger.open("a", encoding="utf-8") as f:
+        f.write("".join(ident + "\n" for ident in todo))
+    print(f"Langfuse : {len(passes)} passe(s) exportée(s)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--since", default=(datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d"))
@@ -250,10 +375,13 @@ def main() -> int:
     ap.add_argument("--trend", type=Path, help="JSON de tendance à écrire")
     ap.add_argument("--apply-footer", action="store_true", help="met à jour le pied de score de chaque PR")
     ap.add_argument("--no-spend", action="store_true", help="sans lecture des SpendLogs (hors Workstation)")
+    ap.add_argument("--langfuse", type=Path, help="exporte les passes de ce passes.jsonl vers Langfuse, sans lire les PR")
     args = ap.parse_args()
+    if args.langfuse:
+        return export_passes(args.langfuse, no_spend=args.no_spend)
     now = datetime.now(timezone.utc)
     prs = collect(args.since)
-    spend = {} if args.no_spend else read_spend(prs)
+    spend = {} if args.no_spend or not prs else read_spend(spend_query(prs))
     rows = []
     for p in prs:
         key = f"{p['repo']}#{p['number']}"

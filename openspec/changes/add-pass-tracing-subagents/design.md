@@ -19,11 +19,14 @@ une **unité passe/item** commune aux trois.
    `TEST_ROUGE`…), son heure de début et son issue.
 2. **Export a posteriori depuis la Workstation.** Comme le scorecard,
    l'exporteur lit les états de passe (copie expurgée publiée par la devbox),
-   les SpendLogs par fenêtre et par clé, puis écrit dans Langfuse par son API
-   publique d'ingestion : une trace par passe, un span par item, des scores
+   les SpendLogs par fenêtre et par clé, puis écrit dans Langfuse par OTLP/HTTP
+   (`/api/public/otel/v1/traces` ; en v4, l'ancienne API d'ingestion refuse
+   traces et spans) : une trace par passe, un span par item, des scores
    (`confidence`, `efficiency`, `usd_per_point`). Aucune modification du
    Gateway n'est nécessaire, et l'export est rejouable et idempotent : les
-   identifiants sont dérivés du `PASS_ID`.
+   identifiants sont dérivés du `PASS_ID`, et un registre local évite tout
+   second envoi, dont Langfuse ne documente pas l'effet. Le coût reste en
+   métadonnée : LiteLLM trace déjà chaque appel.
 3. **Sous-agents OpenHands.** Une variable d'environnement OTLP pointe vers
    Langfuse, avec une clé dédiée lue dans Vaultwarden. La conversation
    parente sert de session, et `parent_conversation_id` relie les

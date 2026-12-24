@@ -1,12 +1,16 @@
 """Score de confiance et d'efficacité des PR de l'agent (scripts/coder/pr-scorecard.py)."""
+import base64
 import importlib.util
 import json
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("scorecard", ROOT / "scripts/coder/pr-scorecard.py")
@@ -15,6 +19,106 @@ spec.loader.exec_module(sc)
 spec = importlib.util.spec_from_file_location("triage", ROOT / "scripts/coder/devbox-pass-triage.py")
 triage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(triage)
+
+
+class Langfuse(unittest.TestCase):
+    PASS = {"version": 1, "pass_id": "nabla-compose-20261224-abcdef0", "repo": "nabla-compose", "mode": "roadmap",
+            "started": 1000, "ended": 2000, "head": "a" * 40, "pr": 7, "gate": "PASS", "items": [
+                {"prefix": "CODE", "started": 1000, "ended": 1500, "sha": "b" * 40, "outcome": "commit"},
+                {"prefix": "ROADMAP", "started": 1500, "ended": None, "sha": None, "outcome": "bloqué"}]}
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.file = Path(temp.name) / "passes.jsonl"
+        self.write(self.PASS)
+        self.sent, self.keys = [], {"LANGFUSE_PASS_PUBLIC_KEY": "pub", "LANGFUSE_PASS_SECRET_KEY": "sec"}
+
+    def write(self, *passes):
+        self.file.write_text("".join(json.dumps(p) + "\n" for p in passes), encoding="utf-8")
+
+    def export(self, now=10_000, read=lambda query: {}, send=None, env=None):
+        with patch.dict(os.environ, self.keys if env is None else env):
+            return sc.export_passes(self.file, now=now, read=read, send=send or (lambda payload, *_: self.sent.append(payload)))
+
+    def spans(self, n=0):
+        return self.sent[n]["resourceSpans"][0]["scopeSpans"][0]["spans"]
+
+    @staticmethod
+    def attrs(span):
+        return {a["key"]: a["value"].get("stringValue") for a in span["attributes"]}
+
+    def test_one_trace_per_pass_one_span_per_item_with_its_cost(self):
+        first = sc.item_windows(self.PASS)[0][0]
+        self.assertEqual(self.export(read=lambda query: {first: {"model": "gpt-4.1", "requests": 3, "usd": 0.5}}), 0)
+        root, code, blocked = self.spans()
+        self.assertEqual({s["traceId"] for s in (root, code, blocked)}, {sc.trace_id(self.PASS)})
+        self.assertEqual({code["parentSpanId"], blocked["parentSpanId"]}, {root["spanId"]})
+        self.assertEqual(self.attrs(root)["langfuse.session.id"], "nabla-compose")
+        meta = "langfuse.observation.metadata."
+        self.assertEqual([self.attrs(code)[meta + k] for k in ("outcome", "model", "requests", "usd")], ["commit", "gpt-4.1", "3", "0.5"])
+        self.assertEqual((blocked["endTimeUnixNano"], self.attrs(blocked)[meta + "requests"]), (str(2000 * 10**9), "0"))
+        # LiteLLM trace déjà le coût : ne jamais l'ajouter aux totaux de Langfuse.
+        self.assertNotIn("cost_details", json.dumps(self.sent))
+
+    def test_replayed_export_sends_nothing_and_ids_are_stable(self):
+        self.export()
+        self.export()
+        self.assertEqual(len(self.sent), 1)
+        again = self.PASS | {"started": 1001}  # même PASS_ID, autre passe
+        self.write(self.PASS, again)
+        self.export()
+        self.assertEqual({s["traceId"] for s in self.spans(1)}, {sc.trace_id(again)})
+        self.assertNotEqual(sc.trace_id(again), sc.trace_id(self.PASS))
+
+    def test_a_running_pass_waits(self):
+        self.assertEqual(self.export(now=2000 + sc.SETTLED - 1), 0)
+        self.assertEqual(self.sent, [])
+
+    def test_unreadable_spendlogs_never_estimate_a_cost(self):
+        def broken(query):
+            raise subprocess.CalledProcessError(255, "ssh")
+        self.assertEqual(self.export(read=broken), 0)
+        items = [self.attrs(s) for s in self.spans()[1:]]
+        self.assertEqual({a["langfuse.observation.metadata.cost"] for a in items}, {"NOT_RUN"})
+        self.assertFalse(any("langfuse.observation.metadata.usd" in a for a in items))
+
+    def test_missing_key_or_failed_send_marks_nothing_exported(self):
+        self.assertEqual(self.export(env={"LANGFUSE_PASS_PUBLIC_KEY": "", "LANGFUSE_PASS_SECRET_KEY": ""}), 3)
+
+        def refused(*_):
+            raise ValueError("HTTP_401")
+        self.assertEqual(self.export(send=refused), 1)
+        self.assertEqual(self.export(), 0)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_transport_sends_basic_auth_and_refuses_partial_success(self):
+        seen, answers = [], [(200, b"{}"), (200, b'{"partialSuccess":{"rejectedSpans":"1"}}'), (401, b"sec")]
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                seen.append((self.path, self.headers["Authorization"], self.rfile.read(int(self.headers["Content-Length"]))))
+                status, body = answers[len(seen) - 1]
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            sc.send_otlp({"resourceSpans": []}, "pub", "sec", server.server_address)
+            for reason in ("SPANS_REFUSES", "HTTP_401"):
+                with self.assertRaisesRegex(ValueError, f"^{reason}$"):
+                    sc.send_otlp({}, "pub", "sec", server.server_address)
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+        self.assertEqual(seen[0], (sc.OTLP_PATH, "Basic " + base64.b64encode(b"pub:sec").decode(), b'{"resourceSpans": []}'))
 
 
 def pr(title, files, state="MERGED", ci="SUCCESS", add=40, body=""):
@@ -58,8 +162,8 @@ class Scorecard(unittest.TestCase):
         at = "2026-12-20T01:00:00Z"
         sql = sc.spend_query([{"repo": "r", "number": 1, "createdAt": at, "headRefName": "openclaw/roadmap-pass-1"},
                               {"repo": "r", "number": 2, "createdAt": at, "headRefName": "openhands/roadmap-pass-1"}])
-        self.assertIn(f"('r#1', timestamptz '{at}', 'openclaw-pass')", sql)
-        self.assertIn(f"('r#2', timestamptz '{at}', 'openhands')", sql)
+        self.assertIn(f"('r#1', timestamptz '{at}' - interval '30 minutes', timestamptz '{at}', 'openclaw-pass')", sql)
+        self.assertIn(f"('r#2', timestamptz '{at}' - interval '30 minutes', timestamptz '{at}', 'openhands')", sql)
         self.assertIn("v.key_alias = w.k ", sql)
         self.assertNotIn("key_alias = '", sql)  # aucune clé commune à toutes les PR
         row = {"confidence": 5, "efficiency": 5, "executor": "openhands"}

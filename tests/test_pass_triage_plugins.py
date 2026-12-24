@@ -62,6 +62,10 @@ class PluginFlow(unittest.TestCase):
         env = patch.dict(os.environ, {**f.env, "HOME": str(home), "TEST_SECRET_NOT_FOR_PLUGIN": "never-echo"}, clear=True)
         env.start()
         self.addCleanup(env.stop)
+        # Le moteur est importé ici : son état durable a été résolu sur le vrai HOME.
+        state = patch.object(ENGINE, "IDLE_DIR", f.root / "state")
+        state.start()
+        self.addCleanup(state.stop)
         old_umask = os.umask(0o077)
         self.addCleanup(os.umask, old_umask)
 
