@@ -1,10 +1,14 @@
 """Tests hermétiques de scripts/coder/openhands-pass.py (aucun appel réseau)."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("openhands_pass", Path(__file__).resolve().parents[1] / "scripts/coder/openhands-pass.py")
 oh = importlib.util.module_from_spec(SPEC)
@@ -52,6 +56,44 @@ class Payload(unittest.TestCase):
             "default": {"model_name": "litellm_proxy/coder", "accumulated_cost": 0.03},
             "child": {"model_name": "litellm_proxy/coder", "accumulated_cost": 0.02}}}}
         self.assertEqual(oh.summary(state), ("finished", 0.05, "litellm_proxy/coder"))
+
+
+class Delivery(unittest.TestCase):
+    def outcome(self, answer):
+        """main() sur un faux canvas : (code, chemins appelés)."""
+        calls = []
+
+        class Fake:
+            runtime, session = None, "k"
+
+            def api(self, path, body=None, method=None):
+                calls.append(path)
+                return {"active_agent_profile_id": "p", "id": "c1"}
+
+            def poll(self, path):
+                calls.append(path)
+                return {"response": answer} if path.endswith("final_response") else {"execution_status": "finished"}
+
+            def close(self):
+                pass
+
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as task, mock.patch.object(oh, "Canvas", Fake), \
+                mock.patch.object(oh, "POLL_SECONDS", 0), contextlib.redirect_stdout(io.StringIO()):
+            task.write("faire X")
+            task.flush()
+            return oh.main([task.name]), calls
+
+    def test_goal_stops_as_soon_as_the_pr_is_delivered(self):
+        # 24/12 : S6 livrée puis relancée par l'audit de l'objectif, 0,60 USD de trop et statut error.
+        code, calls = self.outcome("PR : https://github.com/o/r/pull/9")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls.count("/api/conversations/c1/goal/stop"), 1)
+        self.assertEqual(calls.count("/api/conversations/c1"), 1)
+
+    def test_an_announcement_leaves_the_goal_running(self):
+        _, calls = self.outcome("Je vais livrer la PR.")
+        self.assertNotIn("/api/conversations/c1/goal/stop", calls)
+        self.assertEqual(calls.count("/api/conversations/c1"), oh.STABLE_POLLS)
 
 
 class Automation(unittest.TestCase):

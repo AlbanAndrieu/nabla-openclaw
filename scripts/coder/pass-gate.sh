@@ -64,25 +64,33 @@ base=$(field BASE)
 repo=$(sed -nE 's/^DÉLÉGATION ([A-Za-z0-9_-]+) .*/\1/p' <<<"${out}" | head -n 1)
 slug=AlbanAndrieu/${repo}
 
+# Deuxième appel de la consigne : le dossier OpenSpec entier d'une tâche, sinon les seules lignes utiles.
+if [[ ${out} == *"ITEM : TASK "* ]]; then
+  change=$(dirname "$(field SOURCE)")
+  context="cat ${change}/{proposal,design,tasks}.md ${change}/specs/*/spec.md 2>/dev/null"
+else
+  context="git grep -n sur les termes de l'item, puis sed -n 'a,bp' des seuls passages utiles"
+fi
+
 task=${logdir}/pass-gate-${name}-${stamp}.txt
 cat >"${task}" <<EOF
 Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
-1. git clone --depth 50 --no-recurse-submodules https://github.com/${slug} pass-${stamp} (GITHUB_TOKEN ; dossier
-   neuf, un clone d'une passe précédente peut rester à côté). Branche de travail :
-   ${branch} ; si elle a une PR ouverte ou des commits non fusionnés sur origin, la reprendre, sinon la créer
-   depuis ${base}. Lire AGENTS.md avant tout changement ; pour un item TASK, lire aussi proposal.md, design.md
-   et la spec du même dossier, rien d'autre au départ.
+1. Premier appel, tel quel (dossier neuf ; GITHUB_TOKEN est fourni ; branche reprise si elle existe déjà) :
+   git clone -q --depth 50 --no-single-branch --no-recurse-submodules https://github.com/${slug} pass-${stamp} && cd pass-${stamp} && { git switch -q ${branch} 2>/dev/null || git switch -q -c ${branch} origin/${base}; } && git log --oneline -3 && cat AGENTS.md
+   Deuxième appel : ${context}
+   Ne pas relire ensuite les roadmaps, AGENTS.md ni les autres changements OpenSpec : l'item et ces deux appels suffisent.
    Conteneur : 2 CPU et 4 Gio partagés avec le serveur de l'agent, réseau vers GitHub seulement. Tests Python par
    « timeout 600 ${PASS_GATE_PYTHON:-/home/openhands/workspace/.nabla/venv-test/bin/python} -m pytest -q <fichiers ciblés> »
-   (python3 -m unittest si ce venv manque). Aucune installation de paquet, jamais la suite complète : un conteneur
+   (python3 -m unittest si ce venv manque). Dépôt Node : dépendances déjà dans /workspace/task/node_modules :
+   node --import tsx --test <fichiers>, /workspace/task/node_modules/.bin/{tsc,eslint}. Aucune installation de paquet, jamais la suite complète : un conteneur
    saturé tue la passe. Un test non exécutable ici s'écrit NOT_RUN, jamais PASS.
 2. Traiter l'item ci-dessous et lui seul.
    - TASK : test ciblé qui échoue, correction minimale, test qui passe, puis cocher la tâche dans tasks.md avec
      la preuve. Trop large : livrer une première tranche utile et laisser la tâche ouverte, reste précisé.
    - PR_ : corriger sur la branche de cette PR, sans force-push ; conflit : fusionner ${base} avec un message neutre.
    - CI_ROUGE : corriger la cause dans le code, jamais en affaiblissant le contrôle.
-   - ROADMAP : extraire la plus petite part codable ici, l'ajouter comme tâche « [hors-ligne] » au tasks.md du
-     changement OpenSpec lié (ou à la roadmap s'il n'y en a pas) et la livrer.
+   - ROADMAP : extraire la part codable ici qui change le plus le produit pour ses utilisateurs (pas un
+     contrôle de plus), l'ajouter comme tâche « [hors-ligne] » au tasks.md du changement OpenSpec lié (ou à la roadmap s'il n'y en a pas) et la livrer.
    Préférer la montée de version d'une dépendance à un contournement de l'ancienne.
 3. L'absence de TrueNAS, SSH, LAN ou coffre ne bloque jamais la livraison : coder, tester hors ligne, pousser, et
    écrire DEPLOYED/ACCEPTED NOT_RUN. Chaque validation manquante va dans le tasks.md du changement OpenSpec de l'item,
@@ -96,11 +104,13 @@ Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
    défaut appliqué, pourquoi le propriétaire seul peut trancher.
 5. Message de commit conventionnel en français, sans directive de saut de CI ; pousser et ouvrir une PR Draft (gh)
    vers ${base} avec Résumé, Preuves (sorties de tests), Risque à la fusion, Décisions différées, statut CODED/TESTED.
-   Pousser dès le premier commit testé : au plafond de coût, un commit non poussé est perdu (passe S1 du 23/12).
+   Rythme : premier test écrit au 6e appel d'outil au plus tard, premier commit poussé et PR ouverte au 12e. Le plafond
+   de coût coupe la passe sans prévenir (vers 18 appels) : une petite tranche livrée vaut mieux qu'une grande perdue.
+   Preuves : 5 lignes au plus dans tasks.md ; Recette : 3 cases au plus, sans répéter celles qui existent.
    La porte complète du dépôt ne tourne pas ici : la déclarer NOT_RUN. Ne pas modifier AGENTS.md hors de l'item.
 Interdits : merge d'une PR, push sur ${base}, PR Ready, contourner un hook, afficher un secret, affaiblir un test.
 Un message sans appel d'outil termine la passe : n'en écrire qu'un, à la toute fin, jamais une annonce.
-Économie (chaque tour relit tout le contexte ; passe du 23/12 : 32 tours, 2,1 M jetons d'entrée) : pas de
+Économie (chaque tour relit tout le contexte ; une sortie est coupée à 16 000 caractères) : pas de
 task_tracker, de plan écrit ni d'invoke_skill (AGENTS.md suffit) pour un seul item ; lire par plages (grep -n, sed -n 'a,bp'), jamais un
 fichier ou un journal entier ; regrouper les commandes indépendantes dans un même appel terminal.
 Réponse finale : URL de la PR, ou AUCUNE_PR avec la raison.
@@ -186,7 +196,7 @@ elif python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= float(sys.argv[2]))'
 fi
 
 note "item ${key} confié à OpenHands (${task})"
-bash "${launcher}" "${task}" "${PASS_GATE_ITERATIONS:-60}" >>"${log}" 2>&1 8>&- 9>&- || rc=$?
+PASS_GATE_CLONE=${clone} bash "${launcher}" "${task}" "${PASS_GATE_ITERATIONS:-60}" >>"${log}" 2>&1 8>&- 9>&- || rc=$?
 pr=$(delivery)
 # Mémoriser l'item si une PR est livrée, ou si la conversation existe et n'a pas échoué : sinon il est reproposé.
 if [[ ${pr} == http* ]] || { grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=(error|stuck)$' "${log}"; }; then
