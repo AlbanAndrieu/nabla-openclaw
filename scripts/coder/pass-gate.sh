@@ -82,7 +82,7 @@ Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
    Conteneur : 2 CPU et 4 Gio partagés avec le serveur de l'agent, réseau vers GitHub seulement. Tests Python par
    « timeout 600 ${PASS_GATE_PYTHON:-/home/openhands/workspace/.nabla/venv-test/bin/python} -m pytest -q <fichiers ciblés> »
    (python3 -m unittest si ce venv manque). Dépôt Node : dépendances déjà dans /workspace/task/node_modules :
-   node --import tsx --test <fichiers>, /workspace/task/node_modules/.bin/{tsc,eslint}. Aucune installation de paquet, jamais la suite complète : un conteneur
+   node --import tsx --test <fichiers>, /workspace/task/node_modules/.bin/{tsc,eslint} (« next typegen » avant tsc). Aucune installation de paquet, jamais la suite complète : un conteneur
    saturé tue la passe. Un test non exécutable ici s'écrit NOT_RUN, jamais PASS.
 2. Traiter l'item ci-dessous et lui seul.
    - TASK : test ciblé qui échoue, correction minimale, test qui passe, puis cocher la tâche dans tasks.md avec
@@ -104,8 +104,8 @@ Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
    défaut appliqué, pourquoi le propriétaire seul peut trancher.
 5. Message de commit conventionnel en français, sans directive de saut de CI ; pousser et ouvrir une PR Draft (gh)
    vers ${base} avec Résumé, Preuves (sorties de tests), Risque à la fusion, Décisions différées, statut CODED/TESTED.
-   Rythme : premier test écrit au 6e appel d'outil au plus tard, premier commit poussé et PR ouverte au 12e. Le plafond
-   de coût coupe la passe sans prévenir (vers 18 appels) : une petite tranche livrée vaut mieux qu'une grande perdue.
+   Rythme : premier test écrit au 6e appel d'outil au plus tard, commit et push dès que ce test passe,
+   avant toute relecture, PR ouverte au 9e. Le plafond de coût coupe la passe sans prévenir (vers 11 appels le 24/12) : une petite tranche livrée vaut mieux qu'une grande perdue.
    Preuves : 5 lignes au plus dans tasks.md ; Recette : 3 cases au plus, sans répéter celles qui existent.
    La porte complète du dépôt ne tourne pas ici : la déclarer NOT_RUN. Ne pas modifier AGENTS.md hors de l'item.
 Interdits : merge d'une PR, push sur ${base}, PR Ready, contourner un hook, afficher un secret, affaiblir un test.

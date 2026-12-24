@@ -76,7 +76,7 @@ class PassGate(unittest.TestCase):
         calls = self.gate()
         self.assertIn("section « ## Recette »", calls)
         self.assertIn("« OWNER_WAIT »", calls)
-        self.assertIn("premier commit poussé et PR ouverte au 12e", calls)
+        self.assertIn("commit et push dès que ce test passe", calls)
 
     def test_balance_is_read_on_the_key_the_pass_spends(self):
         curl = self.work / "bin/curl"
