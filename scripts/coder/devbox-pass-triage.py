@@ -628,7 +628,7 @@ def taken_tasks(clone, base, prs):
             code, diff = git(clone, "diff", "--no-ext-diff", "--unified=0", f"{base}...{head}", "--", path) if fetched else (1, "")
             # PR illisible : tout le changement attend, plutôt que de payer deux fois la même tâche.
             taken |= {f"{change}/*"} if code else {task_key(change, n) for n in re.findall(
-                r"^\+- \[[ xX]\] (\d+(?:\.\d+)*[a-z]?) ", diff, re.M)}
+                r"^\+[ \t]*- \[[ xX]\] (\d+(?:\.\d+)*[a-z]?) ", diff, re.M)}
     return sorted(taken)
 
 
@@ -1310,7 +1310,7 @@ def record_proposal(repo, st):
 # est celui de l'index ; `[OWNER]` et les tâches sans étiquette (recettes) n'arrêtent pas la passe.
 OPENSPEC_INDEX = "openspec/README.md"
 CHANGE_LINK = re.compile(r"\]\(changes/([a-z0-9-]+)/tasks\.md\)")
-CODE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*[a-z]?) \[CODE\] (.+)")
+CODE_TASK = re.compile(r"^[ \t]*- \[ \] (\d+(?:\.\d+)*[a-z]?) \[CODE\] (.+)$")
 
 
 def code_task(repo, st, done):
@@ -1421,7 +1421,7 @@ def choose_item(repo, st, chk):
     if not st.get("plugin") and rec.get("accepted") and not rm.get("open") and not rm.get("todo") and not st["prs"] and not st["ci"] and not st.get("feedback"):
         return "NONE : aucune action ouverte dans les sources vérifiées"
     feedback = st.get("feedback")
-    if rm.get("unfiled") and not handled("RECETTES"):
+    if repo != "fastapi-sample" and rm.get("unfiled") and not handled("RECETTES"):
         # 20/12 : 42 recettes RUNTIME restaient dans des runbooks que personne ne relisait.
         return (f"RECETTES : {len(rm['unfiled'])} ligne(s) RUNTIME de {rm.get('runbook')} sans fiche "
                 f"({', '.join(rm['unfiled'][:5])}) ; pour chacune encore utile, écrire {RECETTE_DIR}<item>.md "
@@ -1437,7 +1437,7 @@ def choose_item(repo, st, chk):
         if not plugin_valid(st, chk, st["start_head"], st["base"]):
             return "PLUGIN_BLOQUÉ : preuve d'extension absente ou invalide ; corriger la provenance ou la source dans une nouvelle passe"
         candidate = chk["plugin"]["facts"]["collect"]["candidates"][0]
-        if candidate["id"] in rm.get("parked", []):
+        if repo != "fastapi-sample" and candidate["id"] in rm.get("parked", []):
             return "ATTENTE_EXTERNE : priorité d'extension parquée ; vérifier la réception sans avancer implicitement"
         target = {"id": candidate["id"], "title": "priorité métier de " + st["plugin"]["id"], "source": candidate["source"], "line": candidate["line"]}
         rm["next"] = target
@@ -1452,6 +1452,10 @@ def choose_item(repo, st, chk):
                 f"du même changement ; cd {repo} && git status --short ; coder avec un test négatif, cocher la tâche si sa part code "
                 f"est complète ; preuve runtime absente = NOT_RUN, sans arrêter la livraison ; aucune question : option par défaut "
                 f"réversible, notée dans `## Questions` de la PR ; aucune action réservée ({', '.join(RESERVED)}) ; commit, puis {check_cmd}")
+    if repo == "fastapi-sample":
+        # FastAPI OpenSpec est l'unique backlog détaillé : les recettes LAN/OWNER
+        # restent NOT_RUN dans leurs tâches, sans redemander une fiche ou une action.
+        return improvement(repo, "aucune tâche OpenSpec [CODE] libre ; recettes LAN/OWNER NOT_RUN, aucune question ; défaut reproductible ou mesure requise, sinon aucune PR cosmétique", check_cmd)
     if target and not st.get("plugin") and proposed_before(repo, st, target):
         return improvement(repo, f"item `{target['id']}` déjà proposé et inchangé depuis la passe précédente", check_cmd)
     if target:

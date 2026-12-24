@@ -93,7 +93,7 @@ class PluginFlow(unittest.TestCase):
         rc, start = self.tool("start")
         self.assertEqual(rc, 0)
         self.assertEqual(sum(line.startswith("ITEM :") for line in start.splitlines()), 1)
-        self.assertIn("ITEM : ROADMAP : traite l'item `H05`", start)
+        self.assertIn("ITEM : AMÉLIORATION : aucune tâche OpenSpec", start)
         self.assertIn("--plugin fastapi-roadmap-v1", start)
         self.assertIn("Extension : PASS", start)
         self.assertEqual(len(self.cache()), 1)
@@ -299,6 +299,15 @@ class PluginSchema(unittest.TestCase):
         fact = dict(self.fact, phase="validate", candidates=[])
         with self.assertRaisesRegex(ENGINE.PluginError, "PLUGIN_CHECK_MISSING"):
             ENGINE.plugin_response(json.dumps(fact).encode(), request, self.spec)
+
+    def test_nested_task_in_open_pr_is_taken(self):
+        pull = {
+            "headRefName": "docs/roadmap-pass",
+            "headRefOid": "a" * 40,
+            "files": [{"path": "openspec/changes/auth-h16/tasks.md"}],
+        }
+        with patch.object(ENGINE, "git", side_effect=[(0, ""), (0, "+  - [x] 1.2b [CODE] Terminé\n")]):
+            self.assertEqual(ENGINE.taken_tasks(Path("."), "b" * 40, [pull]), ["auth-h16-1-2b"])
 
     def test_timeout_and_output_limit(self):
         root = Path(__file__).parent
