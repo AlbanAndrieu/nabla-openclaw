@@ -294,7 +294,6 @@
     ".agents/skills/frontend-design/SKILL.md": "b7a36cc9f05f8af3804e4238058df143dcb5342a5622df66380eb53f7f17e8c3",
     ".agents/skills/nabla-review/SKILL.md": "0599dd96071740781907da3a735eb12bb07641468ac26e32a362c447e6df47ab",
     ".agents/skills/web-design-guidelines/SKILL.md": "4ea4f460bf6f2e591b7fe0ba9fb3a1dacf816c5fa3d3c43eb017dfadda947339",
-    ".github/workflows/node24-compat.yml": "a73f23dcfa24b7bd4996ee472c07386d82cb28e96094abf850099475bdef5ca0",
     "scripts/agent-local-loop.sh": "80f00e410bc2c1b48a6a2812f3316a23cdc0e769187eda02f561b66cac7e8558",
     "scripts/eslint-github-formatter.mjs": "0c77a921f3b7a82e9575f588df4946a9483ebb3422dadfeb86abe5114ad12776",
     "scripts/finops/vercel-public-smoke.mjs": "36f95b1b3d9f1559e9a53788253d38bfb444174da45c7ba05f0534cc7a490813",
