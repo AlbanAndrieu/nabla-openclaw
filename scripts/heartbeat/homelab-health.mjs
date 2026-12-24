@@ -223,6 +223,30 @@ const openclawCli = (args) => promisify(execFile)(process.execPath, [OPENCLAW_CL
   throw new Error(err.killed ? "délai dépassé" : err.stderr?.trim().split("\n")[0] || "CLI OpenClaw en échec");
 });
 
+// 24/12 : trois lignes « Alerte LiteLLMKeyBudgetLow » identiques, sans dire quelle clé était en cause.
+const BUDGET_ALERTS = {
+  LiteLLMKeyBudgetLow: (l) => `Budget presque épuisé : clé ${l.api_key_alias}, moins de 20 % restant`,
+  LiteLLMKeyBudgetExhausted: (l) => `Budget épuisé : clé ${l.api_key_alias}, ses requêtes sont refusées`,
+  LiteLLMRouteBudgetLow: (l) => `Budget presque épuisé : modèle ${l.requested_model}, sur 7 jours glissants`,
+  LiteLLMRouteBudgetExhausted: (l) => `Budget dépassé : modèle ${l.requested_model}, sur 7 jours glissants`,
+};
+// Clé LiteLLM lue par le contrôle coderbudget (alias actuel et ancien).
+const CODER_ALIASES = new Set(["openclaw-pass", "openclaw-coder"]);
+
+// Un fait, une ligne (24/12) : l'alerte « presque épuisé » s'efface devant « épuisé », et les alertes
+// Prometheus devant coderbudget et coderroute, qui donnent les montants du même budget.
+export function dropDuplicates(current) {
+  const keys = new Set(current.map(([key]) => key));
+  return current.filter(([key]) => {
+    if (key === "coderbudget:high") return !keys.has("coderbudget:exhausted");
+    if (!/^alerts:alertname=LiteLLM(Key|Route)Budget(Low|Exhausted),/.test(key)) return true;
+    if (key.includes("BudgetLow,") && keys.has(key.replace("BudgetLow,", "BudgetExhausted,"))) return false;
+    const label = Object.fromEntries(key.slice("alerts:".length).split(",").map((part) => part.split("=", 2)));
+    if (CODER_ALIASES.has(label.api_key_alias)) return !keys.has("coderbudget:high") && !keys.has("coderbudget:exhausted");
+    return !keys.has(`coderroute:${label.requested_model}`);
+  });
+}
+
 // Each check returns [key, severity, text]; keys start with the check name so
 // an unreachable source keeps its previous anomalies instead of "resolving" them.
 export const checks = {
@@ -236,7 +260,7 @@ export const checks = {
         // The job names the exporter or service; the instance is only an IP:port.
         const where = [labels.job ?? labels.instance, labels.mountpoint].filter(Boolean).join(" ");
         return [`alerts:${id}`, labels.severity === "critical" ? "crit" : "warn",
-          `Alerte ${labels.alertname}${where ? ` (${where})` : ""}`];
+          BUDGET_ALERTS[labels.alertname]?.(labels) ?? `Alerte ${labels.alertname}${where ? ` (${where})` : ""}`];
       });
   },
   async targets(get) {
@@ -356,7 +380,9 @@ export const checks = {
     coderBudgetSeen = coderBudgetFrom(await res.json());
     if (!coderBudgetSeen) throw new Error("réponse /key/info sans budget");
     const route = coderBudgetSeen.route = await passRoute(get).catch(() => null);
-    const out = route && route.spend >= route.max_budget ? [[`coderroute:${route.model}`, "warn",
+    // Fenêtre glissante, alors que LiteLLM remet son compteur à zéro par tranche : au-delà du plafond mais
+    // encore servie depuis 24 h, la route n'est pas épuisée (24/12 : 200/90 USD, Astra répondait).
+    const out = route && route.spend >= route.max_budget && !route.spend_24h ? [[`coderroute:${route.model}`, "warn",
       `Route ${route.model} des passes épuisée (${route.spend.toFixed(0)}/${route.max_budget} USD sur 7 j) : `
       + "passes roadmap sautées au pré-triage plutôt que servies par un modèle local"]] : [];
     const pct = (100 * coderBudgetSeen.spend) / coderBudgetSeen.max_budget;
@@ -395,14 +421,14 @@ export const checks = {
 export async function collect(prev, get = getJson) {
   const names = Object.keys(checks);
   const results = await Promise.allSettled(names.map((name) => checks[name](get, prev)));
-  return results.flatMap((r, i) => {
+  return dropDuplicates(results.flatMap((r, i) => {
     if (r.status === "fulfilled") return r.value;
     const name = names[i];
     const kept = Object.entries(prev.seen ?? {})
       .filter(([key]) => key.startsWith(`${name}:`) && key !== `${name}:unreachable`)
       .map(([key, v]) => [key, v.sev, v.text]);
     return [[`${name}:unreachable`, "unknown", `Source ${name} injoignable (${unreachableReason(r.reason)})`], ...kept];
-  });
+  }));
 }
 
 // Same wording for every timeout or network failure, so that Telegram can group them.
@@ -422,7 +448,14 @@ export function diff(prev, current, now) {
     // La clé sert au lien du message, pas à l'état persisté.
     (prev.seen?.[key] ? ongoing : fresh).push({ key, ...seen[key] });
   }
-  const gone = Object.entries(prev.seen ?? {}).filter(([key]) => !seen[key]).map(([key, v]) => ({ key, ...v }));
+  // Une résolution n'est annoncée qu'à la deuxième absence de suite (24/12) : une alerte qui clignote
+  // envoyait « résolu » puis « nouveau » à une heure d'écart. Absorbée par une ligne plus précise, elle se tait.
+  const gone = [];
+  for (const [key, v] of Object.entries(prev.seen ?? {})) {
+    if (seen[key] || !dropDuplicates([...current, [key]]).some(([k]) => k === key)) continue;
+    if (v.missing) gone.push({ key, sev: v.sev, text: v.text, since: v.since });
+    else seen[key] = { ...v, missing: true };
+  }
   return { seen, fresh, gone, ongoing };
 }
 
@@ -472,7 +505,8 @@ const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 // Plain Markdown (the Telegram channel renders it): bold titles, one line per anomaly.
 // La première ligne dit l'état à elle seule : pire nouveauté, compteurs et heure.
 export function render({ fresh, gone, ongoing }, now) {
-  if (!fresh.length && !gone.length) return "NO_REPLY";
+  // Seul, le retour à la normale d'un simple avertissement ne dérange personne (24/12) : le briefing donne l'état.
+  if (!fresh.length && !gone.some((item) => item.sev === "crit")) return "NO_REPLY";
   const stamp = new Date(now).toLocaleString("fr-FR",
     { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   const worst = fresh.reduce((sev, item) => (RANK[item.sev] < RANK[sev] ? item.sev : sev), "unknown");
@@ -494,7 +528,7 @@ export function render({ fresh, gone, ongoing }, now) {
 
 // Severity, text and start time only: the texts never carry a credential.
 export function coderStatus(seen, now, budget = coderBudgetSeen) {
-  const anomalies = Object.values(seen).sort((a, b) => RANK[a.sev] - RANK[b.sev])
+  const anomalies = Object.values(seen).filter((v) => !v.missing).sort((a, b) => RANK[a.sev] - RANK[b.sev])
     .map(({ sev, text, since }) => ({ sev, text, since: new Date(since).toISOString() }));
   const counts = { crit: 0, warn: 0, unknown: 0 };
   for (const { sev } of anomalies) counts[sev] += 1;

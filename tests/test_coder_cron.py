@@ -78,12 +78,12 @@ class CoderCron(unittest.TestCase):
     def test_message_keeps_the_guardrails(self):
         message = (ROOT / f"policies/cron/{NAME}.message.md").read_text(encoding="utf-8")
         # Daily job = accuracy of fastapi-sample probes against the real TrueNAS state.
-        for marker in ("openclaw/daily-", "EN ATTENTE", "PR Draft", ".github/workflows/",
+        for marker in ("openclaw/daily-", "proposition en attente de ta revue", "PR Draft", ".github/workflows/",
                        "uv sync --frozen", "Jamais de merge", "dernière ligne de sa sortie",
                        "`FAUSSE_ALERTE`", "`PANNE_RATÉE`", "Justesse =", "`fastapi-sample-roadmap-pass`",
-                       "`RIEN À CORRIGER` n'est permis qu'avec une justesse de 100 %",
+                       "« rien à corriger » n'est permis qu'avec une justesse de 100 %",
                        # 28/11 00:45: four AUTOMATION_FAILED and raw tar output in one report.
-                       "12 lignes au plus", "jamais la sortie brute de `tar`", "`AUTOMATION_FAILED` n'apparaît qu'une fois",
+                       "8 lignes au plus", "ni sortie brute", "Aucun SHA, code d'état",
                        "http://172.17.0.24:9090/api/v1/query?query=up",
                        # 04/12: one read during a redeploy returned an empty board (221 unknown).
                        "grep -q '^pending ' || break; sleep 20", "`NOT_RUN (tableau pending)`",
@@ -285,7 +285,7 @@ class InfraReferee(unittest.TestCase):
         self.assertIn(REFEREE, script.split("  all)", 1)[1].split("exit 0", 1)[0])
         self.assertIn("--session $session", script)
         message = (ROOT / f"policies/cron/{REFEREE}.message.md").read_text(encoding="utf-8")
-        for marker in (REFEREE_SKILL, REFEREE_SESSION, "REFEREE_READY", "AUTOMATION_FAILED", "n'envoie rien"):
+        for marker in (REFEREE_SKILL, REFEREE_SESSION, "Infra du homelab", "contrôle non fait", "n'envoie rien"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, message)
 

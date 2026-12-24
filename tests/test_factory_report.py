@@ -30,8 +30,7 @@ class Render(unittest.TestCase):
         self.assertEqual(render(pending=[("Découper le module", "coder", "hors périmètre")]).splitlines(), [
             "✅ nabla-compose · H05 : vérifié",
             "Pourquoi : Réparer la sauvegarde ZFS",
-            "Résultat : commit cccccccccccc publié sur la PR Draft",
-            "https://github.com/AlbanAndrieu/nabla-compose/pull/7",
+            f"Résultat : publié sur la PR Draft · [PR 7](https://github.com/AlbanAndrieu/nabla-compose/pull/7/commits/{SHA})",
             "Vérifications :", "✅ Porte locale : PASS",
             "Reste :", "• Découper le module → coder (hors périmètre)"])
 

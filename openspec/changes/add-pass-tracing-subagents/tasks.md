@@ -7,7 +7,7 @@
 
 ## 2. Export Langfuse (Workstation)
 
-- [ ] 2.1 [OWNER] Créer dans Vaultwarden une clé Langfuse d'ingestion dédiée au projet des passes (propriétaire : création de clé).
+- [ ] 2.1 Créer la clé Langfuse dédiée au projet des passes par script (nabla-compose `scripts/langfuse/provision-pass-project.py`, décision du propriétaire du 24/12 : tout en IaC) : CODED, apply NOT_RUN (accès TrueNAS).
 - [x] 2.2 [CODE] `pr-scorecard.py --langfuse` : trace par passe, span par item, coût et modèle des SpendLogs, identifiants dérivés du `PASS_ID` (export idempotent, tests sans réseau). CODED/TESTED le 24/12 : `just pass-langfuse`.
 - [x] 2.3 [CODE] Scores `confidence`, `efficiency`, `usd_per_point` par PR et score d'issue par item ; expurgation des champs suspects. CODED/TESTED le 24/12.
 - [ ] 2.4 Réception : une semaine de passes visible par dépôt, modèle et type d'item ; comparaison avec le scorecard.

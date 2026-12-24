@@ -590,7 +590,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   se lisent par `/api/ui/services` et Prometheus. Réception Workstation :
   `just truenas-apply-coder` (skill), `just truenas-apply-coder-cron all`,
   puis `openclaw cron run <id du référent>` une fois pour créer la session
-  et vérifier `REFEREE_READY` sur Telegram.
+  et vérifier le message « Infra du homelab » sur Telegram.
 
 ### Budget, chaîne de nuit et travail préservé (21/12)
 

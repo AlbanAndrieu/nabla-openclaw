@@ -512,6 +512,10 @@ class Flow(unittest.TestCase):
             path.write_text(json.dumps({'spend': 10, 'max_budget': 90, 'at': int(time.time()),
                                         'route': {'model': 'gpt-6-astra', 'spend': 60, 'max_budget': 120, 'spend_24h': day}}))
             self.assertIn(expected, self.precheck())
+        # 24/12 : plafond glissant dépassé mais route servie depuis 24 h : seul le rythme décide.
+        path.write_text(json.dumps({'spend': 10, 'max_budget': 90, 'at': int(time.time()),
+                                    'route': {'model': 'gpt-6-astra', 'spend': 200, 'max_budget': 120, 'spend_24h': 5}}))
+        self.assertIn('FIRE (aucune passe à vide', self.precheck())
         # Route sans budget de clé : la garde de route vaut quand même.
         path.write_text(json.dumps({'at': int(time.time()), 'route': {'model': 'gpt-6-astra', 'spend': 130, 'max_budget': 120}}))
         self.assertIn('route gpt-6-astra épuisée', self.precheck())

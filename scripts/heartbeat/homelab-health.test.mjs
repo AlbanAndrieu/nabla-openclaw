@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readdirSync } from "node:fs";
-import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dockerAnomalies, failingCoderJobs, timeoutDiag, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, passRouteFrom, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
+import { CRON_MESSAGES, LITELLM_UI, checks, coderBudgetFrom, coderBudgetLine, coderStatus, collect, devboxBudgetArgs, diff, dropDuplicates, dockerAnomalies, failingCoderJobs, timeoutDiag, hollowCoderRuns, jobRef, linksLine, listLines, masterPushRuns, passRouteFrom, render, sandboxSyncRuns, unreachableReason } from "./homelab-health.mjs";
 
 const NOON = Date.parse("2026-11-04T11:00:00Z");
 
@@ -11,8 +11,16 @@ test("only changes are reported, then silence", () => {
   const second = diff({ seen: first.seen }, [["gatus:a", "warn", "Sonde a en échec"]], NOON + 1);
   assert.equal(render(second, NOON + 1), "NO_REPLY");
   assert.equal(second.seen["gatus:a"].since, NOON);
-  const third = diff({ seen: second.seen }, [], NOON + 2);
-  assert.equal(render(third, NOON + 2), "✅ **Homelab : 1 anomalie résolue** · 04/11 12:00\n\n**Résolu**\n✅ Sonde a en échec");
+  const absent = diff({ seen: second.seen }, [], NOON + 2);
+  assert.equal(render(absent, NOON + 2), "NO_REPLY"); // première absence : peut-être un clignotement
+  assert.deepEqual(coderStatus(absent.seen, NOON).anomalies, []);
+  const back = diff({ seen: absent.seen }, [["gatus:a", "warn", "Sonde a en échec"]], NOON + 3);
+  assert.equal(render(back, NOON + 3), "NO_REPLY");
+  assert.equal(back.seen["gatus:a"].since, NOON);
+  const third = diff({ seen: absent.seen }, [], NOON + 3);
+  assert.equal(render(third, NOON + 3), "NO_REPLY"); // avertissement seul : pas de message
+  third.gone[0].sev = "crit";
+  assert.equal(render(third, NOON + 3), "✅ **Homelab : 1 anomalie résolue** · 04/11 12:00\n\n**Résolu**\n✅ Sonde a en échec");
 });
 
 test("an unreachable source keeps its anomalies instead of resolving them", async (t) => {
@@ -23,6 +31,30 @@ test("an unreachable source keeps its anomalies instead of resolving them", asyn
   const current = await collect(prev);
   assert.deepEqual(current, [["gatus:unreachable", "unknown", "Source gatus injoignable (délai dépassé)"], ["gatus:a", "warn", "Sonde a"]]);
   assert.equal(diff(prev, current, NOON).gone.length, 0);
+});
+
+test("un même budget ne donne qu'une ligne, qui nomme la clé ou le modèle", async (t) => {
+  const alert = (alertname, label) => ({ state: "firing", labels: { alertname, ...label, owner: "nabla-platform", severity: "warning" } });
+  const all = [alert("LiteLLMKeyBudgetLow", { api_key_alias: "openhands" }),
+    alert("LiteLLMKeyBudgetLow", { api_key_alias: "openhands-pass" }), alert("LiteLLMKeyBudgetExhausted", { api_key_alias: "openhands-pass" }),
+    alert("LiteLLMKeyBudgetLow", { api_key_alias: "openclaw-pass" }),
+    alert("LiteLLMRouteBudgetLow", { requested_model: "gpt-6-astra" }), alert("LiteLLMRouteBudgetExhausted", { requested_model: "gpt-6-astra" })];
+  const alerts = await checks.alerts(async () => ({ data: { alerts: all } }));
+  const texts = (current) => dropDuplicates(current).map(([, , text]) => text);
+  assert.deepEqual(texts(alerts), ["Budget presque épuisé : clé openhands, moins de 20 % restant",
+    "Budget épuisé : clé openhands-pass, ses requêtes sont refusées",
+    "Budget presque épuisé : clé openclaw-pass, moins de 20 % restant",
+    "Budget dépassé : modèle gpt-6-astra, sur 7 jours glissants"]);
+  const coder = [["coderbudget:high", "warn", "clé"], ["coderroute:gpt-6-astra", "warn", "route"]];
+  assert.deepEqual(texts([...alerts, ...coder]).slice(2), ["clé", "route"]);
+  // Passer de « presque épuisé » à « épuisé » n'annonce pas une résolution.
+  const high = diff({}, [["coderbudget:high", "warn", "80 %"]], NOON);
+  const over = [["coderbudget:exhausted", "crit", "100 %"]];
+  const next = diff({ seen: high.seen }, over, NOON + 1);
+  assert.equal(diff({ seen: next.seen }, over, NOON + 2).gone.length, 0);
+  // collect applique la règle.
+  for (const name of Object.keys(checks)) t.mock.method(checks, name, async () => (name === "alerts" ? alerts : name === "coderbudget" ? coder : []));
+  assert.equal((await collect({})).length, 4);
 });
 
 test("alerts name the exporter by its job, not its IP:port", async () => {
@@ -298,11 +330,16 @@ test("coder budget check: exhausted pass route warns and travels to the devbox",
   writeFileSync(keyFile, "sk-test\n");
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ info: { spend: 1, max_budget: 90 } })));
   const queries = [];
+  let day = 20;
   const get = async (url) => {
     const expr = decodeURIComponent(String(url).split("query=")[1]);
     queries.push(expr);
-    return { data: { result: prom(expr.startsWith("litellm:route_spend_usd:7d") ? 121 : expr.startsWith("sum(") ? 20 : 120) } };
+    return { data: { result: prom(expr.startsWith("litellm:route_spend_usd:7d") ? 121 : expr.startsWith("sum(") ? day : 120) } };
   };
+  // 24/12 : au-dessus du plafond glissant mais encore servie depuis 24 h, la route n'est pas épuisée.
+  assert.deepEqual(await checks.coderbudget(get, {}, keyFile), []);
+  day = 0;
+  queries.length = 0;
   const [[key, sev, text]] = await checks.coderbudget(get, {}, keyFile);
   assert.deepEqual(queries, ['litellm:route_spend_usd:7d{requested_model="gpt-6-astra"}',
     'litellm:route_max_budget_usd:7d{requested_model="gpt-6-astra"}',
@@ -310,7 +347,7 @@ test("coder budget check: exhausted pass route warns and travels to the devbox",
   assert.equal(key, "coderroute:gpt-6-astra");
   assert.equal(sev, "warn");
   assert.match(text, /^Route gpt-6-astra des passes épuisée \(121\/120 USD sur 7 j\)/);
-  assert.deepEqual(coderStatus({}, 0).coder_budget.route, { model: "gpt-6-astra", spend: 121, max_budget: 120, spend_24h: 20 });
+  assert.deepEqual(coderStatus({}, 0).coder_budget.route, { model: "gpt-6-astra", spend: 121, max_budget: 120, spend_24h: 0 });
   // Prometheus injoignable : pas de route, le budget de la clé reste mesuré.
   assert.deepEqual(await checks.coderbudget(async () => { throw new Error("down"); }, {}, keyFile), []);
   assert.equal(coderStatus({}, 0).coder_budget.route, null);
@@ -337,8 +374,8 @@ test("digest check: no archive after 09:10 Paris flags an invented digest", asyn
 
 test("the Telegram message groups unreachable sources and stays plain Markdown", () => {
   const prev = { seen: {
-    "docker:a": { sev: "warn", text: "Conteneur TrueNAS tika : unhealthy", since: 1 },
-    "docker:unreachable": { sev: "unknown", text: "Source docker injoignable (connexion impossible)", since: 1 },
+    "docker:a": { sev: "warn", text: "Conteneur TrueNAS tika : unhealthy", since: 1, missing: true },
+    "docker:unreachable": { sev: "unknown", text: "Source docker injoignable (connexion impossible)", since: 1, missing: true },
     "alerts:x": { sev: "warn", text: "Alerte X", since: 1 },
   } };
   const current = [

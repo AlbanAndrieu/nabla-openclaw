@@ -194,6 +194,27 @@ class AuditRun(unittest.TestCase):
         for name in audit.FILES:
             self.assertEqual((run / name).stat().st_mode & 0o777, 0o600)
 
+    def test_telegram_report_is_for_a_human(self):
+        summary = {"repo": "nabla-compose", "date": "2026-12-23", "coverage_units": 6, "deferred_units": 1,
+                   "needs_validation_findings": 1, "source_ref": "a" * 40, "skill_ref": "b" * 40}
+        run = self.root / "nabla-compose" / "run-2026-12-23"
+        run.mkdir(parents=True, mode=0o700)
+        for leads, expected in (({"status": "OPENGREP_FAILED", "reason": "scan_failed"}, "en panne"),
+                                ({"status": "OPENGREP_FAILED", "reason": "pin_mismatch"}, "refusé"),
+                                ({"status": "OPENGREP_NOT_PROVISIONED"}, "non installé"),
+                                ({"status": "OPENGREP_OK", "total": 4}, "4 indice(s)")):
+            (run / "opengrep-leads.json").unlink(missing_ok=True)
+            audit.write_json(run / "opengrep-leads.json", leads)
+            text = audit.telegram(self.root, summary)
+            self.assertIn(expected, text)
+            self.assertNotRegex(text, r"[0-9a-f]{40}|OPENGREP_|needs_validation")
+        self.assertTrue(text.startswith("🟠 **Audit de sécurité · [nabla-compose]"))
+        self.assertIn("5 zone(s) de code relue(s) sur 6, 1 reportée(s)", text)
+        clean = audit.telegram(self.root, {**summary, "repo": "fastapi-sample", "needs_validation_findings": 0})
+        self.assertTrue(clean.startswith("🟢"))
+        self.assertIn("résultat illisible", clean)
+        self.assertNotIn("DefectDojo", clean)
+
     def test_content_reason_is_relayed_but_not_private_data(self):
         self.prepare()
         work = Path(self.dir.name) / "audit"
@@ -445,7 +466,7 @@ class AuditRun(unittest.TestCase):
         for marker in ("Aucune autorisation de commit, push", "sessions_spawn", "prepare --day",
                        "finish --day", "--from audit", "AUDIT_CONTENT_INVALID", "findings.json doit être", "aucun verdict indépendant",
                        "opengrep-leads.json", "jamais un finding confirmé", "OPENGREP_NOT_PROVISIONED",
-                       "indices examinés"):
+                       "est exactement ce texte"):
             self.assertIn(marker, message)
 
 

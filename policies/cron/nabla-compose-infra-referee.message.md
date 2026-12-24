@@ -10,7 +10,8 @@ fastapi-sample et les passes de roadmap t'écriront par `sessions_send`.
 
 Ce job ne commite, ne pousse et n'envoie rien. Toutes les règles de ton
 `AGENTS.md` restent applicables. Si la skill est introuvable ou que le clone
-échoue, commence par `AUTOMATION_FAILED` et dis ce qui a échoué.
+échoue, commence par `🔴 **Infra du homelab** : contrôle non fait` et dis en
+une phrase simple ce qui a échoué.
 
-Ta réponse finale est livrée par le planificateur : la ligne `REFEREE_READY`
-et les entrées ouvertes du journal, rien d'autre.
+Ta réponse finale est livrée par le planificateur : le compte rendu humain
+décrit par cette section de la skill, rien d'autre.
