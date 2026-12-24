@@ -1,0 +1,40 @@
+name: Parité des sites
+
+# Compare chaque semaine les `master` des deux sites à policies/sites/common.json.
+# Pas de déclenchement en PR : un changement commun passe d'abord dans les sites.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-parity
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Écarts avec la source commune
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AlbanAndrieu/nabla-site-alban
+          path: sites/nabla-site-alban
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AlbanAndrieu/nabla-site-bababou
+          path: sites/nabla-site-bababou
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+      - run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.5
+      - run: python3 scripts/sites/check_common.py sites/nabla-site-alban sites/nabla-site-bababou
