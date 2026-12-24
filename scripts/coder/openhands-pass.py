@@ -35,7 +35,7 @@ import urllib.error
 import urllib.request
 
 TERMINAL = {"finished", "error", "stuck", "paused", "waiting_for_confirmation"}
-STABLE_POLLS = int(os.environ.get("OPENHANDS_STABLE_POLLS", 3))
+STABLE_POLLS = int(os.environ.get("OPENHANDS_STABLE_POLLS", 9))  # 90 s : l'audit de l'objectif dure environ 45 s
 # Refus d'outil (regex sur l'entrée de l'action terminal, JSON sur stdin ; code 2 = bloquer).
 # 23/12 18:05 : l'agent a mis ${GITHUB_TOKEN} dans l'URL du remote (jeton en clair dans .git/config).
 DENY = (r"pip3? install|uv (pip|tool) install|gh pr (merge|ready)|--no-verify"
@@ -51,6 +51,13 @@ def guard_command() -> str:
     return f'python3 -c "{code}"'
 
 
+# URL de PR dans la réponse finale : passe livrée. 24/12 : l'audit du mode objectif relançait l'agent après la
+# livraison (S6 : PR ouverte à 14:23:15, relance à 14:23:59, plafond dépassé, passe marquée en erreur).
+DELIVERED = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
+POLL_SECONDS = float(os.environ.get("OPENHANDS_POLL_SECONDS", 10))
+# Chaque sortie d'outil est relue à tous les tours suivants (défaut du SDK : 30000 caractères ; 24/12 : 5 à 7
+# lectures de 25 à 34 ko avant la première ligne de code). La consigne, plus courte, n'est pas tronquée.
+MAX_MESSAGE_CHARS = int(os.environ.get("OPENHANDS_MAX_MESSAGE_CHARS", 16000))
 MODEL = os.environ.get("OPENHANDS_MODEL", "litellm_proxy/coder")
 LITELLM_URL = os.environ.get("OPENHANDS_LITELLM_URL", "http://172.17.0.24:4000")
 
@@ -71,7 +78,7 @@ def build_conversation(profile: str | None, session: str, max_iterations: int, b
         # borner les tokens des longues passes.
         body["workspace"] = {"working_dir": "/workspace/task"}
         body["agent_settings"] = {"agent_kind": "openhands", "condenser": {"enabled": True},
-                                  "llm": {"model": MODEL, "base_url": LITELLM_URL,
+                                  "llm": {"model": MODEL, "base_url": LITELLM_URL, "max_message_chars": MAX_MESSAGE_CHARS,
                                           "api_key": runtime["LITELLM_API_KEY"]}}
         body["secrets"] = {n: {"kind": "StaticSecret", "value": runtime["GITHUB_TOKEN"]} for n in names}
     body.update({
@@ -192,12 +199,20 @@ def main(argv: list[str] | None = None) -> int:
         state, stable = {}, 0
         deadline = time.time() + args.wait_minutes * 60
         while time.time() < deadline:
-            time.sleep(30)
+            time.sleep(POLL_SECONDS)
             state = canvas.poll(f"/api/conversations/{cid}") or state
             # Entre deux tours d'audit du goal, la conversation passe brièvement « finished » puis
             # repart (23/12 17:49 : audit « NOT yet complete », relance) ; l'API n'expose pas l'état du
             # goal : fin retenue après STABLE_POLLS relevés terminaux consécutifs.
             stable = stable + 1 if state.get("execution_status") in TERMINAL else 0
+            if stable == 1 and state.get("execution_status") == "finished":
+                answer = (canvas.poll(f"/api/conversations/{cid}/agent_final_response") or {}).get("response") or ""
+                if DELIVERED.search(answer):
+                    try:
+                        canvas.api(f"/api/conversations/{cid}/goal/stop", {})
+                    except (OSError, json.JSONDecodeError):
+                        pass  # objectif déjà terminé
+                    break
             if stable >= STABLE_POLLS:
                 break
         status, cost, models = summary(state)

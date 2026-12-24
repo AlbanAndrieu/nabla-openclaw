@@ -76,7 +76,7 @@ class PassGate(unittest.TestCase):
         calls = self.gate()
         self.assertIn("section « ## Recette »", calls)
         self.assertIn("« OWNER_WAIT »", calls)
-        self.assertIn("Pousser dès le premier commit testé", calls)
+        self.assertIn("commit et push dès que ce test passe", calls)
 
     def test_balance_is_read_on_the_key_the_pass_spends(self):
         curl = self.work / "bin/curl"
@@ -112,6 +112,7 @@ class PassGate(unittest.TestCase):
         git("commit", "-q", "-m", "fix: S1", d=pod)
         bin_dir = self.work / "bin"
         (bin_dir / "kubectl").write_text(f"#!/bin/sh\ncase \"$*\" in *'get pods'*) echo pod/agent-server-taloswkws-x;; "
+                                         f"*' sh -c '*) while [ $1 != sh ]; do shift; done; sh -c \"$3\" _ {pod};; "
                                          f"*) git -C {pod} bundle create - origin/master..HEAD;; esac\n")
         (bin_dir / "gh").write_text(f"#!/bin/sh\n[ $2 = create ] && echo \"$*\" >{self.work}/pr\n"
                                     f"[ $2 = list ] && [ -e {self.work}/pr ] && echo 9\nexit 0\n")
@@ -119,6 +120,7 @@ class PassGate(unittest.TestCase):
             (bin_dir / tool).chmod(0o755)
         fake, task = self.work / "pass.py", self.work / "t.txt"
         fake.write_text("raise SystemExit(1)\n")
+        (pod / "reste.ts").write_text("y")  # travail non commité au plafond (S5 du 24/12)
         launcher = GATE.with_name("openhands-worker-launcher.sh")
         env = {**self.env, "OPENHANDS_PASS": str(fake), "OPENHANDS_RESCUE_REMOTE": str(remote)}
         env.pop("OPENHANDS_TARGET", None)
@@ -131,7 +133,8 @@ class PassGate(unittest.TestCase):
         self.assertEqual(v.returncode, 1, v.stderr)
         self.assertIn("RATTRAPAGE=publié", v.stdout, v.stderr)
         self.assertEqual(git("rev-parse", "openhands/s1", d=remote), git("rev-parse", "HEAD", d=pod))
-        self.assertIn("--draft --base master --head openhands/s1 --title fix: S1", (self.work / "pr").read_text())
+        self.assertIn("--draft --base master --head openhands/s1 --title wip: tranche interrompue", (self.work / "pr").read_text())
+        self.assertEqual(git("show", "--format=", "--name-only", "HEAD", d=pod), "reste.ts")
         self.assertIn("RATTRAPAGE=rien", run().stdout)  # déjà publié
         (self.work / "pr").unlink()
         self.assertIn("RATTRAPAGE=publié", run().stdout)  # branche déjà poussée, PR jamais ouverte
