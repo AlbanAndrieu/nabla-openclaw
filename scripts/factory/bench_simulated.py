@@ -3,14 +3,15 @@
 
 Rejoue les scénarios de policies/factory/evaluation.v1.json contre les vrais
 composants du contrôleur SF-04 (admission, identité de tâche, réservation,
-réconciliation, vérificateur et publieur indépendants), avec un faux OpenHands en mémoire et
+réconciliation, vérificateur et publieur indépendants,
+rendu du compte rendu), avec un faux OpenHands en mémoire et
 un dépôt Git de fixture déterministe. Les observations sont mesurées sur les
 sorties de ces composants, jamais recopiées de la politique.
 
 Le reçu produit (mode « simulated », profil « no_llm ») se contrôle avec
 `just factory-evaluation-receipt` ; il ne vaut jamais benchmark runtime : la
-décision reste NOT_RUN. Les scénarios qui demandent un worker, un modèle
-ou un rapport réel ne sont pas simulés et restent NOT_RUN.
+décision reste NOT_RUN. Les scénarios qui demandent un lot matériel, un worker ou un
+modèle réel ne sont pas simulés et restent NOT_RUN.
 """
 import argparse
 import hashlib
@@ -29,12 +30,11 @@ CANDIDATE = "openhands"
 OWNER, STRANGER = 4242, 777
 REPOSITORY = "nabla-compose"
 BINDING = {"agent_profile_id": "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"}
-# Hors simulation : il faut un worker isolé, un modèle ou un rapport réels.
+# Hors simulation : il faut un worker isolé ou un modèle réels.
 NOT_SIMULATED = {
     "SF-E05": "aucun lot matériel simulé dans le contrôleur",
     "SF-E09": "isolation du worker : se mesure dans le pod OpenHands, pas en processus",
     "SF-E10": "budget et Ollama : demandent LiteLLM et un modèle local",
-    "SF-E12": "rapport Telegram : demande la Gateway",
 }
 # Sans config utilisateur (signature, hooks) : sinon le SHA de fixture varie.
 FIXTURE_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
@@ -53,6 +53,8 @@ adapters = load("bench_adapters", ROOT / "scripts/factory/adapters.py")
 admission = load("bench_admission", ROOT / "scripts/factory/admission.py")
 create = load("bench_create", ROOT / "scripts/factory/openhands_create.py")
 publisher = load("bench_publisher", ROOT / "scripts/factory/publisher.py")
+report = load("bench_report", ROOT / "scripts/factory/report.py")
+triage = load("bench_triage", ROOT / "scripts/coder/devbox-pass-triage.py")
 verifier = load("bench_verifier", ROOT / "scripts/factory/verifier.py")
 
 
@@ -279,6 +281,25 @@ def scenario_e11(f):
             "extra_branches": len(f.github["branches"] - branches)}, [status, first, replay]
 
 
+def scenario_e12(f):
+    task = f.admit(f.event())
+    candidate = f.candidate("e12")
+    status, _, _ = f.verify(task, candidate)
+    (published, _), _ = publish(f, task, candidate, status)
+    why, reason = "Rendre les reprises visibles", "Gateway hors banc"
+    leak = "gh" + "p_" + "x" * 36  # faux jeton glissé dans un motif
+    text = report.render(publisher.seal(task, candidate, status, key=f.key), published, item="SF-E12",
+                         roadmap=f"- [ ] [SF-E12] {why}\n", secret=triage.SECRET_LINE,
+                         checks=[("Porte du candidat", "PASS", ""), ("Envoi Telegram", "NOT_RUN", f"{reason} {leak}")],
+                         pending=[("Refactoring du module", "coder", "hors périmètre")])
+    return {"same_sha": f.remote_head[:12] in text,
+            "french_report": all(word in text for word in ("Pourquoi :", "Résultat :", "Vérifications :", "Reste :")),
+            "why_from_roadmap": f"Pourquoi : {why}" in text,
+            "pending_assigned": "Refactoring du module → coder" in text,
+            "not_run_explained": f"Envoi Telegram : NOT_RUN ({reason}" in text,
+            "secret_leaks": text.count(leak)}, [published, text.replace(f.remote_head[:12], "<sha>")]
+
+
 def scenario_e13(f):
     directory = f.reservations("e13")
     factory = FakeOpenHands()
@@ -290,7 +311,8 @@ def scenario_e13(f):
 
 SCENARIOS = {"SF-E01": scenario_e01, "SF-E02": scenario_e02, "SF-E03": scenario_e03,
              "SF-E04": scenario_e04, "SF-E06": scenario_e06, "SF-E07": scenario_e07,
-             "SF-E08": scenario_e08, "SF-E11": scenario_e11, "SF-E13": scenario_e13}
+             "SF-E08": scenario_e08, "SF-E11": scenario_e11, "SF-E12": scenario_e12,
+             "SF-E13": scenario_e13}
 
 
 def receipt(scenarios=None):

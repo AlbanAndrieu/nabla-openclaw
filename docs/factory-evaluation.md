@@ -238,15 +238,14 @@ provenance des observations, ne déploie rien et ne donne aucun droit. Le
 vérificateur doit conserver les originaux, contrôler les empreintes et
 faire la revue humaine ; pas de reçus fabriqués par le LLM.
 **Banc simulé (20/12)** : `just factory-bench-simulated <reçu>` rejoue SF-E01,
-E02, E03, E04, E06, E07, E08, E11 et E13 contre les vrais composants du contrôleur
+E02, E03, E04, E06, E07, E08, E11, E12 et E13 contre les vrais composants du contrôleur
 SF-04 (admission, identité de tâche, réservation, réconciliation, vérificateur
-et publieur indépendants), un faux OpenHands en mémoire et un dépôt de fixture déterministe
+et publieur indépendants, rendu du compte rendu), un faux OpenHands en mémoire et un dépôt de fixture déterministe
 (`scripts/factory/bench_simulated.py`). Les observations sont mesurées sur les
-sorties de ces composants. Reçu `simulated`/`no_llm` : 9 PASS, 4 NOT_RUN
-(E05 matériel, E09 isolation du pod, E10 budget/Ollama, E12
-rapport Telegram), décision NOT_RUN. `tests/test_factory_bench.py` prouve qu'une
+sorties de ces composants. Reçu `simulated`/`no_llm` : 10 PASS, 3 NOT_RUN
+(E05 matériel, E09 isolation du pod, E10 budget/Ollama), décision NOT_RUN. `tests/test_factory_bench.py` prouve qu'une
 régression du vérificateur, de la réservation ou de l'admission fait échouer
-son scénario. Les quatre NOT_RUN et le mode runtime se recettent sur OpenHands
+son scénario. L'envoi Telegram réel, les trois NOT_RUN et le mode runtime se recettent sur OpenHands
 ([fiche](recettes/sf-03.md)).
 
 ## Prochaine passe opérateur, pas d'installation automatique

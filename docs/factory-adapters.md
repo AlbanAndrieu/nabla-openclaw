@@ -228,7 +228,13 @@ Draft (tête, base, état), pose un marqueur durable par candidat puis fait un
 seul push en avance rapide. Il ne sait ni fusionner, ni passer en Ready, ni
 créer de branche ; un push perdu est ambigu et jamais rejoué. Seule une Draft
 existante est servie, comme à l'admission. Cinq tests hermétiques ; clé, App
-GitHub et push réel : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
+GitHub et push réel : NOT_RUN. **Compte rendu (24/12) :**
+`scripts/factory/report.py` rend le message Telegram à partir du reçu, du
+statut du publieur, des contrôles et de la ligne de roadmap de l'item. FAIL
+prime sur NOT_RUN, qui prime sur PASS ; un NOT_RUN sans motif, une suite sans
+responsable ou un item hors roadmap sont refusés. Les formats de jeton connus
+de pass-triage sont masqués (jeton de bot Telegram compris) ; un secret d'un
+autre format ne l'est pas. Cinq tests hermétiques ; envoi réel : NOT_RUN. Le verrouillage multi-hôtes reste à résoudre avec
 les primitives natives Kubernetes et fencing avant tout writer.
 
 ## Placement Talos / TrueNAS / Workstation

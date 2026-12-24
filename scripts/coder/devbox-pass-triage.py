@@ -2176,7 +2176,8 @@ SANDBOXES = Path(os.environ.get("PASS_TRIAGE_SANDBOXES", "/home/coder/sandboxes"
 SALVAGE_MAX_FILES = 300
 SALVAGE_MIN_AGE = 45 * 60  # au-delà du timeout d'une passe (24 min) : jamais une passe en cours
 SECRET_LINE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}"
-                         r"|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abpr]-[A-Za-z0-9-]{10,}")
+                         r"|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abpr]-[A-Za-z0-9-]{10,}"
+                         r"|\b\d{8,10}:AA[A-Za-z0-9_-]{33}")  # dernier motif : jeton de bot Telegram
 
 
 # Fiche de reprise (22/12) : 364 appels d'outils pour reprendre 13 passes, surtout pour retrouver
