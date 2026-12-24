@@ -154,8 +154,8 @@ Documentation de déploiement : [FinOps Vercel](vercel-finops.md).
 - [ ] **SF-03 — CODED/TESTED (validateur offline), benchmark NOT_RUN** :
   [13 scénarios versionnés](../policies/factory/evaluation.v1.json), validation
   de reçus via `just factory-evaluation` / `just factory-evaluation-receipt`.
-  **Banc simulé CODED/TESTED le 20/12** (`just factory-bench-simulated`) : 8/13
-  scénarios PASS contre le contrôleur SF-04, 5 NOT_RUN ; runtime : [recette](recettes/sf-03.md).
+  **Banc simulé CODED/TESTED le 20/12** (`just factory-bench-simulated`) : 10/13
+  scénarios PASS contre le contrôleur SF-04 (publieur E11 et compte rendu E12 le 24/12), 3 NOT_RUN ; runtime : [recette](recettes/sf-03.md).
   Commencer avec un modèle simulé puis Ollama local-only via LiteLLM,
   budget API nul et refus de fallback cloud ; comparer trois modèles cloud
   seulement sur autorisation et budget. Langfuse/Promptfoo pour traces,

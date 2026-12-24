@@ -19,6 +19,12 @@ Les agents suivent `AGENTS.md` et les skills déjà revus. Ne pas exécuter
 sont pas terminées. Une spec dans `changes/` est une cible, non l'état
 déployé. Les specs acceptées rejoignent `specs/` lors de l'archivage revu.
 
+Étiquettes des tâches : `[CODE]` = livrable hors ligne, que pass-triage choisit
+dans l'ordre du tableau ci-dessous ; `[OWNER]` = action réservée ; sans étiquette =
+réception runtime. Une tâche sans étiquette n'est jamais proposée : séparer sa part
+codable. Une validation impossible faute d'accès va dans la section « Recette » du
+`tasks.md` (commande, critère, `NOT_RUN`) et n'arrête pas la livraison.
+
 Les roadmaps restent les index des priorités, identifiants historiques,
 responsabilités, blocages et reçus. Pour tous les lots migrés,
 `changes/<id>/tasks.md` est le seul backlog détaillé ; conserver les IDs
@@ -47,6 +53,7 @@ Ordre et preuves : [roadmap canonique](../docs/roadmap.md). Les lots ci-dessous 
 | SF-01, SF-03, SF-04, SF-05, PT-01, H11/H20 | [complete-factory-pass-triage](changes/complete-factory-pass-triage/tasks.md) |
 | GOOGLE-01/02, FinOps Vercel, NET-01, CRYPTO-01 | [complete-gateway-collectors](changes/complete-gateway-collectors/tasks.md) |
 | H13, CRYPTO-01, audit sécurité quotidien | [complete-independent-security-audit](changes/complete-independent-security-audit/tasks.md) |
+| Traçage des passes, mesure SF-04 | [add-pass-tracing-subagents](changes/add-pass-tracing-subagents/tasks.md) |
 | HP-11 / AISEC | [add-agent-injection-evaluation](changes/add-agent-injection-evaluation/tasks.md) |
 
 P1 6–9, SF-02, collecte quotidienne déjà reçue, et onboarding Google API/UI ne sont pas à rejouer ; le retrait historique Compose reste parqué. Aucun changement de priorité ni activation de la factory.

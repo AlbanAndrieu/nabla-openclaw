@@ -25,12 +25,12 @@ L'exporteur Workstation SHALL écrire dans le Langfuse TrueNAS une trace par pas
 
 ### Requirement: Scores d'efficacité par passe et par item
 
-L'exporteur SHALL pousser pour chaque PR de passe les scores `confidence` et `efficiency` du scorecard, et pour chaque item un score d'issue (1 pour un commit testé, 0,5 pour une recette ou une question, 0 pour un parquage ou un blocage), afin de comparer modèles, jobs et types d'item dans le temps.
+L'exporteur SHALL pousser pour chaque PR de passe close les scores `confidence` et `efficiency` du scorecard, et pour chaque item un score d'issue (1 pour un commit testé, 0,5 pour une recette ou une question, 0 pour un parquage ou un blocage), afin de comparer modèles, jobs et types d'item dans le temps.
 
 #### Scenario: Item parqué sans travail
 
 - **WHEN** un item se termine parqué sans commit
-- **THEN** son span porte le score d'issue 0 et la raison du parquage.
+- **THEN** son span porte le score d'issue 0 et l'issue `parqué` ou `bloqué`, sans texte libre.
 
 ### Requirement: Sous-agents OpenHands tracés et sans critic hébergé
 

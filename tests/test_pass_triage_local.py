@@ -27,7 +27,7 @@ class LocalFlow(unittest.TestCase):
         self.url.write_text("https://github.com/AlbanAndrieu/dotfiles.git")
         config = self.root / "gitconfig"
         config.touch()
-        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1",
+        self.env = {**os.environ, "PASS_TRIAGE_STATE": str(self.root / "state"), "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "test@example.invalid",
                     "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "test@example.invalid",
                     "PASS_TRIAGE_WAIT": "0.2", "FAKE_GH": str(self.data), "FAKE_URL": str(self.url),

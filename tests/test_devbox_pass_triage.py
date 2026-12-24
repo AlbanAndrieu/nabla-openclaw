@@ -307,6 +307,26 @@ class Parsing(unittest.TestCase):
         self.assertTrue(item.startswith("AMÉLIORATION"), item)
         self.assertIn("aucune action réservée", item)
 
+    def test_item_outcome_comes_from_its_own_diff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+
+            def commit(path, text):
+                (clone / path).parent.mkdir(parents=True, exist_ok=True)
+                (clone / path).write_text(text, encoding="utf-8")
+                for args in (["add", path], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+                    subprocess.run(["git", "-C", tmp, *args], check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
+                return subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            shas = [commit("README.md", "a"), commit("docs/recettes/a.md", "a"),
+                    commit("docs/runbooks/p.md", "| A | DÉCISION (fusion) | b | c |\n"), commit("a.py", "x = 1\n")]
+            self.assertEqual([triage.item_outcome(clone, a, b) for a, b in zip(shas, shas[1:])],
+                             ["recette", "parqué", "commit"])
+            self.assertEqual(triage.item_outcome(clone, "0" * 40, shas[0]), "NOT_RUN")  # diff illisible : rien d'inventé
+        blocked = triage.journal({"item": "PORTE : FAIL ; x", "started": 5})
+        self.assertEqual((blocked[0]["prefix"], blocked[0]["outcome"]), ("PORTE", "bloqué"))
+
     def test_code_tasks_are_delivered_before_runtime_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp) / "clone"
@@ -398,6 +418,34 @@ class Retrospective(unittest.TestCase):
             triage.retrospective("r", {"started": now - 3600, "item": "ROADMAP : H05"}, tdir, "réserves à lever", [])
             lines = (Path(tmp) / "state" / "r" / "retro.jsonl").read_text().splitlines()
             self.assertEqual(4, len(lines))
+
+
+class PublicPass(unittest.TestCase):
+    STATE = {"pass_id": "fastapi-sample-20261224-abcdef0", "started": 1000, "clone": "/home/coder/private",
+             "item": "ROADMAP : H05 texte privé", "issued": [
+                 {"item": "CODE : texte privé", "prefix": "CODE", "started": 1000, "ended": 1100, "sha": "a" * 40, "outcome": "commit"},
+                 {"item": "x", "prefix": "/home/coder/private", "started": "hier", "sha": "jeton", "outcome": "texte privé"}]}
+
+    def test_only_fixed_format_fields_leave_the_devbox(self):
+        record = triage.public_pass("fastapi-sample", self.STATE, {"status": "PASS", "command": "texte privé"}, "b" * 40, 12)
+        self.assertNotIn("privé", json.dumps(record, ensure_ascii=False))
+        self.assertNotIn("private", json.dumps(record))
+        self.assertEqual((record["pass_id"], record["gate"], record["pr"]), ("fastapi-sample-20261224-abcdef0", "PASS", 12))
+        self.assertEqual(record["items"], [
+            {"prefix": "CODE", "started": 1000, "ended": 1100, "sha": "a" * 40, "outcome": "commit"},
+            {"prefix": "AUTRE", "started": None, "ended": None, "sha": None, "outcome": "NOT_RUN"}])
+
+    def test_every_public_outcome_is_one_the_engine_can_produce_or_the_spec_names(self):
+        blocked = triage.public_pass("fastapi-sample", {"item": "TEST_ROUGE : x", "started": 1}, {}, None, None)
+        self.assertEqual([i["outcome"] for i in blocked["items"]], ["bloqué"])
+        self.assertEqual((blocked["items"][0]["prefix"], blocked["gate"], blocked["pass_id"]), ("TEST_ROUGE", "NOT_RUN", None))
+
+    def test_a_repeated_report_replaces_its_own_pass(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(triage, "IDLE_DIR", Path(tmp) / "state"):
+            for started, pr in ((1, None), (2, None), (2, 7)):
+                triage.publish_pass("r", {"pass_id": "p", "started": started, "pr": pr})
+            rows = triage.read_rows(Path(tmp) / "state/r/passes.jsonl")
+            self.assertEqual([(r["started"], r["pr"]) for r in rows], [(1, None), (2, 7)])
 
 
 class Contract(unittest.TestCase):
