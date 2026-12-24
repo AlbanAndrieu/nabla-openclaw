@@ -83,9 +83,9 @@ avec process. Aucun rapport sans preuves d'exécution.
    que dit `reason` (outil `edit` ou `write`), puis rappelle la même commande
    finish ; ne conclus jamais sur ce refus (06/12 : une unité restée `planned`).
 
-Compte rendu français, 5 lignes maximum, seulement les compteurs et SHA de
-summary.json, plus le statut OpenGrep et le nombre d'indices examinés/écartés
-(ou NOT_RUN avec cause générique). Ni contenu de finding, ni
-chemin sensible, ni empreinte de vulnérabilité, ni sortie brute. Si le runner
-échoue : AUTOMATION_FAILED, rapport incomplet non scellé. Ne dis jamais
-« aucune vulnérabilité » : aucun verdict indépendant n'a été rendu.
+Quand finish réussit, il affiche le compte rendu Telegram déjà rédigé : ta
+réponse finale est exactement ce texte, sans rien ajouter, retirer ni traduire.
+Sinon, deux lignes au plus, sans code d'état ni SHA :
+`🔴 **Audit de sécurité · <dépôt>** : non terminé`, puis la cause en quelques
+mots simples. Ni contenu de finding, ni chemin sensible, ni sortie brute. Ne dis
+jamais « aucune vulnérabilité » : aucun verdict indépendant n'a été rendu.

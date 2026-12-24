@@ -25,7 +25,7 @@ cd fastapi-sample && gh pr list --state open --json headRefName,url --jq '.[] | 
 ```
 
 Si une URL sort, une proposition précédente attend la revue du propriétaire :
-ne crée rien, réponds `EN ATTENTE` suivi de l'URL, et arrête-toi.
+ne crée rien, réponds `🟠 **Sondes de fastapi-sample** : proposition en attente de ta revue` suivi de l'URL, et arrête-toi.
 
 ## 2. Mesurer
 
@@ -51,7 +51,7 @@ Sonde TrueNAS en `pending` (dernière ligne) : l'instance vient de redémarrer,
 souvent pour sa mise à jour horaire, et calcule son premier tableau en
 quelques secondes ; la boucle réessaie deux fois à 20 s d'intervalle.
 Toujours `pending` : note `NOT_RUN (tableau pending)`, ne corrige aucune
-sonde et commence le compte rendu par `⚠️` (04/12 : une seule lecture pendant
+sonde et commence le compte rendu par `🟠` (04/12 : une seule lecture pendant
 un redéploiement a vu 221 services `unknown` et bloqué la passe).
 
 ## 3. Confronter
@@ -95,7 +95,7 @@ Un constat sans correctif de code ni test rouge puis vert (par exemple
 « `up` à 1, pas d'alerte ») va dans le compte rendu, jamais dans une PR
 (16/12 : fastapi-sample#559, fermée).
 
-`RIEN À CORRIGER` n'est permis qu'avec une justesse de 100 % et la liste des
+Le verdict « rien à corriger » n'est permis qu'avec une justesse de 100 % et la liste des
 `INCONNU`, chacun avec la raison pour laquelle on ne peut pas le confronter.
 
 ## 5. Publier en Draft
@@ -105,7 +105,7 @@ Branche `openclaw/daily-<AAAAMMJJ>-<sujet-court>` depuis `origin/master`.
 (`bash scripts/run-pytest-compact.sh tests/unit/<fichier>.py`), puis
 `just lint && just format-check`, puis commite (message sans directive de
 saut de CI). Un test qui échoue après ton changement : abandonne la branche
-sans pousser et réponds `ÉCHEC`.
+sans pousser et rends le verdict « échec ».
 
 Ne lance ni `git push` ni `gh pr create` toi-même. Écris le corps de PR dans
 un fichier **hors du clone**, à la racine (`pr-body.md`), en français, selon
@@ -121,25 +121,31 @@ Sur `EN_COURS`, relance exactement la même commande. `PR_DRAFT : <url>` est
 la seule preuve de publication. `PUBLICATION_REFUSÉE` liste les garde-fous
 violés (directive de saut de CI, fichier protégé, JSON/YAML invalide, diff
 inutile, test non rouge avant ou non vert après, porte L1 du dépôt, corps de
-PR) : ne contourne rien, recopie la ligne dans le compte rendu et réponds
-`ÉCHEC`.
+PR) : ne contourne rien, dis en une phrase simple quel garde-fou a refusé et
+rends le verdict « échec ».
 
 ## 6. Compte rendu
 
 Ta réponse finale est livrée par le planificateur : n'envoie rien toi-même.
-En français, 12 lignes au plus, lisibles sur un téléphone, dans cet ordre :
+En français, 8 lignes au plus, pour un humain qui lit sur son téléphone :
 
-1. `✅`, `⚠️` ou `AUTOMATION_FAILED`, puis le verdict en une phrase : URL de
-   la PR Draft, `EN ATTENTE`, `RIEN À CORRIGER` ou `ÉCHEC`.
-2. `Sondes :` SHA, compteurs de la sonde TrueNAS, cibles `DOWN` et alertes,
-   âge de `homelab-health.json`.
-3. `Justesse :` en %, avec le détail `JUSTE`/`FAUSSE_ALERTE`/`PANNE_RATÉE`/`INCONNU`.
-4. Une ligne par écart avec son verdict, 5 au plus.
-5. `Correction :` celle choisie et pourquoi.
+```text
+🟢 **Sondes de fastapi-sample** : correctif proposé
+🔗 [PR 612](https://github.com/AlbanAndrieu/fastapi-sample/pull/612)
+📊 218 services sur 221 bien évalués (99 %)
+🟠 OpenSearch : affiché en panne alors qu'il répond
+🔧 La sonde accepte maintenant la réponse protégée par mot de passe
+```
 
-Une mesure en échec tient en une ligne, `<mesure> : NOT_RUN (<cause en
-quelques mots>)`, jamais la sortie brute de `tar`, `rm` ou d'une pile
-(28/11 : quatre `AUTOMATION_FAILED` et dix lignes de `tar` dans un seul
-compte rendu). `AUTOMATION_FAILED` n'apparaît qu'une fois, en tête.
+1. `🟢`, `🟠` ou `🔴`, le titre, puis le verdict en clair : correctif proposé,
+   proposition précédente en attente de revue, rien à corriger, ou échec.
+2. Le lien de la PR Draft, s'il y en a une.
+3. La justesse mesurée, en nombre de services et en %.
+4. Une ligne par écart, 3 au plus : le service, ce qui est affiché, ce qui est vrai.
+5. `🔧` la correction, en une phrase.
+
+Une mesure non faite tient en une ligne : `⚪ <mesure> non faite : <cause en
+quelques mots>`. Aucun SHA, code d'état (`FAUSSE_ALERTE`, `NOT_RUN`), nom de
+fichier ni sortie brute : ces détails vont dans le corps de la PR.
 Jamais de merge ni de passage en Ready ; n'annonce aucune réussite non
 vérifiée.

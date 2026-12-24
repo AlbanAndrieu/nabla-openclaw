@@ -42,8 +42,9 @@ def render(receipt, publication, *, item, roadmap, checks, pending, secret):
                "AMBIGUOUS_REVIEW_REQUIRED": "publication non confirmée, à relire"}.get(publication, "non publié")
     lines = [f"{icon} {receipt['repository']} · {item} : {verdict}",
              f"Pourquoi : {_why(roadmap, item)}",
-             f"Résultat : commit {receipt['candidate_sha'][:12]} {outcome}",
-             f"https://github.com/{OWNER}/{receipt['repository']}/pull/{receipt['pr']}",
+             # Le SHA vérifié reste dans le lien : illisible pour un humain (propriétaire, 24/12).
+             f"Résultat : {outcome} · [PR {receipt['pr']}](https://github.com/{OWNER}/{receipt['repository']}"
+             f"/pull/{receipt['pr']}/commits/{receipt['candidate_sha']})",
              "Vérifications :",
              *(f"{ICONS[status]} {name} : {status}" + (f" ({why})" if why else "") for name, status, why in checks),
              *(["Reste :"] if pending else ["Reste : rien"]),

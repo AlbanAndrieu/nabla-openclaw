@@ -111,6 +111,21 @@ l'amorçage suivant repart de l'état réel.
 ## Amorçage nocturne
 
 Message du job `nabla-compose-infra-referee` : rafraîchis le clone, relis
-les sources d'autorité, nettoie le journal (ci-dessus) et réponds en une
-ligne : `REFEREE_READY nabla-compose@<sha> services=<n> infra_ouverts=<n>`,
-suivie d'une ligne par entrée ouverte (au plus 5).
+les sources d'autorité, nettoie le journal (ci-dessus) et réponds pour un
+humain qui lit sur son téléphone. Première ligne : `🟢`, `🟠` ou `🔴`,
+`**Infra du homelab**`, puis « rien à signaler » ou « <n> panne(s) ouverte(s) ».
+Ensuite, par entrée ouverte (au plus 5), un bloc de trois lignes courtes :
+
+```text
+🟠 **Infra du homelab** : 1 panne ouverte
+
+🟠 **LiteLLM** · depuis le 21/12
+Le modèle Astra a dépassé son budget de la semaine (142 %).
+👉 À faire : revoir le plafond ([PR 756](https://github.com/AlbanAndrieu/nabla-compose/pull/756) ouverte)
+```
+
+`🔴` : service arrêté ; `🟠` : dégradé ou budget ; `🟢` : aucune entrée. Dis ce
+qui se passe, pas comment tu l'as vérifié : jamais de SHA, `clé=valeur`, chemin
+de fichier, nom d'alerte, requête, horodatage ISO ni décimale superflue ; ces
+preuves restent dans le journal. Une PR citée est un lien, avec son état relu
+par `gh pr view`. Sans action connue : `👉 À faire : rien, je surveille`.

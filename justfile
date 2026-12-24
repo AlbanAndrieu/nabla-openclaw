@@ -94,9 +94,17 @@ pass-scorecard footer="" dir="~/w/nabla-ops/logs/openclaw-scorecard":
     python3 scripts/coder/pr-scorecard.py --history {{dir}}/history.jsonl --trend {{dir}}/trend.json {{ if footer == "apply" { "--apply-footer" } else { "" } }}
     ssh -o BatchMode=yes truenas "sudo -n install -o 0 -g 1001 -m 0440 /dev/stdin /mnt/cpool/openclaw-devbox/home/.openclaw-scorecard.json" < {{dir}}/trend.json
 
-# Passes de la devbox vers Langfuse (clé d'ingestion dédiée fournie par `bw-session run`) ; rejouable.
+# Passes de la devbox vers Langfuse ; rejouable. À lancer par `bw-session run` : la clé, créée par nabla-compose
+# (scripts/langfuse/provision-pass-project.py), est lue dans Vaultwarden et jamais affichée.
 pass-langfuse dir="~/w/nabla-ops/logs/openclaw-scorecard":
+    #!/usr/bin/env bash
+    set -euo pipefail
     mkdir -p {{dir}}
+    item=$(bw get item nabla/prod/langfuse-pass)
+    field() { jq -er --arg f "$1" '.fields[] | select(.name == $f) | .value' <<<"$item"; }
+    LANGFUSE_PASS_PUBLIC_KEY=$(field LANGFUSE_PASS_PUBLIC_KEY)
+    LANGFUSE_PASS_SECRET_KEY=$(field LANGFUSE_PASS_SECRET_KEY)
+    export LANGFUSE_PASS_PUBLIC_KEY LANGFUSE_PASS_SECRET_KEY
     ssh -o BatchMode=yes truenas "sudo -n sh -c 'cat /mnt/cpool/openclaw-devbox/home/.pass-triage/*/passes.jsonl'" > {{dir}}/passes.jsonl
     python3 scripts/coder/pr-scorecard.py --langfuse {{dir}}/passes.jsonl --history {{dir}}/history.jsonl
 

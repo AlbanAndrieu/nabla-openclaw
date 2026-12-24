@@ -470,6 +470,33 @@ def verify(root, day, skill, verified, verifier):
     return summary
 
 
+OPENGREP_TEXT = {"OPENGREP_NOT_PROVISIONED": "⚪ Scanner OpenGrep non installé",
+                 "pin_mismatch": "🟠 Scanner OpenGrep refusé : version ou règles différentes de celles attendues",
+                 "scan_failed": "🟠 Scanner OpenGrep en panne : revue faite sans ses indices"}
+
+
+def telegram(root, summary):
+    """Compte rendu pour un humain : ni SHA, ni code d'état, ni contenu de constat."""
+    repo, units = summary["repo"], summary["coverage_units"]
+    deferred, doubts = summary["deferred_units"], summary["needs_validation_findings"]
+    try:
+        leads = json.loads(read_file(root / repo / f"run-{summary['date']}" / "opengrep-leads.json"))
+        if leads["status"] == "OPENGREP_OK":
+            scan = f"✅ Scanner OpenGrep : {leads['total']} indice(s) remonté(s)"
+        else:
+            scan = OPENGREP_TEXT[leads.get("reason") or leads["status"]]
+    except (ValueError, OSError, KeyError, TypeError):
+        scan = "⚪ Scanner OpenGrep : résultat illisible"
+    day = dt.date.fromisoformat(summary["date"]).strftime("%d/%m")
+    return "\n".join([
+        f"{'🟠' if doubts else '🟢'} **Audit de sécurité · [{repo}](https://github.com/AlbanAndrieu/{repo})** · {day}",
+        f"🔎 {doubts} point(s) suspect(s) à confirmer" if doubts else "🔎 Aucun point suspect relevé (revue partielle, pas une garantie)",
+        f"📂 {units - deferred} zone(s) de code relue(s) sur {units}" + (f", {deferred} reportée(s)" if deferred else ""),
+        scan,
+        *(["👉 À relire dans DefectDojo, où ils arrivent comme « non vérifiés »"] if doubts else []),
+    ])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("plan", "prepare", "finish", "verify"))
@@ -490,6 +517,8 @@ def main():
             result = prepare(root, args.day, args.target, args.skill)
         elif args.action == "finish" and args.skill:
             result = finish(root, args.day, args.skill, args.source)
+            print(telegram(root, result))
+            return 0
         elif args.action == "verify" and args.skill and args.verified:
             result = verify(root, args.day, args.skill, args.verified, args.verifier)
         else:

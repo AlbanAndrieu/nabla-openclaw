@@ -36,7 +36,8 @@ test("hourly heartbeat only alerts on change, not every run", () => {
   const worse = diff({ seen: same.seen }, vercelFinopsAnomalies(sample(3.7, "CRITICAL"), { seen: same.seen }, now + 2), now + 2);
   assert.match(render(worse, now + 2), /CRITICAL/);
   const recovered = diff({ seen: worse.seen }, vercelFinopsAnomalies(sample(1, "OK"), { seen: worse.seen }, now + 3), now + 3);
-  assert.match(render(recovered, now + 3), /Résolu/);
+  assert.equal(render(recovered, now + 3), "NO_REPLY"); // confirmé au passage suivant
+  assert.match(render(diff({ seen: recovered.seen }, [], now + 4), now + 4), /Résolu/);
 });
 
 test("unavailable or stale evidence never resolves a previous critical alert", () => {

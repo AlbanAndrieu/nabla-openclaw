@@ -1738,15 +1738,17 @@ def budget_short(now=None):
         r_spend, r_cap = float(route["spend"]), float(route["max_budget"])
     except (KeyError, TypeError, ValueError):
         r_spend, r_cap = 0.0, 0.0
-    if 0 < r_cap <= r_spend:
-        return (f"route {str(route.get('model', '?'))[:40]} épuisée, {r_spend:.0f}/{r_cap:.0f} USD sur 7 j : "
-                "la passe échouerait au bout de la chaîne de repli")
-    # Rythme (23/12) : au plus max_budget / 7 sur 24 h glissantes, passe suivante comprise ; jamais
-    # plus de max_budget sur 7 j, au lieu d'un plafond épuisé en un jour et demi (21/12).
     try:
         day = float(route.get("spend_24h", 0))
     except (TypeError, ValueError):
         day = 0.0
+    # Dépense glissante, alors que LiteLLM remet son compteur à zéro par tranche (24/12 : 200/90 USD
+    # mais Astra répondait) : une route qui a servi depuis 24 h relève du rythme ci-dessous.
+    if 0 < r_cap <= r_spend and not day:
+        return (f"route {str(route.get('model', '?'))[:40]} épuisée, {r_spend:.0f}/{r_cap:.0f} USD sur 7 j : "
+                "la passe échouerait au bout de la chaîne de repli")
+    # Rythme (23/12) : au plus max_budget / 7 sur 24 h glissantes, passe suivante comprise ; jamais
+    # plus de max_budget sur 7 j, au lieu d'un plafond épuisé en un jour et demi (21/12).
     if r_cap > 0 and day + PASS_COST_USD > r_cap / 7:
         return (f"rythme de la route {str(route.get('model', '?'))[:40]} : {day:.2f} USD sur 24 h, "
                 f"+{PASS_COST_USD:.0f} pour la passe > {r_cap / 7:.2f} par jour ({r_cap:.0f} USD sur 7 j)")
