@@ -1,6 +1,8 @@
 """Score de confiance et d'efficacité des PR de l'agent (scripts/coder/pr-scorecard.py)."""
 import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -32,14 +34,19 @@ class Langfuse(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.file = Path(temp.name) / "passes.jsonl"
         self.write(self.PASS)
-        self.sent, self.keys = [], {"LANGFUSE_PASS_PUBLIC_KEY": "pub", "LANGFUSE_PASS_SECRET_KEY": "sec"}
+        self.sent, self.scores, self.keys = [], [], {"LANGFUSE_PASS_PUBLIC_KEY": "pub", "LANGFUSE_PASS_SECRET_KEY": "sec"}
 
     def write(self, *passes):
         self.file.write_text("".join(json.dumps(p) + "\n" for p in passes), encoding="utf-8")
 
-    def export(self, now=10_000, read=lambda query: {}, send=None, env=None):
+    def accept(self, path, payload, *_):
+        (self.sent if path == sc.OTLP_PATH else self.scores).append(payload)
+
+    def export(self, now=10_000, read=lambda query: {}, send=None, env=None, history=()):
+        rows = self.file.with_name("history.jsonl")
+        rows.write_text("".join(json.dumps(r) + "\n" for r in history), encoding="utf-8")
         with patch.dict(os.environ, self.keys if env is None else env):
-            return sc.export_passes(self.file, now=now, read=read, send=send or (lambda payload, *_: self.sent.append(payload)))
+            return sc.export_passes(self.file, now=now, read=read, send=send or self.accept, history=rows)
 
     def spans(self, n=0):
         return self.sent[n]["resourceSpans"][0]["scopeSpans"][0]["spans"]
@@ -92,6 +99,48 @@ class Langfuse(unittest.TestCase):
         self.assertEqual(self.export(), 0)
         self.assertEqual(len(self.sent), 1)
 
+    def test_each_item_gets_its_outcome_score(self):
+        items = [{"prefix": "X", "started": 1000, "ended": 1500, "sha": None, "outcome": o}
+                 for o in ("commit", "recette", "question", "parqué", "bloqué", "NOT_RUN")]
+        self.write(self.PASS | {"items": items})
+        self.export()
+        spans = [s["spanId"] for s in self.spans()[1:]]
+        self.assertEqual([(s["observationId"], s["value"]) for s in self.scores],
+                         list(zip(spans, (1.0, 0.5, 0.5, 0.0, 0.0))))  # NOT_RUN : aucune note
+
+    def test_pr_scores_wait_for_the_pr_to_close_and_go_to_its_last_pass(self):
+        later = self.PASS | {"started": 1200}
+        self.write(later, self.PASS)
+        row = {"pr": "nabla-compose#7", "state": "OPEN", "confidence": 4, "efficiency": 8, "usd": 2.0}
+        self.export(history=[row])
+        self.assertEqual({s["name"] for s in self.scores}, {"outcome"})
+        self.scores.clear()
+        closed = [row, row | {"state": "MERGED", "confidence": 9}]
+        self.export(history=closed)
+        self.assertEqual({s["name"]: s["value"] for s in self.scores}, {"confidence": 9, "efficiency": 8, "usd_per_point": 0.25})
+        self.assertEqual({s["traceId"] for s in self.scores}, {sc.trace_id(later)})
+        self.export(history=closed)
+        self.assertEqual((len(self.sent), len(self.scores)), (1, 3))
+
+    def test_an_interrupted_export_resumes_without_sending_twice(self):
+        def cut(path, payload, *_):
+            if self.scores:
+                raise OSError("coupure")
+            self.accept(path, payload)
+        self.assertEqual(self.export(send=cut), 1)
+        self.assertEqual(self.export(), 0)
+        self.assertEqual((len(self.sent), len({s["id"] for s in self.scores}), len(self.scores)), (1, 2, 2))
+
+    def test_a_suspicious_field_is_masked_and_its_item_reported(self):
+        token = "gh" + "p_" + "a" * 36
+        self.write(self.PASS | {"items": [self.PASS["items"][0], self.PASS["items"][1] | {"outcome": token}]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.export()
+        self.assertNotIn(token, json.dumps(self.sent) + json.dumps(self.scores) + out.getvalue())
+        self.assertEqual(self.attrs(self.spans()[2])["langfuse.observation.metadata.outcome"], "<expurgé>")
+        self.assertIn("item 2", out.getvalue())
+
     def test_transport_sends_basic_auth_and_refuses_partial_success(self):
         seen, answers = [], [(200, b"{}"), (200, b'{"partialSuccess":{"rejectedSpans":"1"}}'), (401, b"sec")]
 
@@ -110,10 +159,10 @@ class Langfuse(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
-            sc.send_otlp({"resourceSpans": []}, "pub", "sec", server.server_address)
+            sc.post(sc.OTLP_PATH, {"resourceSpans": []}, "pub", "sec", server.server_address)
             for reason in ("SPANS_REFUSES", "HTTP_401"):
                 with self.assertRaisesRegex(ValueError, f"^{reason}$"):
-                    sc.send_otlp({}, "pub", "sec", server.server_address)
+                    sc.post(sc.OTLP_PATH, {}, "pub", "sec", server.server_address)
         finally:
             server.shutdown()
             thread.join()

@@ -94,7 +94,7 @@ pass-scorecard footer="" dir="~/w/nabla-ops/logs/openclaw-scorecard":
 pass-langfuse dir="~/w/nabla-ops/logs/openclaw-scorecard":
     mkdir -p {{dir}}
     ssh -o BatchMode=yes truenas "sudo -n sh -c 'cat /mnt/cpool/openclaw-devbox/home/.pass-triage/*/passes.jsonl'" > {{dir}}/passes.jsonl
-    python3 scripts/coder/pr-scorecard.py --langfuse {{dir}}/passes.jsonl
+    python3 scripts/coder/pr-scorecard.py --langfuse {{dir}}/passes.jsonl --history {{dir}}/history.jsonl
 
 # Point de départ de toute reprise par Claude (Workstation, gh, lecture seule) :
 # sauvegardes openclaw/backup/* des passes non publiées et action recommandée.

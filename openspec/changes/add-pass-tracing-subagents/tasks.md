@@ -9,7 +9,7 @@
 
 - [ ] 2.1 [OWNER] Créer dans Vaultwarden une clé Langfuse d'ingestion dédiée au projet des passes (propriétaire : création de clé).
 - [x] 2.2 [CODE] `pr-scorecard.py --langfuse` : trace par passe, span par item, coût et modèle des SpendLogs, identifiants dérivés du `PASS_ID` (export idempotent, tests sans réseau). CODED/TESTED le 24/12 : `just pass-langfuse`.
-- [ ] 2.3 [CODE] Scores `confidence`, `efficiency`, `usd_per_point` par PR et score d'issue par item ; expurgation des champs suspects.
+- [x] 2.3 [CODE] Scores `confidence`, `efficiency`, `usd_per_point` par PR et score d'issue par item ; expurgation des champs suspects. CODED/TESTED le 24/12.
 - [ ] 2.4 Réception : une semaine de passes visible par dépôt, modèle et type d'item ; comparaison avec le scorecard.
 
 ## 3. Sous-agents OpenHands
@@ -29,6 +29,10 @@ Validations impossibles sans SSH TrueNAS (indisponible depuis le 23/12), à rejo
 | 1.1 | après déploiement du moteur et une passe devbox : `ssh -o BatchMode=yes truenas 'sudo -n docker exec openclaw-gateway node openclaw.mjs cron list --json --timeout 60000'` pour situer la passe, puis lire son compte rendu | une ligne `PASS_ID : <dépôt>-<AAAAMMJJ>-<sha7>`, une issue par item | NOT_RUN |
 | 1.2 | après la même passe : `ssh -o BatchMode=yes truenas 'sudo -n tail -n 1 /mnt/cpool/openclaw-devbox/home/.pass-triage/<dépôt>/passes.jsonl'` | même `pass_id` que le compte rendu, une entrée par item, aucun chemin ni texte d'item | NOT_RUN |
 | 2.2 | clé 2.1 créée : `bw-session run just pass-langfuse`, deux fois de suite | 1er envoi : une trace par passe, un span par item, coût lu ; 2e : « aucune passe terminée à exporter » | NOT_RUN |
+| 2.3 | `just pass-scorecard`, puis la commande de 2.2 | un score `outcome` par item, `confidence`, `efficiency` et `usd_per_point` sur la dernière passe de chaque PR close | NOT_RUN |
+
+Décision du 24/12 (2.3) : une PR n'est notée qu'une fois close, sa note ne change plus. La raison d'un parquage
+est du texte d'item : elle reste dans la PR, le span n'en porte que l'issue (`parqué` ou `bloqué`).
 
 Deux passes du même jour parties du même HEAD ont le même `PASS_ID` : l'état publié les distingue par `started`,
 et l'export (2.2) dérive l'identifiant de trace des deux. Une passe coupée avant `report` n'y figure pas.

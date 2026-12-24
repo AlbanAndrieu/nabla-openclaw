@@ -13,7 +13,8 @@ Tourne sur la Workstation (gh authentifié, ControlMaster TrueNAS ouvert), jamai
    `<!-- openclaw-scorecard -->` ; sans ce drapeau, rien n'est écrit sur GitHub.
 
 `--langfuse F` est un mode à part : il exporte les passes publiées par la devbox (`passes.jsonl`)
-vers le Langfuse du homelab, une trace par passe et un span par item, avec le coût des SpendLogs.
+vers le Langfuse du homelab, une trace par passe et un span par item, avec le coût des SpendLogs,
+puis les scores : issue de chaque item, et notes des PR closes lues dans `--history`.
 
 Lecture seule partout ailleurs. Aucun secret affiché : l'URL de base reste dans le conteneur et
 passe par un tube, comme pour les autres lectures de SpendLogs.
@@ -25,6 +26,7 @@ import argparse
 import base64
 import hashlib
 import http.client
+import importlib.util
 import json
 import os
 import re
@@ -255,6 +257,9 @@ def collect(since: str) -> list[dict]:
 
 LANGFUSE = ("172.17.0.24", 3000)  # homelab seulement : adresse fixe, ni proxy ni redirection
 OTLP_PATH = "/api/public/otel/v1/traces"  # l'ancienne API d'ingestion refuse traces et spans en v4
+SCORES_PATH = "/api/public/scores"
+# Spec pass-tracing : une issue NOT_RUN n'est pas une note, elle n'a pas de score.
+OUTCOME_SCORES = {"commit": 1.0, "recette": 0.5, "question": 0.5, "parqué": 0.0, "bloqué": 0.0}
 SETTLED = 2 * 3600  # une passe relance `report` tant qu'elle travaille : n'exporter que son état final
 
 
@@ -310,11 +315,58 @@ def otlp(passes: list[dict], spend: dict | None) -> dict:
                                "scopeSpans": [{"scope": {"name": "pr-scorecard"}, "spans": spans}]}]}
 
 
-def send_otlp(payload: dict, public: str, secret: str, address: tuple[str, int] = LANGFUSE) -> None:
+def redact(p: dict, secret: re.Pattern) -> dict:
+    """Masque tout texte qui ressemble à un secret et signale son item, sans jamais l'afficher."""
+    def clean(value, where):
+        if isinstance(value, dict):
+            return {k: clean(v, where) for k, v in value.items()}
+        if isinstance(value, str) and secret.search(value):
+            print(f"Langfuse : champ suspect expurgé, {where}")
+            return "<expurgé>"
+        return value
+
+    name = "passe " + trace_id(p)[:12]
+    return {**{k: clean(v, name) for k, v in p.items() if k != "items"},
+            "items": [clean(item, f"{name}, item {n}") for n, item in enumerate(p["items"], 1)]}
+
+
+def scores_of(passes: list[dict], history: list[dict]) -> list[dict]:
+    """Issue de chaque item, puis notes de chaque PR close sur la trace de sa dernière passe.
+
+    Une PR ouverte change encore de note : elle attend, puisqu'un score n'est envoyé qu'une fois.
+    """
+    def score(trace, name, value, key, **extra):
+        ident = hashlib.sha256(f"score|{key}|{name}".encode()).hexdigest()[:32]
+        return {"id": ident, "traceId": trace, "name": name, "value": value, "dataType": "NUMERIC", **extra}
+
+    out = [score(trace_id(p), "outcome", OUTCOME_SCORES[item["outcome"]], span, observationId=span)
+           for p in passes for span, _, _, item in item_windows(p) if item["outcome"] in OUTCOME_SCORES]
+    notes = {row["pr"]: row for row in history}  # dernier relevé de chaque PR
+    last = {f"{p['repo']}#{p['pr']}": p for p in sorted(passes, key=lambda p: p["started"]) if p.get("pr")}
+    for pr, p in last.items():
+        row = notes.get(pr)
+        if not row or row["state"] == "OPEN":
+            continue
+        values = {k: row[k] for k in ("confidence", "efficiency")}
+        if row.get("usd") and row["efficiency"]:
+            values["usd_per_point"] = round(row["usd"] / row["efficiency"], 4)
+        out += [score(trace_id(p), name, value, pr) for name, value in values.items()]
+    return out
+
+
+def secret_pattern() -> re.Pattern:
+    """Motif partagé avec les garde-fous de publication de pass-triage."""
+    spec = importlib.util.spec_from_file_location("pass_triage", Path(__file__).with_name("devbox-pass-triage.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.SECRET_LINE
+
+
+def post(path: str, payload: dict, public: str, secret: str, address: tuple[str, int] = LANGFUSE) -> None:
     """Un seul POST ; tout refus, même partiel, lève une erreur sans afficher la réponse."""
     connection = http.client.HTTPConnection(*address, timeout=30)
     try:
-        connection.request("POST", OTLP_PATH, body=json.dumps(payload).encode(), headers={
+        connection.request("POST", path, body=json.dumps(payload).encode(), headers={
             "Content-Type": "application/json", "x-langfuse-ingestion-version": "4",
             "Authorization": "Basic " + base64.b64encode(f"{public}:{secret}".encode()).decode()})
         with connection.getresponse() as response:
@@ -329,7 +381,8 @@ def send_otlp(payload: dict, public: str, secret: str, address: tuple[str, int] 
         connection.close()
 
 
-def export_passes(path: Path, *, no_spend: bool = False, now: float | None = None, read=read_spend, send=send_otlp) -> int:
+def export_passes(path: Path, *, no_spend: bool = False, now: float | None = None, read=read_spend, send=post,
+                  history: Path | None = None) -> int:
     """Exporter une fois chaque passe terminée ; le registre local rend l'export rejouable.
 
     Langfuse ne documente pas le renvoi d'un même span : les identifiants sont stables, mais
@@ -338,13 +391,17 @@ def export_passes(path: Path, *, no_spend: bool = False, now: float | None = Non
     now = now or datetime.now(timezone.utc).timestamp()
     ledger = path.with_name(path.name + ".exported")
     done = set(ledger.read_text(encoding="utf-8").split()) if ledger.exists() else set()
-    todo = {}
+    known, pattern = [], secret_pattern()
     for line in path.read_text(encoding="utf-8").splitlines():
         p = json.loads(line)
         if p.get("version") == 1 and p.get("pass_id") and type(p.get("started")) is int and type(p.get("ended")) is int \
-                and p["ended"] <= now - SETTLED and trace_id(p) not in done:
-            todo[trace_id(p)] = p
-    if not todo:
+                and p["ended"] <= now - SETTLED:
+            known.append(redact(p, pattern))
+    # Une passe déjà exportée peut encore recevoir la note de sa PR, connue à sa clôture.
+    rows = history.read_text(encoding="utf-8").splitlines() if history and history.exists() else []
+    scores = [s for s in scores_of(known, [json.loads(row) for row in rows if row.strip()]) if s["id"] not in done]
+    todo = {trace_id(p): p for p in known if trace_id(p) not in done}
+    if not todo and not scores:
         print("Langfuse : aucune passe terminée à exporter")
         return 0
     keys = [os.environ.get(f"LANGFUSE_PASS_{name}_KEY", "") for name in ("PUBLIC", "SECRET")]
@@ -352,33 +409,37 @@ def export_passes(path: Path, *, no_spend: bool = False, now: float | None = Non
         print(f"Langfuse : NOT_RUN, clé d'ingestion absente ({len(todo)} passe(s) en attente)")
         return 3
     passes, spend = list(todo.values()), None
-    if not no_spend:
+    if passes and not no_spend:
         try:
             spend = read(pass_spend_query(passes))
         except (OSError, subprocess.SubprocessError):
             print("Langfuse : SpendLogs illisibles, coût NOT_RUN")
-    try:
-        send(otlp(passes, spend), *keys)
-    except (OSError, ValueError) as error:
-        print(f"Langfuse : FAIL, {error if isinstance(error, ValueError) else 'injoignable'} ; rien n'est marqué exporté")
-        return 1
-    with ledger.open("a", encoding="utf-8") as f:
-        f.write("".join(ident + "\n" for ident in todo))
-    print(f"Langfuse : {len(passes)} passe(s) exportée(s)")
+    # Chaque envoi accepté est noté aussitôt : une coupure ne fait reprendre que le reste.
+    steps = [(OTLP_PATH, otlp(passes, spend), list(todo))] if passes else []
+    steps += [(SCORES_PATH, s, [s["id"]]) for s in scores]
+    for path_, payload, idents in steps:
+        try:
+            send(path_, payload, *keys)
+        except (OSError, ValueError) as error:
+            print(f"Langfuse : FAIL sur {path_}, {error if isinstance(error, ValueError) else 'injoignable'} ; le reste n'est pas marqué exporté")
+            return 1
+        with ledger.open("a", encoding="utf-8") as f:
+            f.write("".join(ident + "\n" for ident in idents))
+    print(f"Langfuse : {len(passes)} passe(s) et {len(scores)} score(s) exportés")
     return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--since", default=(datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d"))
-    ap.add_argument("--history", type=Path, help="JSONL d'historique (ajout)")
+    ap.add_argument("--history", type=Path, help="JSONL d'historique (ajout ; lecture seule avec --langfuse)")
     ap.add_argument("--trend", type=Path, help="JSON de tendance à écrire")
     ap.add_argument("--apply-footer", action="store_true", help="met à jour le pied de score de chaque PR")
     ap.add_argument("--no-spend", action="store_true", help="sans lecture des SpendLogs (hors Workstation)")
     ap.add_argument("--langfuse", type=Path, help="exporte les passes de ce passes.jsonl vers Langfuse, sans lire les PR")
     args = ap.parse_args()
     if args.langfuse:
-        return export_passes(args.langfuse, no_spend=args.no_spend)
+        return export_passes(args.langfuse, no_spend=args.no_spend, history=args.history)
     now = datetime.now(timezone.utc)
     prs = collect(args.since)
     spend = {} if args.no_spend or not prs else read_spend(spend_query(prs))
