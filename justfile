@@ -7,6 +7,10 @@ test:
     node --test scripts/heartbeat/*.test.mjs scripts/finops/*.test.mjs
     node --test tests/vercelUsageBudget.test.mjs tests/roadmapPassTrigger.test.mjs
 
+# Écarts des sites avec la source commune des hooks (policies/sites/common.json), lecture seule.
+site-parity *clones:
+    /usr/bin/python3 scripts/sites/check_common.py {{clones}}
+
 # Diagnostic réseau hors ligne (deploy/workstation/netdiag) : image construite tant que le réseau marche.
 netdiag-build:
     docker build -t nabla-netdiag:0.1.0 deploy/workstation/netdiag

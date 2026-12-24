@@ -63,3 +63,14 @@ son `AGENTS.md` (exemple Bababou : `just quality-fix`, `npm run check:prebuild`,
   désactiver un gate.
 - Sans runtime ou sans dépendances installées : `NOT_RUN`, jamais de vert
   implicite.
+
+## Hooks communs des deux sites
+
+`policies/sites/common.json` est la source unique des hooks, de la liste Betterleaks
+et des fichiers partagés par nabla-site-alban et nabla-site-bababou. Libellés,
+exclusions et hooks propres à un site restent libres.
+
+- Contrôler : `just site-parity <clone Alban> <clone Bababou>` ; sortie 1 en cas d'écart.
+- Monter une version : la changer dans les deux clones, puis
+  `/usr/bin/python3 scripts/sites/check_common.py --export <clone> <clone>`. Relire le
+  diff : un hook qui diffère entre les deux clones sort de la référence.
