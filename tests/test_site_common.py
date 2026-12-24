@@ -49,6 +49,9 @@ class SiteCommonTest(unittest.TestCase):
         self.assertEqual(common["hooks"]["betterleaks/betterleaks#betterleaks"]["entry"],
                          "betterleaks dir --redact --config .betterleaks.toml")
         self.assertNotIn("nda-guard", json.dumps(common))
+        self.assertIn("scripts/security/zap-rate-limit-hook.py", common["files"])
+        for path, sha in common["files"].items():
+            self.assertRegex(sha, r"^[0-9a-f]{64}$", path)
         for path in common["betterleaks"]["paths"]:
             self.assertFalse(path.startswith("."), path)
 

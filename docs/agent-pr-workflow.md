@@ -74,3 +74,9 @@ exclusions et hooks propres à un site restent libres.
 - Monter une version : la changer dans les deux clones, puis
   `/usr/bin/python3 scripts/sites/check_common.py --export <clone> <clone>`. Relire le
   diff : un hook qui diffère entre les deux clones sort de la référence.
+- Fichier partagé : même contenu dans les deux sites. Ce qui change (dépôt, domaine)
+  se lit dans `GITHUB_REPOSITORY` ou `package.json`, avec une liste fermée. Ajouter
+  son chemin à `files`, puis `--export`.
+- Pourquoi des copies contrôlées plutôt qu'un workflow réutilisable : les scans d'un
+  site ne dépendent d'aucun autre dépôt au moment où ils tournent.
+- Le workflow `site-parity.yml` contrôle les deux `master` chaque lundi.
