@@ -10,9 +10,9 @@
 #
 # Usage : pass-gate.sh <clone>      (crontab ; une ligne par dépôt)
 # Variables : PASS_TRIAGE (moteur, défaut : devbox-pass-triage.py voisin),
-#   PASS_GATE_LAUNCHER (défaut $NABLA_COMPOSE_DIR ou ~/w/nabla-compose, scripts/talos/start-openhands-task.sh),
+#   PASS_GATE_LAUNCHER (openhands-worker-launcher.sh voisin : worker et clé openhands-pass ; défaut $NABLA_COMPOSE_DIR ou ~/w/nabla-compose, scripts/talos/start-openhands-task.sh),
 #   PASS_GATE_ITERATIONS (défaut 60), PASS_GATE_LOG_DIR (défaut ~/w/nabla-ops/logs),
-#   PASS_GATE_MIN_USD (solde minimal de la clé openhands, défaut 2 : une passe coûte environ 2,3 USD),
+#   PASS_GATE_MIN_USD (solde minimal de la clé PASS_GATE_KEY_ALIAS, défaut openhands ; minimum 2 : une passe coûte environ 2,3 USD),
 #   PASS_GATE_PROMETHEUS (défaut http://172.17.0.24:9090),
 #   PASS_GATE_WAIT (attente d'une autre passe, défaut 2700 s), PASS_GATE_DRY_RUN=1 (écrit la consigne seulement),
 #   PASS_GATE_RUNNER (moteur : openhands seul). Claude et Codex sont refusés (propriétaire, 23/12 :
@@ -67,7 +67,8 @@ slug=AlbanAndrieu/${repo}
 task=${logdir}/pass-gate-${name}-${stamp}.txt
 cat >"${task}" <<EOF
 Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
-1. git clone --depth 50 --no-recurse-submodules https://github.com/${slug} (GITHUB_TOKEN). Branche de travail :
+1. git clone --depth 50 --no-recurse-submodules https://github.com/${slug} pass-${stamp} (GITHUB_TOKEN ; dossier
+   neuf, un clone d'une passe précédente peut rester à côté). Branche de travail :
    ${branch} ; si elle a une PR ouverte ou des commits non fusionnés sur origin, la reprendre, sinon la créer
    depuis ${base}. Lire AGENTS.md avant tout changement ; pour un item TASK, lire aussi proposal.md, design.md
    et la spec du même dossier, rien d'autre au départ.
@@ -84,15 +85,19 @@ Passe planifiée ${stamp} du dépôt GitHub ${slug}, langue : français.
      changement OpenSpec lié (ou à la roadmap s'il n'y en a pas) et la livrer.
    Préférer la montée de version d'une dépendance à un contournement de l'ancienne.
 3. L'absence de TrueNAS, SSH, LAN ou coffre ne bloque jamais la livraison : coder, tester hors ligne, pousser, et
-   écrire DEPLOYED/ACCEPTED NOT_RUN avec la commande de réception exacte.
+   écrire DEPLOYED/ACCEPTED NOT_RUN. Chaque validation manquante va dans le tasks.md du changement OpenSpec de l'item,
+   section « ## Recette », en case non cochée : accès requis, commande exacte (vérifier que le script existe),
+   résultat attendu, retour arrière. Pas de changement lié : la mettre dans la roadmap, sous la ligne de l'item.
 4. Personne ne répond pendant la passe : ne poser aucune question. Une décision semble nécessaire ? La contester
-   d'abord : si un choix réversible, gratuit et sûr existe, l'appliquer et continuer. Restent au propriétaire :
+   d'abord : si un choix réversible, gratuit et sûr existe, l'appliquer et continuer. Une mention « OWNER_WAIT » ou
+   « validation du propriétaire » dans la roadmap n'arrête pas la passe : livrer la part codable. Restent au propriétaire :
    fusion et déploiement, dépense nouvelle, perte de données, exposition WAN ou authentification affaiblie, secret,
    matériel. Dans ce cas, livrer tout le reste et noter dans la PR, section « Décisions différées » : question,
    défaut appliqué, pourquoi le propriétaire seul peut trancher.
 5. Message de commit conventionnel en français, sans directive de saut de CI ; pousser et ouvrir une PR Draft (gh)
    vers ${base} avec Résumé, Preuves (sorties de tests), Risque à la fusion, Décisions différées, statut CODED/TESTED.
-   La porte complète du dépôt ne tourne pas ici : la déclarer NOT_RUN.
+   Pousser dès le premier commit testé : au plafond de coût, un commit non poussé est perdu (passe S1 du 23/12).
+   La porte complète du dépôt ne tourne pas ici : la déclarer NOT_RUN. Ne pas modifier AGENTS.md hors de l'item.
 Interdits : merge d'une PR, push sur ${base}, PR Ready, contourner un hook, afficher un secret, affaiblir un test.
 Un message sans appel d'outil termine la passe : n'en écrire qu'un, à la toute fin, jamais une annonce.
 Économie (chaque tour relit tout le contexte ; passe du 23/12 : 32 tours, 2,1 M jetons d'entrée) : pas de
@@ -164,30 +169,31 @@ flock -w "${PASS_GATE_WAIT:-2700}" 8 || { note "OpenHands occupé, item laissé 
 # Clé LiteLLM presque vide : la passe serait coupée en route et l'item reproposé à chaque heure (23/12 : 9,90 USD
 # sur 10 en 4 passes). Un essai par 24 h reste permis : LiteLLM ne rafraîchit parfois le solde d'une clé remise à
 # zéro qu'à son premier appel, sans essai la porte resterait fermée. Solde illisible : la passe a lieu.
-probe=${logdir}/.openhands-budget-probe
+alias=${PASS_GATE_KEY_ALIAS:-openhands} # openhands-pass avec le lanceur worker
+probe=${logdir}/.${alias}-budget-probe
 left=$(curl -fsS -m 5 -G "${PASS_GATE_PROMETHEUS:-http://172.17.0.24:9090}/api/v1/query" --data-urlencode \
-  'query=max(litellm_remaining_api_key_budget_metric{job="litellm_budgets",api_key_alias="openhands"})' 2>/dev/null |
+  "query=max(litellm_remaining_api_key_budget_metric{job=\"litellm_budgets\",api_key_alias=\"${alias}\"})" 2>/dev/null |
   python3 -c 'import json,sys; v=float(json.load(sys.stdin)["data"]["result"][0]["value"][1]); v==v or sys.exit(1); print(round(v,3))' 2>/dev/null) || left=""
 if [[ -z ${left} ]]; then
-  note "solde de la clé openhands NOT_RUN (Prometheus illisible)"
+  note "solde de la clé ${alias} NOT_RUN (Prometheus illisible)"
 elif python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= float(sys.argv[2]))' "${left}" "${PASS_GATE_MIN_USD:-2}"; then
   if [[ -n $(find "${probe}" -mmin -1440 2>/dev/null) ]]; then
-    note "solde de la clé openhands : ${left} USD, item laissé jusqu'à la remise à zéro (essai toutes les 24 h)"
+    note "solde de la clé ${alias} : ${left} USD, item laissé jusqu'à la remise à zéro (essai toutes les 24 h)"
     exit 0
   fi
   touch "${probe}"
-  note "solde de la clé openhands : ${left} USD, essai du jour"
+  note "solde de la clé ${alias} : ${left} USD, essai du jour"
 fi
 
 note "item ${key} confié à OpenHands (${task})"
 bash "${launcher}" "${task}" "${PASS_GATE_ITERATIONS:-60}" >>"${log}" 2>&1 8>&- 9>&- || rc=$?
-# Mémoriser l'item seulement si la conversation existe et n'a pas échoué : sinon il est reproposé.
-if grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=(error|stuck)$' "${log}"; then
+pr=$(delivery)
+# Mémoriser l'item si une PR est livrée, ou si la conversation existe et n'a pas échoué : sinon il est reproposé.
+if [[ ${pr} == http* ]] || { grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=(error|stuck)$' "${log}"; }; then
   python3 "${engine}" delegate --root "${clone}" --ack "${key}" "${digest}" >>"${log}" 2>&1 || true
 else
   note "OpenHands injoignable ou en erreur (rc=${rc}), item à reproposer"
 fi
-pr=$(delivery)
 note "LIVRAISON=${pr} branche=${branch}"
 autofix
 exit "${rc}"

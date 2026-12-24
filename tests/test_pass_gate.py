@@ -71,6 +71,77 @@ class PassGate(unittest.TestCase):
     def test_nothing_to_do_never_calls_the_model(self):
         self.assertEqual(self.gate("ITEM : NONE : rien de nouveau à confier"), "")
 
+    def test_missing_validations_go_to_the_openspec_recette(self):
+        # Propriétaire, 23/12 : sans SSH TrueNAS, la validation devient une étape de recette, pas un blocage.
+        calls = self.gate()
+        self.assertIn("section « ## Recette »", calls)
+        self.assertIn("« OWNER_WAIT »", calls)
+        self.assertIn("Pousser dès le premier commit testé", calls)
+
+    def test_balance_is_read_on_the_key_the_pass_spends(self):
+        curl = self.work / "bin/curl"
+        curl.write_text(f'#!/bin/sh\necho "$*" >>{self.work}/query\nexit 7\n')
+        self.env["PASS_GATE_KEY_ALIAS"] = "openhands-pass"
+        self.gate()
+        self.assertIn('api_key_alias="openhands-pass"', (self.work / "query").read_text())
+        self.assertIn("solde de la clé openhands-pass NOT_RUN", self.log)
+
+    def test_worker_launcher_passes_the_task_and_refuses_claude(self):
+        launcher = GATE.with_name("openhands-worker-launcher.sh")
+        fake = self.work / "pass.py"
+        fake.write_text("import os,sys\nprint(os.environ['OPENHANDS_TARGET'], *sys.argv[1:])\n")
+        env = {**self.env, "OPENHANDS_PASS": str(fake), "OPENHANDS_MODEL": "litellm_proxy/gpt-6-astra"}
+        env.pop("OPENHANDS_TARGET", None)
+        run = lambda **e: subprocess.run(["bash", str(launcher), "t.txt", "40"], env={**env, **e}, capture_output=True, text=True)
+        self.assertEqual(run().stdout.strip(), "worker:taloswkws t.txt --max-iterations 40")
+        self.assertEqual(run(OPENHANDS_MODEL="claude-sonnet-5-5").returncode, 4)
+        self.assertIn("modèle Claude refusé", launcher.read_text())  # garde exigée par pass-gate.sh
+
+    def test_worker_launcher_publishes_the_commit_left_in_the_pod(self):
+        # 23/12 : plafond de coût atteint entre le commit et le push, PR jamais ouverte.
+        git = lambda *a, d=self.work: subprocess.run(["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                                     check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q", "--bare", "-b", "master", "origin.git")
+        remote = self.work / "origin.git"
+        git("clone", "-q", str(remote), "pod")
+        pod = self.work / "pod"
+        git("commit", "-q", "--allow-empty", "-m", "base", d=pod)
+        git("push", "-q", "origin", "HEAD:master", d=pod)
+        (pod / "f").write_text("x")
+        git("add", "f", d=pod)
+        git("commit", "-q", "-m", "fix: S1", d=pod)
+        bin_dir = self.work / "bin"
+        (bin_dir / "kubectl").write_text(f"#!/bin/sh\ncase \"$*\" in *'get pods'*) echo pod/agent-server-taloswkws-x;; "
+                                         f"*) git -C {pod} bundle create - origin/master..HEAD;; esac\n")
+        (bin_dir / "gh").write_text(f"#!/bin/sh\n[ $2 = create ] && echo \"$*\" >{self.work}/pr\n"
+                                    f"[ $2 = list ] && [ -e {self.work}/pr ] && echo 9\nexit 0\n")
+        for tool in ("kubectl", "gh"):
+            (bin_dir / tool).chmod(0o755)
+        fake, task = self.work / "pass.py", self.work / "t.txt"
+        fake.write_text("raise SystemExit(1)\n")
+        launcher = GATE.with_name("openhands-worker-launcher.sh")
+        env = {**self.env, "OPENHANDS_PASS": str(fake), "OPENHANDS_RESCUE_REMOTE": str(remote)}
+        env.pop("OPENHANDS_TARGET", None)
+        run = lambda: subprocess.run(["bash", str(launcher), str(task)], env=env, capture_output=True, text=True)
+        head = "Passe planifiée 20261224T000000 du dépôt GitHub AlbanAndrieu/x, langue : français.\n"
+        task.write_text(head + "BRANCHE : master\nBASE : master\n")
+        self.assertIn("RATTRAPAGE=rien", run().stdout)  # jamais de push sur la base
+        task.write_text(head + "BRANCHE : openhands/s1\nBASE : master\n")
+        v = run()
+        self.assertEqual(v.returncode, 1, v.stderr)
+        self.assertIn("RATTRAPAGE=publié", v.stdout, v.stderr)
+        self.assertEqual(git("rev-parse", "openhands/s1", d=remote), git("rev-parse", "HEAD", d=pod))
+        self.assertIn("--draft --base master --head openhands/s1 --title fix: S1", (self.work / "pr").read_text())
+        self.assertIn("RATTRAPAGE=rien", run().stdout)  # déjà publié
+        (self.work / "pr").unlink()
+        self.assertIn("RATTRAPAGE=publié", run().stdout)  # branche déjà poussée, PR jamais ouverte
+        self.assertTrue((self.work / "pr").exists())
+
+    def test_error_with_a_delivered_pr_is_not_proposed_again(self):
+        self.launch("OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=error", rc=1)
+        self.gate(rc=1)
+        self.assertTrue(self.acks.exists())
+
     def test_blocked_selection_never_calls_the_model(self):
         self.env["FAKE_RC"] = "2"
         self.assertEqual(self.gate("ITEM : BLOQUÉ : PR ouvertes illisibles", rc=2), "")
@@ -89,7 +160,7 @@ class PassGate(unittest.TestCase):
     def test_failed_conversation_is_proposed_again(self):
         for output in ("", "OPENHANDS_CONVERSATION=c1\nOPENHANDS_STATUS=error"):
             with self.subTest(output=output):
-                self.launch(output, rc=1)
+                self.launch(output, rc=1, push="")  # rien de livré
                 self.gate(rc=1)
                 self.assertFalse(self.acks.exists())
                 for old in (self.work / "logs").glob("pass-gate-*"):
