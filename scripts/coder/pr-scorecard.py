@@ -4,7 +4,7 @@
 Tourne sur la Workstation (gh authentifié, ControlMaster TrueNAS ouvert), jamais dans la devbox :
 1. liste les PR `openclaw/*` (devbox) et `openhands/*` des dépôts de l'agent, avec leur exécutant,
    pour comparer les deux avant la bascule SF-04 ;
-2. lit dans les SpendLogs LiteLLM de TrueNAS (clé `openclaw-coder`) le modèle réellement servi et
+2. lit dans les SpendLogs LiteLLM de TrueNAS (clé de l'exécutant : `KEYS`) le modèle réellement servi et
    le coût des 30 minutes qui précèdent la création de chaque PR (une passe dure 24 min au plus) ;
 3. calcule deux scores sur 10 (grilles ci-dessous) et le coût par point d'efficacité ;
 4. `--history F` : ajoute un relevé daté par PR (JSONL), pour suivre l'évolution ;
@@ -31,6 +31,8 @@ OWNER = "AlbanAndrieu"
 MARK = "<!-- openclaw-scorecard -->"
 END = "<!-- /openclaw-scorecard -->"
 WINDOW = timedelta(minutes=30)
+# Alias LiteLLM de chaque exécutant : une PR n'est imputée qu'à la clé du sien.
+KEYS = {"devbox": "openclaw-pass", "openhands": "openhands"}
 FIELDS = "number,title,headRefName,createdAt,mergedAt,state,additions,deletions,statusCheckRollup,body,files"
 
 
@@ -93,13 +95,14 @@ def score(pr: dict) -> dict:
 
 def spend_query(prs: list[dict]) -> str:
     """Une requête SQL : modèle majoritaire, requêtes, jetons et coût de la fenêtre de chaque PR."""
-    values = ",".join(f"('{p['repo']}#{p['number']}', timestamptz '{p['createdAt']}')" for p in prs)
+    values = ",".join(f"('{p['repo']}#{p['number']}', timestamptz '{p['createdAt']}', '{KEYS[executor_of(p['headRefName'])]}')"
+                      for p in prs)
     return (
-        "with w(pr, t) as (values " + values + ") "
+        "with w(pr, t, k) as (values " + values + ") "
         "select w.pr, s.model_group, count(*), coalesce(sum(s.prompt_tokens),0), coalesce(sum(s.completion_tokens),0), "
         "round(coalesce(sum(s.spend),0)::numeric, 4) "
         "from w join \"LiteLLM_SpendLogs\" s on s.\"startTime\" between w.t - interval '30 minutes' and w.t "
-        "join \"LiteLLM_VerificationToken\" v on v.token = s.api_key and v.key_alias = 'openclaw-pass' "
+        "join \"LiteLLM_VerificationToken\" v on v.token = s.api_key and v.key_alias = w.k "
         "group by 1, 2 order by 1, 3 desc;\n")
 
 
@@ -147,7 +150,8 @@ def footer(row: dict) -> str:
         "",
         "Confiance : fusionnée 4, CI verte 3, non fermée 1, sans reprise humaine 1, diff < 600 lignes 1. "
         "Efficacité : code 3, tests 2, feature/fix dans le code 2, roadmap 1, diff de code > 20 lignes 2 ; "
-        "docs seules plafonnées à 3. Modèle et coût : SpendLogs LiteLLM (clé `openclaw-coder`), "
+        "docs seules plafonnées à 3. Modèle et coût : SpendLogs LiteLLM "
+        f"(clé `{KEYS[row.get('executor', 'devbox')]}`), "
         "30 min avant la création de la PR.",
         END,
     ])
@@ -170,8 +174,9 @@ def trend(history: list[dict], now: datetime) -> dict:
             # Relevés antérieurs sans exécutant : seule la devbox produisait des PR.
             for key in (f"modèle:{r.get('model') or 'inconnu'}", f"job:{r['job']}",
                         f"exécutant:{r.get('executor', 'devbox')}", "tout"):
-                b = out.setdefault(key, {"prs": 0, "confidence": 0.0, "efficiency": 0.0, "usd": 0.0})
+                b = out.setdefault(key, {"prs": 0, "confidence": 0.0, "efficiency": 0.0, "usd": 0.0, "costed": 0})
                 b["prs"] += 1
+                b["costed"] += r.get("usd") is not None
                 b["confidence"] += r["confidence"]
                 b["efficiency"] += r["efficiency"]
                 b["usd"] += r.get("usd") or 0.0
@@ -205,6 +210,12 @@ def trend_line(data: dict, key: str = "tout") -> str:
 QUALIF_MIN_PRS = 5
 
 
+def cost_per_pr(b: dict) -> str:
+    """Coût moyen des seules PR mesurées : une PR sans SpendLogs ne compte pas pour gratuite."""
+    n = b.get("costed", 0)
+    return f"{b['usd'] / n:.2f} USD/PR ({n} mesurées)" if n else "coût non mesuré"
+
+
 def qualification_line(data: dict) -> str:
     """Critère SF-04 (docs/recettes/sf-04.md) : OpenHands au moins égal à la devbox sur 7 j."""
     oh, dev = (data.get("last7", {}).get(f"exécutant:{x}") for x in ("openhands", "devbox"))
@@ -213,8 +224,8 @@ def qualification_line(data: dict) -> str:
     gaps = [f"{oh['prs']}/{QUALIF_MIN_PRS} PR OpenHands"] if oh["prs"] < QUALIF_MIN_PRS else []
     gaps += [f"{k} {oh[k]} < {dev[k]}" for k in ("confidence", "efficiency") if oh[k] < dev[k]]
     verdict = "QUALIFIÉE" if not gaps else "non qualifiée (" + ", ".join(gaps) + ")"
-    return (f"Qualification SF-04 : {verdict} ; openhands {oh['prs']} PR {oh['confidence']}/{oh['efficiency']}, "
-            f"devbox {dev['prs']} PR {dev['confidence']}/{dev['efficiency']}")
+    return (f"Qualification SF-04 : {verdict} ; openhands {oh['prs']} PR {oh['confidence']}/{oh['efficiency']} {cost_per_pr(oh)}, "
+            f"devbox {dev['prs']} PR {dev['confidence']}/{dev['efficiency']} {cost_per_pr(dev)}")
 
 
 def collect(since: str) -> list[dict]:

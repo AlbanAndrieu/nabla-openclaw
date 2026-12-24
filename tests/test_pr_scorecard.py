@@ -53,7 +53,25 @@ class Scorecard(unittest.TestCase):
         out = "nabla-compose#1|gpt-6-astra|20|700|20|1.5\nnabla-compose#1|gpt-4.1|3|100|5|0.1\nbad line\n"
         self.assertEqual(sc.parse_spend(out)["nabla-compose#1"],
                          {"model": "gpt-6-astra", "requests": 23, "tokens_in": 800, "tokens_out": 25, "usd": 1.6})
-        self.assertIn("key_alias = 'openclaw-pass'", sc.spend_query([{"repo": "r", "number": 1, "createdAt": "2026-12-20T01:00:00Z"}]))
+
+    def test_each_pr_is_charged_to_its_executor_key_only(self):
+        at = "2026-12-20T01:00:00Z"
+        sql = sc.spend_query([{"repo": "r", "number": 1, "createdAt": at, "headRefName": "openclaw/roadmap-pass-1"},
+                              {"repo": "r", "number": 2, "createdAt": at, "headRefName": "openhands/roadmap-pass-1"}])
+        self.assertIn(f"('r#1', timestamptz '{at}', 'openclaw-pass')", sql)
+        self.assertIn(f"('r#2', timestamptz '{at}', 'openhands')", sql)
+        self.assertIn("v.key_alias = w.k ", sql)
+        self.assertNotIn("key_alias = '", sql)  # aucune clé commune à toutes les PR
+        row = {"confidence": 5, "efficiency": 5, "executor": "openhands"}
+        self.assertIn("(clé `openhands`)", sc.footer(row))
+
+    def test_unmeasured_prs_do_not_lower_the_average_cost(self):
+        base = {"created": "2026-12-22T10:00:00Z", "job": "j", "confidence": 5, "efficiency": 5}
+        data = sc.trend([base | {"pr": "r#1", "usd": 2.0}, base | {"pr": "r#2"},
+                         base | {"pr": "r#3", "executor": "openhands"}], datetime(2026, 12, 23, tzinfo=timezone.utc))
+        line = sc.qualification_line(data)
+        self.assertIn("devbox 2 PR 5.0/5.0 2.00 USD/PR (1 mesurées)", line)
+        self.assertIn("openhands 1 PR 5.0/5.0 coût non mesuré", line)
 
     def test_openhands_prs_are_scored_apart_from_the_devbox(self):
         self.assertEqual(sc.executor_of("openhands/roadmap-pass-20261223"), "openhands")
