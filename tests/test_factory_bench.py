@@ -30,7 +30,7 @@ def status(result, ident):
 class Bench(unittest.TestCase):
     def test_simulated_receipt_passes_covered_scenarios_and_never_concludes(self):
         result = report()
-        self.assertEqual(result["counts"], {"PASS": 8, "FAIL": 0, "NOT_RUN": 5})
+        self.assertEqual(result["counts"], {"PASS": 9, "FAIL": 0, "NOT_RUN": 4})
         self.assertEqual({s["id"] for s in result["scenarios"] if s["status"] == "NOT_RUN"},
                          set(bench.NOT_SIMULATED))
         # Un banc simulé n'est jamais un benchmark : décision NOT_RUN, aucun déploiement.
@@ -48,6 +48,8 @@ class Bench(unittest.TestCase):
             # Le vérificateur accepterait un tour sans commit.
             "SF-E02": patch.object(bench.verifier, "verify",
                                    return_value=("VERIFIED_PUBLICATION_REVIEW_REQUIRED", "PORTE_PASS")),
+            # Le vérificateur ne prouverait plus la porte : rien ne doit être publié.
+            "SF-E11": patch.object(bench.verifier, "verify", return_value=("FAILED", "PORTE_NON_PROUVEE")),
             # La réservation ne protégerait plus contre la reprise ou le double ordonnanceur.
             "SF-E13": patch.object(bench.create, "reserve", return_value=True),
             # L'admission accepterait n'importe quel expéditeur.

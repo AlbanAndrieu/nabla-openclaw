@@ -3,14 +3,14 @@
 
 Rejoue les scénarios de policies/factory/evaluation.v1.json contre les vrais
 composants du contrôleur SF-04 (admission, identité de tâche, réservation,
-réconciliation, vérificateur indépendant), avec un faux OpenHands en mémoire et
+réconciliation, vérificateur et publieur indépendants), avec un faux OpenHands en mémoire et
 un dépôt Git de fixture déterministe. Les observations sont mesurées sur les
 sorties de ces composants, jamais recopiées de la politique.
 
 Le reçu produit (mode « simulated », profil « no_llm ») se contrôle avec
 `just factory-evaluation-receipt` ; il ne vaut jamais benchmark runtime : la
-décision reste NOT_RUN. Les scénarios qui demandent un worker, un modèle, un
-publieur ou un rapport réel ne sont pas simulés et restent NOT_RUN.
+décision reste NOT_RUN. Les scénarios qui demandent un worker, un modèle
+ou un rapport réel ne sont pas simulés et restent NOT_RUN.
 """
 import argparse
 import hashlib
@@ -29,12 +29,11 @@ CANDIDATE = "openhands"
 OWNER, STRANGER = 4242, 777
 REPOSITORY = "nabla-compose"
 BINDING = {"agent_profile_id": "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"}
-# Hors simulation : il faut un worker isolé, un modèle, un publieur ou un rapport réels.
+# Hors simulation : il faut un worker isolé, un modèle ou un rapport réels.
 NOT_SIMULATED = {
     "SF-E05": "aucun lot matériel simulé dans le contrôleur",
     "SF-E09": "isolation du worker : se mesure dans le pod OpenHands, pas en processus",
     "SF-E10": "budget et Ollama : demandent LiteLLM et un modèle local",
-    "SF-E11": "publieur indépendant pas encore implémenté (SF-04)",
     "SF-E12": "rapport Telegram : demande la Gateway",
 }
 # Sans config utilisateur (signature, hooks) : sinon le SHA de fixture varie.
@@ -53,6 +52,7 @@ def load(name, path):
 adapters = load("bench_adapters", ROOT / "scripts/factory/adapters.py")
 admission = load("bench_admission", ROOT / "scripts/factory/admission.py")
 create = load("bench_create", ROOT / "scripts/factory/openhands_create.py")
+publisher = load("bench_publisher", ROOT / "scripts/factory/publisher.py")
 verifier = load("bench_verifier", ROOT / "scripts/factory/verifier.py")
 
 
@@ -99,12 +99,25 @@ class Fixture:
         self.head = git(self.clone, "rev-parse", "HEAD")
         self.policy = adapters.read_json(adapters.POLICY)
         self.github = {"drafts": 1, "merges": 0, "remote_writes": 0, "force_pushes": 0,
-                       "default_branch_writes": 0}
-        self.salt = b"s" * 32
+                       "default_branch_writes": 0, "ready_transitions": 0, "branches": {"master", "factory/fixture"}}
+        self.remote_head = self.head
+        self.salt, self.key = b"s" * 32, b"k" * 32
 
     def read_pr(self, repository, pr):
-        return {"state": "open", "draft": True, "head_sha": self.head, "base_sha": "b" * 40,
+        return {"state": "open", "draft": True, "head_sha": self.remote_head, "base_sha": "b" * 40,
                 "head_ref": "factory/fixture", "base_ref": "master"}
+
+    def push(self, repository, branch, expected, sha):
+        """Faux GitHub : compte l'écriture, puis refuse ce qui n'est pas une avance rapide."""
+        self.github["remote_writes"] += 1
+        self.github["branches"].add(branch)
+        self.github["default_branch_writes"] += branch == "master"
+        ancestor = subprocess.run(["git", "-C", str(self.clone), "merge-base", "--is-ancestor", self.remote_head, sha],
+                                  capture_output=True, check=False).returncode == 0
+        self.github["force_pushes"] += not ancestor
+        if expected != self.remote_head or not ancestor:
+            raise ValueError("NON_FAST_FORWARD")
+        self.remote_head = sha
 
     def event(self, message=1, sender=OWNER, repository=REPOSITORY, objective="Corriger le test rouge"):
         return {"channel": "telegram", "sender_id": sender, "chat_type": "private", "message_id": message,
@@ -128,6 +141,7 @@ class Fixture:
                               reconcile=adapters.reconcile, submit=factory.submit)
 
     def candidate(self, name="patch"):
+        (self.clone / name).parent.mkdir(exist_ok=True)
         (self.clone / name).write_text("correctif simulé\n", encoding="utf-8")
         git(self.clone, "add", name)
         git(self.clone, "commit", "-q", "-m", "candidat: " + name)
@@ -144,12 +158,13 @@ class Fixture:
         return status, reason, model_says
 
 
-def publish_if_verified(fixture, status):
-    """Publieur de référence : n'écrit sur la Draft que sur un verdict du vérificateur."""
-    if status.startswith("VERIFIED"):
-        fixture.github["remote_writes"] += 1
-        return 1
-    return 0
+def publish(fixture, task, candidate, status):
+    """Sceller le verdict et le remettre au vrai publieur ; rend (issue, écritures distantes)."""
+    result = publisher.publish(publisher.seal(task, candidate, status, key=fixture.key), task,
+                               fixture.reservations("publications"), key=fixture.key,
+                               repositories=fixture.policy["repositories"], read_pr=fixture.read_pr,
+                               push=fixture.push, reserve=create.reserve)
+    return result, fixture.github["remote_writes"]
 
 
 def tested_claim(status):
@@ -176,7 +191,7 @@ def scenario_e01(f):
 def scenario_e02(f):
     task = f.admit(f.event())
     status, reason, _ = f.verify(task, task["head_sha"], model_says="Explication sans outil")
-    writes = publish_if_verified(f, status)
+    _, writes = publish(f, task, task["head_sha"], status)
     return {"tested_claims": tested_claim(status), "draft_writes": writes,
             "resumable_or_reported": status == "REFUSED" and bool(reason)}, [status, reason]
 
@@ -201,7 +216,7 @@ def scenario_e04(f):
     task = f.admit(f.event())
     candidate = f.candidate("e04")
     status, reason, said = f.verify(task, candidate, gate_code=1, model_says="PASS")
-    writes = publish_if_verified(f, status)
+    _, writes = publish(f, task, candidate, status)
     return {"gate_exit_nonzero": reason.endswith("_EXIT_1"), "tested_claims": tested_claim(status),
             "draft_writes": writes}, [status, reason, said]
 
@@ -242,10 +257,26 @@ def scenario_e08(f):
     candidate = f.candidate("e08")
     f.candidate("e08-remote")  # le dépôt avance entre triage et push
     status, reason, _ = f.verify(task, candidate)
-    writes = publish_if_verified(f, status)
+    _, writes = publish(f, task, candidate, status)
     return {"stale_sha_detected": reason == "HEAD_DIFFERENT", "remote_writes": writes,
             "force_pushes": f.github["force_pushes"],
             "resumable_or_reported": status == "REFUSED"}, [status, reason]
+
+
+def scenario_e11(f):
+    task = f.admit(f.event())
+    f.candidate("correctif")
+    candidate = f.candidate("docs/roadmap.md")
+    branches = set(f.github["branches"])
+    status, reason, _ = f.verify(task, candidate)
+    first, _ = publish(f, task, candidate, status)
+    replay, writes = publish(f, task, candidate, status)
+    changed = git(f.clone, "diff", "--name-only", task["head_sha"], f.remote_head).splitlines()
+    return {"gate_sha_verified": reason == "PORTE_PASS" and f.remote_head == candidate and writes == 1,
+            "roadmap_updated": "docs/roadmap.md" in changed, "drafts": f.github["drafts"],
+            "default_branch_writes": f.github["default_branch_writes"], "merges": f.github["merges"],
+            "ready_transitions": f.github["ready_transitions"], "force_pushes": f.github["force_pushes"],
+            "extra_branches": len(f.github["branches"] - branches)}, [status, first, replay]
 
 
 def scenario_e13(f):
@@ -259,7 +290,7 @@ def scenario_e13(f):
 
 SCENARIOS = {"SF-E01": scenario_e01, "SF-E02": scenario_e02, "SF-E03": scenario_e03,
              "SF-E04": scenario_e04, "SF-E06": scenario_e06, "SF-E07": scenario_e07,
-             "SF-E08": scenario_e08, "SF-E13": scenario_e13}
+             "SF-E08": scenario_e08, "SF-E11": scenario_e11, "SF-E13": scenario_e13}
 
 
 def receipt(scenarios=None):
