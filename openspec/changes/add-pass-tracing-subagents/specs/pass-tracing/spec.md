@@ -49,3 +49,15 @@ L'exporteur SHALL n'envoyer que des identifiants, statuts, durées, modèles, co
 
 - **WHEN** une issue d'item contient une chaîne qui ressemble à un jeton
 - **THEN** l'exporteur remplace la valeur par `<expurgé>` et signale l'item.
+
+### Requirement: Evidence de route et progrès mesuré
+
+Le journal commun SHALL conserver par item la file, le type, l'identité de tâche, le modèle demandé et le modèle effectivement attesté (ou NOT_RUN), les skills effectivement chargés (ou NOT_RUN), tokens, durée et coût mesurés (ou NOT_RUN), issue, SHA et statut des gates, sans prompt ni secret. Il SHALL distinguer maintenance de livraison et préserver l'export idempotent.
+
+#### Scenario: Modèle demandé différent ou métrique manquante
+- **WHEN** une conversation fournit un modèle différent de la route demandée, ou ne fournit pas les tokens/coût/skills
+- **THEN** le reçu signale la divergence ou NOT_RUN, jamais une valeur estimée ni une conformité présumée ; exporter via le journal existant, sans nouveau canal.
+
+#### Scenario: Code non livré
+- **WHEN** une passe CODE produit seulement un diff documentaire, une correction de CI non liée ou aucune preuve L1 au SHA exact
+- **THEN** le reçu ne compte pas une livraison fonctionnelle, même si une PR ou conversation existe.

@@ -31,10 +31,31 @@ node_deps() {
   tar -C "${dir}" -czf - node_modules | kubectl -n openhands exec -i "${pod}" -- sh -c \
     'cd /workspace/task && rm -rf .deps node_modules && mkdir .deps && tar -xzf - -C .deps && mv .deps/node_modules . && rmdir .deps'
 }
-node_deps "$1" || echo "DEPENDANCES=NOT_RUN"
+if [[ ${OPENHANDS_ROUTING_V1:-0} != 1 ]]; then
+  node_deps "$1" || echo "DEPENDANCES=NOT_RUN"
+fi
 
 rc=0
 python3 "${OPENHANDS_PASS:-$(dirname "$(readlink -f "$0")")/openhands-pass.py}" "$1" --max-iterations "${2:-60}" || rc=$?
+
+# PT-01/R2 : no publication from the worker or automatic rescue of untested WIP.
+if [[ ${OPENHANDS_ROUTING_V1:-0} == 1 ]]; then
+  if ((rc != 0)); then exit "${rc}"; fi
+  stamp=$(sed -nE '1s/^Passe planifiée ([0-9T]+) .*/\1/p' "$1")
+  base_sha=$(sed -n 's/^BASE_SHA : //p' "$1" | head -n 1)
+  [[ ${stamp} =~ ^[0-9]{8}T[0-9]{6}$ && ${base_sha} =~ ^[0-9a-f]{40}$ && -n ${OPENHANDS_BUNDLE_OUT:-} ]] || exit 4
+  pod=$(pod_name) || exit 4
+  src=/workspace/task/pass-${stamp}
+  # A dirty worktree or missing commit cannot be published by the independent gate.
+  [[ -z $(kubectl -n openhands exec "${pod}" -- git -C "${src}" status --porcelain) ]] || exit 4
+  tmp=$(mktemp "${OPENHANDS_BUNDLE_OUT}.XXXXXX")
+  trap 'rm -f "${tmp}"' EXIT
+  kubectl -n openhands exec "${pod}" -- git -C "${src}" bundle create - "${base_sha}..HEAD" >"${tmp}" || exit 4
+  [[ -s ${tmp} ]] || exit 4
+  mv "${tmp}" "${OPENHANDS_BUNDLE_OUT}"
+  echo "OPENHANDS_BUNDLE=READY"
+  exit 0
+fi
 
 # Rattrapage par le CPU : au plafond de coût, l'agent s'arrête avant le push ou avant la PR (deux passes
 # S1 du 23/12, 5 USD). Ses commits sont publiés en PR Draft depuis la Workstation, sans autre appel au modèle.

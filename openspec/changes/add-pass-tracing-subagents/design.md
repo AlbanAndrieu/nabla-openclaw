@@ -55,3 +55,7 @@ une **unité passe/item** commune aux trois.
 Supprimer la clé Langfuse d'ingestion, retirer la variable OTLP d'OpenHands
 et le profil `pass`, et laisser l'exporteur inactif. Les traces déjà écrites
 restent consultables ou peuvent être purgées par projet Langfuse.
+
+## Liaison au routage PT-01/R2
+
+Le journal et le scorecard sont l'unique source de traçage de cette migration : [architecture](../complete-factory-pass-triage/design.md#pt-01r2--architecture-cible-et-arbre-de-décision). Une route demandée ne prouve pas l'exécutant ; conserver la donnée réellement attestée par OpenHands/LiteLLM, et NOT_RUN quand elle manque. La mesure d'une maintenance n'est pas une livraison fonctionnelle. Toute extension du format reste rétrocompatible ou explicitement versionnée, avec fixtures de lecture des anciens reçus.

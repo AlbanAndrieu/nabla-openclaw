@@ -68,6 +68,20 @@ class Langfuse(unittest.TestCase):
         # LiteLLM trace déjà le coût : ne jamais l'ajouter aux totaux de Langfuse.
         self.assertNotIn("cost_details", json.dumps(self.sent))
 
+    def test_routing_uses_measured_cost_and_separates_functional_delivery(self):
+        item = self.PASS["items"][0] | {"routing": "pass-routing/v1", "type": "DOC", "lane": "maintenance",
+                                         "functional_delivery": False, "model_requested": "litellm_proxy/gpt-4.1-code",
+                                         "models_observed": ["gpt-4.1-code"], "cost": 0.12, "tokens": "NOT_RUN",
+                                         "skills": "NOT_RUN"}
+        self.write(self.PASS | {"items": [item]})
+        def no_legacy_spend(_):
+            self.fail("v1 must not attribute worker cost to devbox")
+        self.assertEqual(self.export(read=no_legacy_spend), 0)
+        attrs = self.attrs(self.spans()[1])
+        self.assertEqual(attrs["langfuse.observation.metadata.cost"], "0.12")
+        self.assertEqual(attrs["langfuse.observation.metadata.tokens"], "NOT_RUN")
+        self.assertEqual([x["value"] for x in self.scores if x["name"] == "functional_delivery"], [0.0])
+
     def test_replayed_export_sends_nothing_and_ids_are_stable(self):
         self.export()
         self.export()

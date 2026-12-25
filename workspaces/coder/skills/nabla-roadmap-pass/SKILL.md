@@ -9,6 +9,36 @@ Skill **canonique** des passes (décision du propriétaire du 23/12/2026) : les
 skills `nabla-roadmap-loop` des dépôts ne gardent que leur adaptateur (porte L3,
 pièges de chaîne d'outils, chemins protégés), dans `<repo>/.agents/skills/<repo>-dev/SKILL.md`.
 
+## PT-01/R2 — protocole canonique (pilote, non activé)
+
+Le déclencheur appelle la porte commune et non un modèle directement :
+`pass-gate.sh` en mode R2, file `maintenance` ou `delivery`.
+Les sorties typées de `pass-triage start/delegate --root … --lane … --json`
+sont identiques : choix CPU, un ITEM, jamais de mutation d'une Ready.
+
+| Type choisi | Exécutant |
+| --- | --- |
+| FORMAT | CPU déterministe, aucun modèle |
+| DOC | OpenHands / LiteLLM / GPT-4.1, périmètre documentaire explicite |
+| CODE | OpenHands / LiteLLM / Astra, code et tests liés à l'item |
+| IDLE, BLOCKED, RUNTIME_WAIT | aucun modèle |
+
+Les alias, budgets, exclusions, verrous, preuves et commandes de gates
+appartiennent au moteur, jamais à ce skill. Une tâche non étiquetée ou
+`[OWNER]` reste NOT_RUN ; `[AFTER:1.2]` exige la preuve locale de clôture
+de 1.2 ; `[DOC]`/`[FORMAT]` exigent `[PATHS:docs/exemple.md]` (scope explicite).
+Un diff DOC hors périmètre exige une reclassification revue, pas un second
+appel modèle. Aucun changement de statut de réception non prouvé.
+
+L'agent OpenHands lit AGENTS.md et le changement ciblé une seule fois, produit
+un commit local propre avec test, ne pousse pas et n'ouvre pas de PR. La porte CPU
+vérifie scope, modèle attesté, HEAD et gates natives puis publie uniquement une
+Draft. Le journal commun distingue maintenance et livraison fonctionnelle.
+Sans accès ni preuve : NOT_RUN, aucune question ou commande à demander.
+La bascule et la suppression des chemins historiques restent conditionnées
+par la [recette PT-01](../../../../docs/recettes/pt-01.md). Les sections suivantes
+décrivent le **chemin historique conservé jusqu'à parité**, pas le pilote R2.
+
 ## 0. Exécutant
 
 | Exécutant | Triage | Publication |

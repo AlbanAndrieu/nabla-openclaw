@@ -105,6 +105,21 @@ class Delegate(unittest.TestCase):
         self.assertEqual(len(self.git(self.clone, "worktree", "list").splitlines()), 1)
         self.assertEqual(self.item(), "ITEM : TASK alerting-2-1")
 
+    def test_explicit_delivery_lane_and_start_share_the_same_plan(self):
+        self.gh([self.pr(7, "openhands/ready", isDraft=False, statusCheckRollup=[{"conclusion": "FAILURE"}])],
+                conclusion="failure")
+        args = ["--lane", "delivery", "--json"]
+        plan = json.loads(self.tool(*args))
+        self.assertEqual((plan["key"], plan["type"], plan["model"], plan["lane"]),
+                         ("alerting-2-1", "CODE", "litellm_proxy/gpt-6-astra", "delivery"))
+        other = subprocess.run([sys.executable, str(SCRIPT), "start", "--root", str(self.clone), *args],
+                               env=self.env, text=True, capture_output=True, timeout=30)
+        self.assertEqual(other.returncode, 0)
+        self.assertEqual(json.loads(other.stdout), plan)
+        maintenance = json.loads(self.tool("--lane", "maintenance", "--json"))
+        self.assertEqual(maintenance["kind"], "CI_ROUGE")
+        self.assertEqual(self.git(self.clone, "branch", "--show-current"), "master")
+
     def test_red_pass_pr_carries_the_failure_excerpt(self):
         red = [{"name": "pre-commit", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/12/job/3"}]
         self.gh([self.pr(5, "openhands/x", statusCheckRollup=red)])

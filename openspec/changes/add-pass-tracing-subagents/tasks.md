@@ -12,6 +12,12 @@
 - [x] 2.3 [CODE] Scores `confidence`, `efficiency`, `usd_per_point` par PR et score d'issue par item ; expurgation des champs suspects. CODED/TESTED le 24/12.
 - [ ] 2.4 Réception : une semaine de passes visible par dépôt, modèle et type d'item ; comparaison avec le scorecard.
 
+## 2bis. Mesure des routes PT-01/R2
+
+- [ ] 2.5 [CODE] Étendre le schéma expurgé existant et ses lecteurs pour file/type/tâche, modèle demandé/attesté, skills effectivement chargés, tokens/coût/durée mesurés ou NOT_RUN, SHA/gates et progrès. Fixtures : modèle différent, absence de métrique, docs seules pour CODE et export idempotent ; ne pas créer un second journal et ne jamais exporter de contenu privé. **R2 CODED/TESTED (25/12)** : métadonnées route, modèles observés, coût/token mesurés ou NOT_RUN, score functional_delivery distinct, pas d'imputation SpendLogs devbox ; test de non-régression. Reste collecte réelle des skills et qualification de backend LiteLLM.
+  - [x] 2.5.1 [CODE] Champ route, métriques attestées ou NOT_RUN, score de livraison séparé ; tests hermétiques.
+- [ ] 2.6 Recevoir une comparaison mesurée CPU/GPT-4.1/Astra sur les trois catégories, à budget autorisé et au SHA exact ; vérifier que Langfuse ne compte pas une maintenance comme progrès fonctionnel. Recette réelle NOT_RUN.
+
 ## 3. Sous-agents OpenHands
 
 - [x] 3.1 Sonde du 20/12 : sous-agents de projet chargés depuis `.agents/agents/*.md`, `task_tool_set` absent des outils par défaut, critic par service dédié seulement.

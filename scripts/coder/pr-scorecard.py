@@ -280,7 +280,7 @@ def item_windows(p: dict) -> list[tuple[str, int, int, dict]]:
 
 def pass_spend_query(passes: list[dict]) -> str:
     return window_query(",".join(f"('{span}', to_timestamp({int(t0)}), to_timestamp({int(t1)}), '{KEYS['devbox']}')"
-                                 for p in passes for span, t0, t1, _ in item_windows(p)))
+                                 for p in passes for span, t0, t1, item in item_windows(p) if item.get("routing") != "pass-routing/v1"))
 
 
 def otlp(passes: list[dict], spend: dict | None) -> dict:
@@ -308,7 +308,12 @@ def otlp(passes: list[dict], spend: dict | None) -> dict:
         spans.append(span(root, p["pass_id"], p["started"], max(p["started"], p["ended"]), {
             f"langfuse.trace.metadata.{k}": p.get(k) for k in ("pr", "gate", "head")}))
         for ident, t0, t1, item in item_windows(p):
-            cost = {"cost": "NOT_RUN"} if spend is None else spend.get(ident) or {"requests": 0, "usd": 0.0}
+            if item.get("routing") == "pass-routing/v1":
+                # Metrics observed by the guarded worker; no devbox-key window attribution.
+                cost = {k: item.get(k, "NOT_RUN") for k in ("cost", "tokens", "model_requested", "models_observed", "skills",
+                                                            "routing", "lane", "type", "task", "duration_seconds", "functional_delivery")}
+            else:
+                cost = {"cost": "NOT_RUN"} if spend is None else spend.get(ident) or {"requests": 0, "usd": 0.0}
             spans.append(span(ident, item["prefix"], t0, t1, {
                 meta + k: v for k, v in {"outcome": item["outcome"], "sha": item.get("sha"), **cost}.items()}, root))
     return {"resourceSpans": [{"resource": {"attributes": attributes({"service.name": "pass-triage"})},
@@ -320,6 +325,8 @@ def redact(p: dict, secret: re.Pattern) -> dict:
     def clean(value, where):
         if isinstance(value, dict):
             return {k: clean(v, where) for k, v in value.items()}
+        if isinstance(value, list):
+            return [clean(v, where) for v in value]
         if isinstance(value, str) and secret.search(value):
             print(f"Langfuse : champ suspect expurgé, {where}")
             return "<expurgé>"
@@ -341,6 +348,11 @@ def scores_of(passes: list[dict], history: list[dict]) -> list[dict]:
 
     out = [score(trace_id(p), "outcome", OUTCOME_SCORES[item["outcome"]], span, observationId=span)
            for p in passes for span, _, _, item in item_windows(p) if item["outcome"] in OUTCOME_SCORES]
+    # Functional delivery is separate from maintenance outcome. Do not reinterpret historical receipts.
+    out += [score(trace_id(p), "functional_delivery", float(
+                item.get("functional_delivery") is True and p.get("gate") == "PASS" and p.get("pr") is not None
+                and item.get("lane") == "delivery" and item.get("type") == "CODE"), span, observationId=span)
+            for p in passes for span, _, _, item in item_windows(p) if item.get("routing") == "pass-routing/v1"]
     notes = {row["pr"]: row for row in history}  # dernier relevé de chaque PR
     last = {f"{p['repo']}#{p['pr']}": p for p in sorted(passes, key=lambda p: p["started"]) if p.get("pr")}
     for pr, p in last.items():
@@ -409,7 +421,7 @@ def export_passes(path: Path, *, no_spend: bool = False, now: float | None = Non
         print(f"Langfuse : NOT_RUN, clé d'ingestion absente ({len(todo)} passe(s) en attente)")
         return 3
     passes, spend = list(todo.values()), None
-    if passes and not no_spend:
+    if passes and not no_spend and any(item.get("routing") != "pass-routing/v1" for p in passes for item in p["items"]):
         try:
             spend = read(pass_spend_query(passes))
         except (OSError, subprocess.SubprocessError):

@@ -58,6 +58,29 @@ class Payload(unittest.TestCase):
         self.assertEqual(oh.summary(state), ("finished", 0.05, "litellm_proxy/coder"))
 
 
+    def test_routing_requires_worker_explicit_alias_and_no_publish(self):
+        with self.assertRaisesRegex(ValueError, "ROUTED_WORKER_REQUIRED"):
+            oh.build_conversation("p1", "k", 20, 0.5, {}, routed=True)
+        with mock.patch.object(oh, "MODEL", "litellm_proxy/gpt-4.1-code"):
+            body = oh.build_conversation(None, "k", 20, 0.5, {},
+                                         {"LITELLM_API_KEY": "fixture", "GITHUB_TOKEN": "read-only-fixture"}, routed=True)
+        self.assertEqual(body["agent_settings"]["llm"]["model"], "litellm_proxy/gpt-4.1-code")
+        self.assertNotIn("agent_profile_id", body)
+        self.assertIn("git", body["hook_config"]["pre_tool_use"][0]["hooks"][0]["command"])
+        cmd = oh.guard_command(routed=True)
+        for text in ('{"command":"git push origin openhands/x"}', '{"command":"gh pr create --draft"}'):
+            self.assertEqual(subprocess.run(["bash", "-c", cmd], input=text, text=True).returncode, 2)
+        self.assertIn("Ne jamais pousser", oh.build_goal("X", 1, routed=True)["objective"])
+
+    def test_routing_metrics_never_guess_unknown_values(self):
+        self.assertEqual(oh.routed_metrics({}), {"models": None, "cost": None, "tokens": None, "skills": None})
+        m = oh.routed_metrics({"stats": {"usage_to_metrics": {"one": {
+            "model_name": "gpt-4.1-code", "accumulated_cost": 0.12}}}})
+        self.assertEqual(m, {"models": ["gpt-4.1-code"], "cost": 0.12, "tokens": None, "skills": None})
+        m = oh.routed_metrics({"stats": {"usage_to_metrics": {"one": {"model_name": "unknown"}}}})
+        self.assertIsNone(m["models"])
+
+
 class Delivery(unittest.TestCase):
     def outcome(self, answer):
         """main() sur un faux canvas : (code, chemins appelés)."""
