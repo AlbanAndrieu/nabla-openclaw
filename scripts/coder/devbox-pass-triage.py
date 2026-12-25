@@ -111,6 +111,11 @@ PLUGINS = {
         "5c08f078b482c35957d84a1516d6f49c48cae21cb702643e682311604c256d52",
         ("docs/engineering-roadmap.md",), ("H05", "H17"),
         {"validate": ("priority-order",), "evidence": ("roadmap-source",)}),
+    "compose-roadmap-v1": Plugin(
+        "nabla-compose", "scripts/agent_plugins/compose_roadmap.py",
+        "61ff40be4b152ef7e859ed2cd8aee57aab861b292e14ee5b19b62b2603a7312d",
+        ("docs/roadmap.md",), ("H17", "H05", "H13", "H10", "H16", "H04", "H19", "H18"),
+        {"validate": ("priority-order",), "evidence": ("roadmap-source",)}),
     # PT-01 (BB-10) : l'extension ne fournit que le chantier BB-xx selon l'ordre A→B→E→D→C ;
     # la copie de référence est scripts/coder/plugins/bababou_roadmap.py.
     "bababou-roadmap-v1": Plugin(
