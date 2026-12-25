@@ -18,6 +18,7 @@ import test_pass_triage_local as fixtures
 ROOT = os.environ.get("FASTAPI_PARITY_ROOT")
 ADAPTER = "scripts/agent_plugins/fastapi_roadmap.py"
 NATIVE = "scripts/agent-pass-triage.py"
+CLAIMS = "scripts/agent_pass_claims.py"
 ROADMAP = "docs/engineering-roadmap.md"
 PLUGIN = "fastapi-roadmap-v1"
 
@@ -37,7 +38,9 @@ class CrossRepoParity(unittest.TestCase):
         f.url.write_text("https://github.com/AlbanAndrieu/fastapi-sample.git")
         # Le CLI natif écarte 24 h un item déjà proposé : chaque test le relit plusieurs fois.
         f.env["AGENT_PASS_UNCHANGED_HOURS"] = "0"
-        for path in (ADAPTER, NATIVE, ROADMAP):
+        f.env["AGENT_PASS_CLAIM_DIR"] = str(f.root / "claims")
+        f.env["AGENT_PASS_OWNER"] = "parity-fixture"
+        for path in (ADAPTER, NATIVE, CLAIMS, ROADMAP):
             dest = f.clone / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(git_read("show", "HEAD:" + path))
@@ -99,34 +102,53 @@ else: sys.exit(1)
         self.assertIn("NO_REPLY : interdit", self.common("report"))
 
     def test_actual_roadmap(self):
-        # La roadmap réelle évolue (H05 ACCEPTED le 18/12) : les deux moteurs doivent nommer le même item.
+        # Reproduire le backlog réellement committé, y compris les sous-tâches.
+        source = Path(ROOT)
+        tasks = subprocess.check_output(
+            ["git", "ls-files", "openspec/changes/*/tasks.md"], cwd=source, text=True,
+        ).splitlines()
+        for path in ["openspec/README.md", *tasks]:
+            dest = self.f.clone / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(subprocess.check_output(["git", "show", "HEAD:" + path], cwd=source))
         self.commit_base()
         self.evidence()
-        item = next(line for line in self.native("start").splitlines() if line.startswith("ITEM="))[5:]
-        self.assertIn(item, ("H05", "H17"))
-        self.assert_selection(item, f"ROADMAP : traite l'item `{item}`")
+        output = self.native("start")
+        item = next(line for line in output.splitlines() if line.startswith("ITEM="))[5:]
+        if item == "CODE":
+            task = next(line for line in output.splitlines() if line.startswith("TACHE="))
+            path, label = task.removeprefix("TACHE=").split(" : ", 1)
+            change = Path(path).parent.name
+            number = label.split(" ", 1)[0]
+            self.assert_selection("CODE", f"CODE : `{change} {number}`")
+        else:
+            self.assertEqual(item, "IMPROVEMENT")
+            self.assert_selection("IMPROVEMENT", "AMÉLIORATION : aucune tâche OpenSpec")
 
     def test_free_openspec_code_task_comes_first(self):
         change = self.f.clone / "openspec/changes/auth-h16"
         change.mkdir(parents=True)
-        (change / "tasks.md").write_text("- [x] 1.1 [CODE] Fait\n- [ ] 1.2 [CODE] Tester le refus\n")
+        (change / "tasks.md").write_text(
+            "- [x] 1.1 [CODE] Fait\n- [ ] 1.2 Recette runtime\n"
+            "  - [ ] 1.2a [OWNER] Attendre\n  - [ ] 1.2b [CODE] Tester le refus\n",
+        )
         (self.f.clone / "openspec/README.md").write_text("| H16 | [b](changes/auth-h16/tasks.md) |\n")
         self.commit_base()
         self.evidence()
-        self.assertIn("TACHE=openspec/changes/auth-h16/tasks.md : 1.2 Tester le refus", self.native("start"))
-        self.assert_selection("CODE", "CODE : `auth-h16 1.2`")
+        self.assertIn("TACHE=openspec/changes/auth-h16/tasks.md : 1.2b Tester le refus", self.native("start"))
+        self.assert_selection("CODE", "CODE : `auth-h16 1.2b`")
 
-    def test_accepted_h05_advances(self):
+    def test_accepted_h05_does_not_schedule_h17_runtime(self):
         (self.f.clone / ROADMAP).write_text("## P0 — Priorités\n| H05 | ACCEPTED | preuve |\n| H17 | CODED | preuve |\n")
         self.commit_base()
         self.evidence()
-        self.assert_selection("H17", "ROADMAP : traite l'item `H17`")
+        self.assert_selection("IMPROVEMENT", "AMÉLIORATION : aucune tâche OpenSpec")
 
-    def test_negated_acceptance_not_accepted(self):
+    def test_negated_acceptance_does_not_schedule_h05_runtime(self):
         (self.f.clone / ROADMAP).write_text("## P0 — Priorités\n| H05 | NOT ACCEPTED | preuve |\n| H17 | CODED | preuve |\n")
         self.commit_base()
         self.evidence()
-        self.assert_selection("H05", "ROADMAP : traite l'item `H05`")
+        self.assert_selection("IMPROVEMENT", "AMÉLIORATION : aucune tâche OpenSpec")
 
     def test_missing_required_master(self):
         self.commit_base()

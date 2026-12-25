@@ -106,6 +106,13 @@ Une recette `RUNTIME` devient une fiche `docs/recettes/<item>.md` (sections
 `## Item`, `## Préconditions`, `## Commandes`, `## Critères d'acceptation`,
 `## Reçu`), inscrite dans `docs/roadmap-recettage.md`, que la roadmap principale
 lie dans ses 40 premières lignes : l'agent de recette de la Workstation l'exécute.
+**FastAPI (24/12)** : OpenSpec est déjà la file de recettes. Ne crée pas une
+seconde fiche, ne repropose pas H05/H17, ne demande pas au propriétaire de
+lancer une commande, même lorsque la tâche est indisponible depuis longtemps.
+Les `[CODE]` ouverts (y compris les sous-tâches) restent prioritaires ; sinon
+`AMÉLIORATION` hors ligne justifiée ou aucun changement. Les réceptions
+LAN/SSH/OWNER restent `NOT_RUN` dans la tâche existante.
+
 Réconcilie les éléments livrés sur master avec leurs références réelles ;
 les éléments historiques ne sont pas des réalisations de cette passe.
 
