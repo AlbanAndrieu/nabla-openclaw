@@ -11,6 +11,16 @@
 - [x] 1.6 [CODE] [SF-04/SF-03] Publieur indépendant hermétique : n'accepte qu'un reçu du vérificateur au SHA exact, refuse rejeu, base ou dépôt différents, ne sait créer qu'une Draft ; simuler SF-E11 dans `bench_simulated.py`. Aucun CLI ni job raccordé.
 - [x] 1.7 [CODE] [SF-03] Rendu hermétique du rapport Telegram (SF-E12) : statuts NOT_RUN et FAIL distincts, SHA et lien, aucun secret ; l'envoi réel reste en recette.
 
+## 1bis. PT-01/R2 — implémentation du triage et des routes
+
+- [ ] 1.8 [CODE] Unifier les parseurs et la sélection `code_task/offline_tasks`, `choose_item/delegate` : indentation, IDs, ordre, dépendances, claims par tâche/change, Ready lecture seule, files maintenance/livraison et arrêt IDLE. Fixtures positives/négatives des six profils, régression FastAPI HP-07/DAST ; aucun fallback runtime.
+- [ ] 1.9 [CODE] Implémenter le contrat versionné `pass-routing/v1` et le routage FORMAT CPU / DOC GPT-4.1 / CODE Astra, choix avant lancement, allowlists de diff, timeout/réserve, quota, erreurs/alias indéterminé, reclassification sans second modèle. Tester avec lanceur simulé, aucun appel réseau.
+- [ ] 1.10 [CODE] Raccorder le lanceur OpenHands worker existant à la route explicite (pas de mutation globale Canvas), gate indépendante et acquittement au SHA prouvé ; tester modèle indisponible, conversation vide, FORMAT idempotent, tentative de code DOC, fallback interdit et rapport sans secret.
+- [ ] 1.11 [CODE] Versionner la convergence des trois chemins planifiés : cron Gateway, `pass-gate.sh`, automation Canvas. Mode check/dry-run, verrou/idempotence partagés, aucune activation supplémentaire, profil explicite ou refus. Tests de dérive, double lancement, retour arrière ; laisser les jobs installés inchangés.
+- [ ] 1.12 [CODE] Mettre à jour le skill canonique `nabla-roadmap-pass` et les consignes générées par la porte pour ne porter que le protocole et le jugement nécessaires ; aligner avec le routeur, remplacer les politiques copiées par références/adaptateurs et test de parité/prompt budget. Ne pas modifier les skills consommateurs hors de leur périmètre.
+- [ ] 1.13 [CODE] Relier les résultats au journal/reçu existant (voir [traçage](../add-pass-tracing-subagents/tasks.md)), distinguer entretien/livraison, vérifier gate SHA et clôture de la tâche ; contrat inter-projets et tests de non-régression des gates, sans nouveau journal concurrent.
+- [ ] 1.14 [PT-01/R2] Recette de parité : comparer les six profils au même SHA, au moins trois passes de livraison par profil selon PT-01, route et coûts effectivement observés, aucun Claude/Astra sur DOC, aucun double writer ; déploiement, bascule et retrait des wrappers seulement après preuve indépendante. NOT_RUN sans accès ; aucun ordre d'exécution adressé au propriétaire.
+
 ## 2. Validation et clôture
 
 - [ ] 2.1 Valider le changement avec `openspec validate complete-factory-pass-triage --strict` (CLI local épinglé), puis gates natives au SHA exact.

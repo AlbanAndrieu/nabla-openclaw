@@ -24,3 +24,7 @@ Aucune ; HP-11/AISEC garde son changement distinct `add-agent-injection-evaluati
 ## Impact
 
 Contrats et tâches, sans modification implicite du runtime. OpenClaw possède Gateway, agents, triage et collecteurs ; Compose/Workstation possèdent l'infrastructure et les accès. Les références et décisions restent dans la roadmap.
+
+## Évolution PT-01 — routage des passes (25/12/2026)
+
+Le moteur commun doit séparer triage déterministe, entretien documentaire et livraison de code. GPT-4.1 via LiteLLM est réservé à la réconciliation documentaire ; Astra n'est admissible que pour le code et les tests. Le formatage mécanique reste sans LLM. OpenHands est l'exécutant de référence, y compris pour la devbox ; OpenClaw orchestre, sans second writer. Les six consommateurs gardent les gates, leur ordre de priorité et les faits de leur dépôt. Cette extension des exigences existantes ne réouvre aucun acquis ni n'autorise une activation connectée.
