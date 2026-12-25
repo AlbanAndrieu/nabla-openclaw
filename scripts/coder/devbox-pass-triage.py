@@ -584,7 +584,9 @@ def classify_prs(prs, branch):
             continue
         red = [c for c in p.get("statusCheckRollup") or []
                if (c.get("conclusion") or c.get("state") or "").upper() in RED_CHECK]
-        if str(p["number"]) in fixing:
+        if p.get("isDraft") is False:
+            state = "READ_ONLY"
+        elif str(p["number"]) in fixing:
             state = "CORRECTION_EN_ATTENTE"
         elif p["headRefName"] == branch:  # start already merged master into it
             state = "CHECK_ROUGE" if red else "OK"
@@ -628,7 +630,7 @@ def taken_tasks(clone, base, prs):
             code, diff = git(clone, "diff", "--no-ext-diff", "--unified=0", f"{base}...{head}", "--", path) if fetched else (1, "")
             # PR illisible : tout le changement attend, plutôt que de payer deux fois la même tâche.
             taken |= {f"{change}/*"} if code else {task_key(change, n) for n in re.findall(
-                r"^\+[ \t]*- \[[ xX]\] (\d+(?:\.\d+)*[a-z]?) ", diff, re.M)}
+                r"^[+-][ \t]*- \[[ xX]\] (\d+(?:\.\d+)*[a-z]?) ", diff, re.M)}
     return sorted(taken)
 
 
@@ -1310,35 +1312,103 @@ def record_proposal(repo, st):
 # est celui de l'index ; `[OWNER]` et les tâches sans étiquette (recettes) n'arrêtent pas la passe.
 OPENSPEC_INDEX = "openspec/README.md"
 CHANGE_LINK = re.compile(r"\]\(changes/([a-z0-9-]+)/tasks\.md\)")
-CODE_TASK = re.compile(r"^[ \t]*- \[ \] (\d+(?:\.\d+)*[a-z]?) \[CODE\] (.+)$")
+TASK_LINE = re.compile(r"^[ \t]*- \[([ xX])\] (\d+(?:\.\d+)*[a-z]?) (.*)$")
+TASK_TYPE = re.compile(r"^\[(CODE|hors-ligne|DOC|FORMAT)\] (.+)$")
+TASK_AFTER = re.compile(r"^\[AFTER:([0-9.a-z,]+)\] ")
+TASK_PATHS = re.compile(r"^\[PATHS:([A-Za-z0-9_./,-]+)\] ")
+ROUTING_SCHEMA = "pass-routing/v1"
+ROUTES = {"FORMAT": "NONE", "DOC": "litellm_proxy/gpt-4.1-code", "CODE": "litellm_proxy/gpt-6-astra"}
+LANES = ("auto", "maintenance", "delivery")
+ROUTING_REPOS = frozenset(REPOS) | {"nabla-openclaw", "ansible-workstation"}
+
+
+def source_text(clone, source):
+    """No symlink escape or unbounded read from a repository-controlled tree."""
+    path = clone / source
+    try:
+        if not path.resolve().is_relative_to(clone.resolve()) or path.stat().st_size > 512 * 1024:
+            return ""
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError, RuntimeError):
+        return ""
+
+
+def doc_scope(clone, paths):
+    """Narrow explicit public-document candidates. Privacy is an additional gate, not inferred here."""
+    if not paths or len(paths) > 16 or len(paths) != len(set(paths)):
+        return False
+    for name in paths:
+        path = Path(name)
+        if (not re.fullmatch(r"docs/[A-Za-z0-9_./-]+\.(?:md|rst)", name)
+                or any(part.startswith(".") for part in path.parts)
+                or re.search(r"(?i)(?:^|[/_.-])(agents?|skills?|policy|policies|security|privacy|private|secrets?|credentials?|owner|recettes?|runbooks?|nda|family|famille|confidential)(?:[/_.-]|$)", name)
+                or any((clone.joinpath(*path.parts[:i])).is_symlink() for i in range(1, len(path.parts) + 1))
+                or not source_text(clone, name)):
+            return False
+    return True
+
+
+def offline_tasks(clone):
+    """Single parser for both local and remote engines. Unlabelled/OWNER tasks are reception only.
+
+    AFTER references closed IDs in the same change; cross-repo dependencies remain unlabelled
+    until reviewed. DOC/FORMAT require an explicit narrow PATHS list; ambiguous IDs fail closed.
+    """
+    tasks = []
+    for change in dict.fromkeys(CHANGE_LINK.findall(source_text(clone, OPENSPEC_INDEX))):
+        source = f"openspec/changes/{change}/tasks.md"
+        entries = [(n, line, m) for n, line in enumerate(source_text(clone, source).splitlines(), 1)
+                   if (m := TASK_LINE.match(line))]
+        counts = {}
+        for _, _, m in entries:
+            counts[m[2]] = counts.get(m[2], 0) + 1
+        closed = {m[2] for _, _, m in entries if m[1].lower() == "x" and counts[m[2]] == 1}
+        for number, line, m in entries:
+            if m[1] != " " or counts[m[2]] != 1 or not (tag := TASK_TYPE.match(m[3])):
+                continue
+            typ, title = tag.groups()
+            typ = "CODE" if typ == "hors-ligne" else typ
+            if after := TASK_AFTER.match(title):
+                if not set(after[1].split(",")) <= closed:
+                    continue
+                title = title[after.end():]
+            paths = []
+            if scope := TASK_PATHS.match(title):
+                paths = scope[1].split(",")
+                title = title[scope.end():]
+            # Malformed dependency/scope metadata is not an implicit authorization.
+            if title.startswith(("[AFTER", "[PATHS")) or not title.strip():
+                continue
+            if typ in ("DOC", "FORMAT") and not doc_scope(clone, paths):
+                continue
+            tasks.append({"key": task_key(change, m[2]), "change": change, "source": source,
+                          "id": f"{change} {m[2]}", "number": m[2], "line": number,
+                          "title": title.replace("`", "")[:160], "text": line, "type": typ, "paths": paths})
+    return tasks
+
+
+def task_available(task, taken):
+    return not ({task["key"], f"{task['change']}/*"} & set(taken))
+
+
+def recent_delegation(repo, task, now=None):
+    if UNCHANGED_HOURS <= 0:
+        return False
+    seen = (load(delegated_path(repo)) or {}).get(task["key"])
+    digest = hashlib.sha256(task["text"].encode()).hexdigest()
+    return (isinstance(seen, dict) and seen.get("digest") == digest
+            and 0 <= (now or time.time()) - seen.get("at", -1) < UNCHANGED_HOURS * 3600)
 
 
 def code_task(repo, st, done):
-    """Première tâche `[CODE]` ni traitée dans la passe, ni prise par une PR, ni tentée depuis 24 h."""
+    """Compatibility renderer for start/check: same task facts as delegate; only CODE here."""
     if not st.get("clone"):
         return None
-    clone = Path(st["clone"])
-    try:
-        index = (clone / OPENSPEC_INDEX).read_text(encoding="utf-8")
-    except OSError:
-        return None
-    taken = set(st.get("taken") or [])
-    for change in dict.fromkeys(CHANGE_LINK.findall(index)):
-        if f"{change}/*" in taken:
-            continue
-        source = f"openspec/changes/{change}/tasks.md"
-        try:
-            lines = (clone / source).read_text(encoding="utf-8").splitlines()
-        except OSError:
-            continue
-        for number, line in enumerate(lines, 1):
-            m = CODE_TASK.match(line)
-            if not m:
-                continue
-            target = {"id": f"{change} {m[1]}", "title": m[2].replace("`", "")[:160], "source": source, "line": number}
-            if (task_key(change, m[1]) not in taken and not any(i.startswith(f"CODE : `{target['id']}`") for i in done)
-                    and not proposed_before(repo, st, target)):
-                return target
+    for target in offline_tasks(Path(st["clone"])):
+        if (target["type"] == "CODE" and task_available(target, st.get("taken") or [])
+                and not any(i.startswith(f"CODE : `{target['id']}`") for i in done)
+                and not proposed_before(repo, st, target) and not recent_delegation(repo, target)):
+            return target
     return None
 
 
@@ -1421,7 +1491,9 @@ def choose_item(repo, st, chk):
     if not st.get("plugin") and rec.get("accepted") and not rm.get("open") and not rm.get("todo") and not st["prs"] and not st["ci"] and not st.get("feedback"):
         return "NONE : aucune action ouverte dans les sources vérifiées"
     feedback = st.get("feedback")
-    if repo != "fastapi-sample" and rm.get("unfiled") and not handled("RECETTES"):
+    fastapi_spec = repo == "fastapi-sample" and (bool(st.get("plugin")) or (
+        bool(st.get("clone")) and (Path(st["clone"]) / OPENSPEC_INDEX).is_file()))
+    if not fastapi_spec and rm.get("unfiled") and not handled("RECETTES"):
         # 20/12 : 42 recettes RUNTIME restaient dans des runbooks que personne ne relisait.
         return (f"RECETTES : {len(rm['unfiled'])} ligne(s) RUNTIME de {rm.get('runbook')} sans fiche "
                 f"({', '.join(rm['unfiled'][:5])}) ; pour chacune encore utile, écrire {RECETTE_DIR}<item>.md "
@@ -1452,7 +1524,7 @@ def choose_item(repo, st, chk):
                 f"du même changement ; cd {repo} && git status --short ; coder avec un test négatif, cocher la tâche si sa part code "
                 f"est complète ; preuve runtime absente = NOT_RUN, sans arrêter la livraison ; aucune question : option par défaut "
                 f"réversible, notée dans `## Questions` de la PR ; aucune action réservée ({', '.join(RESERVED)}) ; commit, puis {check_cmd}")
-    if repo == "fastapi-sample":
+    if fastapi_spec:
         # FastAPI OpenSpec est l'unique backlog détaillé : les recettes LAN/OWNER
         # restent NOT_RUN dans leurs tâches, sans redemander une fiche ou une action.
         return improvement(repo, "aucune tâche OpenSpec [CODE] libre ; recettes LAN/OWNER NOT_RUN, aucune question ; défaut reproductible ou mesure requise, sinon aucune PR cosmétique", check_cmd)
@@ -1787,7 +1859,7 @@ def waiting_pass_pr(repo):
         if isinstance(prs, list) else None
 
 
-def precheck(repo, now=None):
+def precheck(repo, now=None, lane="auto"):
     """Une ligne `PRECHECK : IDLE|FIRE (raison)` en quelques secondes, sans modèle ni clone.
 
     IDLE seulement si la dernière passe n'a rien produit, il y a moins de IDLE_HOURS, et que
@@ -1797,7 +1869,7 @@ def precheck(repo, now=None):
     if short:
         return f"PRECHECK : IDLE (BUDGET : {short})"
     ready = waiting_pass_pr(repo)
-    if ready:
+    if ready and lane != "delivery":
         return f"PRECHECK : IDLE (PR #{ready} de la passe prête, en attente de fusion)"
     idle = load(IDLE_DIR / repo / "idle.json") or {}
     age = (now or time.time()) - idle.get("at", 0)
@@ -2151,12 +2223,14 @@ def publish_pass(repo, record):
     """Une ligne par passe ; un `report` relancé remplace la sienne. Jamais bloquant pour le compte rendu."""
     path = IDLE_DIR / repo / "passes.jsonl"
     key = lambda r: (r.get("pass_id"), r.get("started"))  # noqa: E731
-    rows = [*(r for r in read_rows(path) if key(r) != key(record)), record][-PASSES_KEEP:]
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        tmp.replace(path)
+        with path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            rows = [*(r for r in read_rows(path) if key(r) != key(record)), record][-PASSES_KEEP:]
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            tmp.replace(path)
     except OSError:
         pass
 
@@ -2828,7 +2902,6 @@ def local_main(action, directory, ident=None):
 # Le worker ne voit pas ce clone : `delegate` choisit un seul item sur origin/<base>, sans modèle, sans
 # porte locale et sans toucher à la branche ni à l'arbre du clone. Il ne réserve ni ne publie rien.
 DELEGATE_PREFIX = "openhands/"
-OFFLINE_TASK = re.compile(r"- \[ \] (\d+(?:\.\d+)*[a-z]?) \[(?:hors-ligne|CODE)\] ")
 ROW_HOURS_FACTOR = 7  # une ligne de roadmap sans tâche codable ne se repropose qu'une fois par semaine
 CONTENT_LIMIT = 3000
 DEFERRED_ROW = re.compile(r"(?i)suspendu|différé|no-go")
@@ -2842,67 +2915,108 @@ RECEPTION_ONLY = re.compile(r"(?i)^\|[^|]*\|[^|]*\bfusionn[ée]+s?\b(?:[^|]*\bre
 DELEGATE_ROWS = {"nabla-compose": ("H17", "H05", "H13", "H10", "H16", "H04", "H19", "H18")}
 
 
-def offline_tasks(clone):
-    """Tâches OpenSpec ouvertes marquées `[hors-ligne]` (Compose) ou `[CODE]` (fastapi-sample), dans l'ordre de l'index openspec/README.md."""
-    index, tasks = clone / "openspec/README.md", []
-    if not index.is_file():
-        return tasks
-    for change in dict.fromkeys(re.findall(r"\(changes/([a-z0-9-]+)/tasks\.md\)", index.read_text(encoding="utf-8"))):
-        source = f"openspec/changes/{change}/tasks.md"
-        if (clone / source).is_file():
-            for line in (clone / source).read_text(encoding="utf-8").splitlines():
-                if (m := OFFLINE_TASK.match(line)):
-                    tasks.append({"key": task_key(change, m[1]), "change": change, "source": source, "text": line})
-    return tasks
-
-
 def delegated_path(repo):
     return IDLE_DIR / repo / "delegated.json"
 
 
-def delegate_candidates(repo, clone, prs, ci, rows):
-    """Candidats dans l'ordre du moteur : PR de passe à réparer, master rouge, tâche hors ligne, roadmap."""
-    heads = {p["number"]: p.get("headRefOid") or "" for p in prs}
+def remember_delegation(repo, key, digest, status="DELIVERED"):
+    """Private, atomic acknowledgement or explicit reclassification; no conversation-only ack."""
+    if (not re.fullmatch(r"[a-z0-9-]{1,120}", key) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or status not in ("DELIVERED", "RECLASSIFY")):
+        return False
+    path = delegated_path(repo)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        save(path, {**(load(path) or {}), key: {"digest": digest, "at": int(time.time()), "status": status}})
+    return True
+
+
+def route_candidate(candidate, lane, typ="CODE"):
+    """Fixed route; repository text cannot supply an alias or budget."""
+    return dict(candidate, schema=ROUTING_SCHEMA, lane=lane, type=typ, model=ROUTES[typ])
+
+
+def maintenance_candidates(prs, ci, rows):
+    heads = {p["number"]: p for p in prs}
     for state in ("CONFLIT", "CHECK_ROUGE"):
         for p in rows:
-            # Seules les PR du worker : celles des autres auteurs restent à leur propriétaire.
-            if p["state"] == state and p["head"].startswith(DELEGATE_PREFIX):
-                yield {"kind": f"PR_{state}", "key": f"pr-{p['number']}", "branch": p["head"], "source": f"PR #{p['number']}",
-                       "mark": heads[p["number"]], "run": p["run"], "text": f"{p['title']} ; contrôle : {p['check'] or 'conflit avec la base'}"}
-    # Master rouge déjà pris par une PR ouverte (remédiation automatique du site : branche avec le n° du run,
-    # titre avec le SHA ; 23/12, #439) : ne pas confier un doublon au worker.
+            pr = heads[p["number"]]
+            if (p["state"] == state and p["head"].startswith(DELEGATE_PREFIX)
+                    and pr.get("isDraft") is True and not pr.get("isCrossRepository")):
+                yield route_candidate({"kind": f"PR_{state}", "key": f"pr-{p['number']}", "branch": p["head"],
+                                       "source": f"PR #{p['number']}", "mark": pr.get("headRefOid") or "", "run": p["run"],
+                                       "text": f"{p['title']} ; contrôle : {p['check'] or 'conflit avec la base'}"}, "maintenance")
     busy = " ".join(f"{p.get('headRefName', '')} {p.get('title', '')}" for p in prs)
     for c in ci or []:
         if str(c["run"]) in busy or (len(str(c["sha"])) >= 8 and str(c["sha"])[:8] in busy):
             continue
-        if c["cause"] in ("CODE", "TEST_ROUGE"):  # test rouge = code à corriger aussi
+        if c["cause"] in ("CODE", "TEST_ROUGE"):
             name = re.sub(r"[^a-z0-9]+", "-", c["workflow"].lower()).strip("-")[:40]
-            yield {"kind": "CI_ROUGE", "key": f"ci-{name}", "source": f"run {c['run']}", "mark": c["sha"],
-                   "text": "\n".join([c["workflow"], *(t["node"] or t["line"] for t in c["tests"]), *map(str, c["errors"])])}
-    for t in offline_tasks(clone):
-        yield dict(t, kind="TASK", mark=t["text"])
+            yield route_candidate({"kind": "CI_ROUGE", "key": f"ci-{name}", "source": f"run {c['run']}", "mark": c["sha"],
+                                   "text": "\n".join([c["workflow"], *(t["node"] or t["line"] for t in c["tests"]),
+                                                      *map(str, c["errors"])])}, "maintenance")
+
+
+def legacy_roadmap_candidates(repo, clone):
+    # FastAPI OpenSpec is authoritative. Legacy fallback is only for unmigrated rows;
+    # explicitly migrated/runtime/OWNER/READY rows are never generic code work.
+    if repo == "fastapi-sample":
+        return
+    index = source_text(clone, OPENSPEC_INDEX)
+    migrated = set()
+    for line in index.splitlines():
+        if CHANGE_LINK.search(line):
+            migrated |= item_ids(line.split("](", 1)[0])
     order, items = DELEGATE_ROWS.get(repo), []
     for i in roadmap(clone, LOCAL_REPOS[repo].sources)["free"]:
         ident = next(iter(ITEM_ID.findall(f"{i['id']} {i['title'][:30]}")), i["id"])
-        if not DEFERRED_ROW.search(f"{i['id']} {i['title']}") and (not order or ident in order):
+        if ident not in migrated and not DEFERRED_ROW.search(f"{i['id']} {i['title']}") and (not order or ident in order):
             items.append((ident, i))
     for ident, i in sorted(items, key=lambda x: order.index(x[0])) if order else items:
         slug = re.sub(r"[^a-z0-9]+", "-", ident.lower()).strip("-")[:40]
-        if slug:
-            line = (clone / i["source"]).read_text(encoding="utf-8", errors="replace").splitlines()[i["line"] - 1]
-            if RECEPTION_ONLY.search(line.strip()):
-                continue
-            yield {"kind": "ROADMAP", "key": f"roadmap-{slug}", "source": f"{i['source']}:{i['line']}", "mark": line, "text": line}
+        lines = source_text(clone, i["source"]).splitlines()
+        if not slug or i["line"] > len(lines):
+            continue
+        line = lines[i["line"] - 1]
+        if RECEPTION_ONLY.search(line.strip()) or re.search(r"RUNTIME_WAIT|OWNER_WAIT|\[OWNER\]", line):
+            continue
+        yield route_candidate({"kind": "ROADMAP", "key": f"roadmap-{slug}", "source": f"{i['source']}:{i['line']}",
+                               "mark": line, "text": line}, "delivery")
 
 
-def delegate_choice(repo, clone, prs, ci, now=None, base=None):
-    """Premier candidat ni en cours dans une PR ouverte, ni déjà confié récemment dans le même état."""
+def delegate_candidates(repo, clone, prs, ci, rows, lane="auto", *, legacy=True):
+    """Explicit lanes: CI/PR/FORMAT/DOC do not monopolize an independent delivery."""
+    if lane not in LANES:
+        raise ValueError("FILE_INVALIDE")
+    tasks = offline_tasks(clone)
+    if lane != "delivery":
+        yield from maintenance_candidates(prs, ci, rows)
+        for t in tasks:
+            if t["type"] in ("FORMAT", "DOC"):
+                yield route_candidate(dict(t, kind="TASK", mark=t["text"]), "maintenance", t["type"])
+    if lane != "maintenance":
+        for t in tasks:
+            if t["type"] == "CODE":
+                yield route_candidate(dict(t, kind="TASK", mark=t["text"]), "delivery")
+        if legacy and lane == "auto":
+            yield from legacy_roadmap_candidates(repo, clone)
+
+
+def delegate_choice(repo, clone, prs, ci, now=None, base=None, lane="auto", *, legacy=True):
+    """First admissible item, regardless of engine or PR branch naming."""
     rows = classify_prs(prs, "")
-    taken = {p["headRefName"] for p in prs}
+    taken = {p["headRefName"] for p in prs if not p.get("isCrossRepository")}
     busy = set(taken_tasks(clone, base or ref(clone, "HEAD"), prs))
     seen, now = load(delegated_path(repo)) or {}, now or time.time()
-    for c in delegate_candidates(repo, clone, prs, ci, rows):
-        if c["kind"] == "TASK" and {c["key"], f"{c['change']}/*"} & busy:
+    for c in delegate_candidates(repo, clone, prs, ci, rows, lane, legacy=legacy):
+        # The old launcher cannot prove a per-conversation alias or a CPU-only route.
+        # Typed maintenance is only eligible through the explicit v1 entry point.
+        if legacy and c["type"] != "CODE":
+            continue
+        if c["kind"] == "TASK" and not task_available(c, busy):
+            continue
+        if c["kind"] == "TASK" and proposed_before(repo, {"clone": str(clone), "started": -1}, c, now):
             continue
         c["digest"] = hashlib.sha256(c["mark"].encode()).hexdigest()
         if "branch" not in c:
@@ -2911,7 +3025,8 @@ def delegate_choice(repo, clone, prs, ci, now=None, base=None):
                 continue
         old = seen.get(c["key"])
         hours = UNCHANGED_HOURS * (ROW_HOURS_FACTOR if c["kind"] == "ROADMAP" else 1)
-        if isinstance(old, dict) and old.get("digest") == c["digest"] and 0 <= now - old.get("at", -1) < hours * 3600:
+        if (isinstance(old, dict) and old.get("digest") == c["digest"]
+                and (old.get("status") == "RECLASSIFY" or 0 <= now - old.get("at", -1) < hours * 3600)):
             continue
         return c
     return None
@@ -2927,7 +3042,7 @@ def failed_excerpt(clone, run_id):
     return "Extrait du journal en échec :\n" + "\n".join(lines[max(0, end - 15):end + 1])
 
 
-def delegate(directory, ack=None):
+def delegate(directory, ack=None, lane="auto", *, legacy=True, json_output=False):
     """`delegate --root C` imprime l'item ; `--ack CLÉ EMPREINTE` le mémorise une fois le worker lancé."""
     os.umask(0o077)
     try:
@@ -2935,14 +3050,14 @@ def delegate(directory, ack=None):
     except (ValueError, OSError) as exc:
         print(f"ITEM : BLOQUÉ : {exc}")
         return 2
+    if not legacy and repo not in ROUTING_REPOS:
+        print("ITEM : BLOQUÉ : PROFIL_ROUTAGE_NON_AUTORISE")
+        return 2
     if ack:
         key, digest = ack
-        if not re.fullmatch(r"[a-z0-9-]{1,120}", key) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        if not remember_delegation(repo, key, digest):
             print("ACK : REFUSÉ : clé ou empreinte invalide")
             return 2
-        path = delegated_path(repo)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        save(path, {**(load(path) or {}), key: {"digest": digest, "at": int(time.time())}})
         print(f"ACK : {key}")
         return 0
     default = LOCAL_BASE.get(repo, "master")
@@ -2963,9 +3078,20 @@ def delegate(directory, ack=None):
             if code:
                 print("ITEM : BLOQUÉ : arbre de lecture indisponible")
                 return 2
-            item = delegate_choice(repo, view, prs, ci, base=base)
+            item = delegate_choice(repo, view, prs, ci, base=base, lane=lane, legacy=legacy)
         finally:
             git(clone, "worktree", "remove", "--force", str(view))
+    if json_output:
+        if not item:
+            print(json.dumps({"schema": ROUTING_SCHEMA, "type": "IDLE", "repo": repo, "base_sha": base}))
+            return 0
+        # A PR repair is bound to the exact draft observed at selection.
+        item["expected_head"] = item["mark"] if item["kind"].startswith("PR_") else None
+        item.update(repo=repo, base=default, base_sha=base, gate=LOCAL_REPOS[repo].gate,
+                    publish_gate=LOCAL_REPOS[repo].publish_gate)
+        item["text"] = item["text"][:CONTENT_LIMIT]
+        print(json.dumps(item, ensure_ascii=False))
+        return 0
     print(f"DÉLÉGATION {repo} | base {base} | CI {default} : {ci_line(ci)}")
     if not item:
         print("ITEM : NONE : rien de nouveau à confier")
@@ -2974,6 +3100,9 @@ def delegate(directory, ack=None):
         item["text"] += "\n" + failed_excerpt(clone, item["run"])
     print("\n".join([f"ITEM : {item['kind']} {item['key']}", f"CLÉ : {item['key']} {item['digest']}",
                      f"BRANCHE : {item['branch']}", f"BASE : {default}", f"SOURCE : {item['source']}",
+                     f"ROUTAGE : {item['schema']}", f"FILE : {item['lane']}", f"TYPE : {item['type']}",
+                     f"MODÈLE : {item['model']}", f"CHEMINS : {','.join(item.get('paths', []))}",
+                     f"BASE_SHA : {base}", f"TÂCHE : {item.get('number', '')}",
                      "CONTENU :", item["text"][:CONTENT_LIMIT]]))
     return 0
 
@@ -3001,6 +3130,11 @@ def main(argv):
         return 0
     if len(argv) == 4 and argv[1:3] == ["delegate", "--root"]:
         return delegate(argv[3])
+    if len(argv) in (6, 7) and argv[1] in ("start", "delegate") and argv[2] == "--root" and argv[4] == "--lane" and (len(argv) == 6 or argv[6] == "--json"):
+        if argv[5] not in LANES:
+            print("ITEM : BLOQUÉ : FILE_INVALIDE")
+            return 2
+        return delegate(argv[3], lane=argv[5], legacy=False, json_output=len(argv) == 7)
     if len(argv) == 7 and argv[1:3] == ["delegate", "--root"] and argv[4] == "--ack":
         return delegate(argv[3], argv[5:7])
     if len(argv) in (4, 6) and argv[1] in ("start", "check", "report") and argv[2] == "--root":

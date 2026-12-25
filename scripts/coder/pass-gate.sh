@@ -31,6 +31,14 @@ env_file=${PASS_GATE_ENV:-${HOME}/.config/agent-pass/env}
 [[ -r ${env_file} ]] && set -a && . "${env_file}" && set +a
 unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY
 
+# PT-01/R2 pilot: same gate entry point, canonical selector and no second scheduler.
+# No default cutover: real parity and the shared-lock/credential receipt are required.
+if [[ ${PASS_GATE_ROUTING:-legacy} == v1 ]]; then
+  args=("${clone}" --lane "${PASS_GATE_LANE:-auto}")
+  [[ ${PASS_GATE_DRY_RUN:-0} == 1 ]] && args+=(--dry-run)
+  exec python3 "$(dirname "$(readlink -f "$0")")/pass-routing-execute.py" "${args[@]}"
+fi
+
 logdir=${PASS_GATE_LOG_DIR:-${HOME}/w/nabla-ops/logs}
 mkdir -p "${logdir}"
 # Lanceur pris sur origin/master de nabla-compose, pas dans son arbre de travail : le 23/12, le checkout
@@ -198,8 +206,8 @@ fi
 note "item ${key} confié à OpenHands (${task})"
 PASS_GATE_CLONE=${clone} bash "${launcher}" "${task}" "${PASS_GATE_ITERATIONS:-60}" >>"${log}" 2>&1 8>&- 9>&- || rc=$?
 pr=$(delivery)
-# Mémoriser l'item si une PR est livrée, ou si la conversation existe et n'a pas échoué : sinon il est reproposé.
-if [[ ${pr} == http* ]] || { grep -q '^OPENHANDS_CONVERSATION=' "${log}" && ! grep -qE '^OPENHANDS_STATUS=(error|stuck)$' "${log}"; }; then
+# Mémoriser uniquement une PR avec tête nouvelle, pas une conversation vide.
+if [[ ${pr} == http* ]]; then
   python3 "${engine}" delegate --root "${clone}" --ack "${key}" "${digest}" >>"${log}" 2>&1 || true
 else
   note "OpenHands injoignable ou en erreur (rc=${rc}), item à reproposer"

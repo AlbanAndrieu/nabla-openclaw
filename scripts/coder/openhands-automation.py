@@ -34,6 +34,10 @@ def desired(repo: str, cron: str, timeout: int) -> dict:
             "state": "ACTIVE"}
 
 
+def drift(current, want):
+    return [k for k in ("trigger", "state", "timeout", "model", "prompt", "repos") if current.get(k) != want[k]]
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["check", "apply"])
@@ -41,21 +45,30 @@ def main(argv=None) -> int:
     parser.add_argument("--cron", default="17 */4 * * *")
     parser.add_argument("--timeout", type=int, default=1800)
     args = parser.parse_args(argv)
+    if args.action == "apply" and os.environ.get("PASS_GATE_ROUTING") == "v1":
+        print("openhands_automation=REFUSED (single canonical gate; no Canvas activation)")
+        return 3
     os.environ.setdefault("OPENHANDS_TARGET", "canvas")
     os.environ.setdefault("OPENHANDS_LOCAL_PORT", "18813")
     canvas = oh.Canvas()
     try:
         want = desired(args.repo, args.cron, args.timeout)
         found = [a for a in canvas.api("/api/automation/v1").get("automations", []) if a.get("name") == want["name"]]
+        if len(found) > 1:
+            print("openhands_automation=REFUSED (duplicate writers)")
+            return 3
         if found:
             current = found[0]
-            same = (current.get("trigger") or {}).get("schedule") == args.cron and current.get("state") == "ACTIVE"
-            print(f"openhands_automation={'CONVERGED' if same else 'DRIFT'} {want['name']} id={current.get('id')}")
-            if args.action == "apply" and not same:
+            changed = drift(current, want)
+            print(f"openhands_automation={'DRIFT' if changed else 'CONVERGED'} {want['name']} champs={','.join(changed)}")
+            if args.action == "apply" and changed:
+                if set(changed) & {"model", "prompt", "repos"}:
+                    print("openhands_automation=REFUSED (model/prompt/repo drift requires review)")
+                    return 3
                 body = {k: want[k] for k in ("trigger", "state", "timeout", "description")}
                 canvas.api(f"/api/automation/v1/{current['id']}", body, method="PATCH")
                 print(f"openhands_automation=UPDATED {want['name']}")
-            return 0 if same or args.action == "apply" else 3
+            return 0 if not changed or args.action == "apply" else 3
         print(f"openhands_automation=ABSENT {want['name']}")
         if args.action != "apply":
             return 3

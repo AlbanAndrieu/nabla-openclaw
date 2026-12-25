@@ -45,9 +45,11 @@ DENY = (r"pip3? install|uv (pip|tool) install|gh pr (merge|ready)|--no-verify"
         r"|https://[^ /]*(TOKEN|\$\{?GH|ghp_|github_pat_)[^ /]*@")
 
 
-def guard_command() -> str:
+def guard_command(routed: bool = False) -> str:
     """Commande du hook : stdlib seule, aucune dépendance dans le pod."""
-    code = f"import re,sys; sys.exit(2 if re.search(r'{DENY}', sys.stdin.read()) else 0)"
+    # Routed worker only prepares a bundle; no publication credentials or terminal publication.
+    deny = DENY + (r"|git\s+push|gh\s+(?:pr\s+(?:create|edit|comment|close)|api)|curl\s" if routed else "")
+    code = f"import re,sys; sys.exit(2 if re.search(r'{deny}', sys.stdin.read()) else 0)"
     return f'python3 -c "{code}"'
 
 
@@ -63,8 +65,10 @@ LITELLM_URL = os.environ.get("OPENHANDS_LITELLM_URL", "http://172.17.0.24:4000")
 
 
 def build_conversation(profile: str | None, session: str, max_iterations: int, budget: float, tags: dict,
-                       runtime: dict | None = None) -> dict:
+                       runtime: dict | None = None, *, routed: bool = False) -> dict:
     """Canvas : profil actif et LookupSecret ; worker (runtime fourni) : réglages et secrets en ligne."""
+    if routed and (runtime is None or profile is not None):
+        raise ValueError("ROUTED_WORKER_REQUIRED")
     names = ("GITHUB_TOKEN", "GH_TOKEN")
     body = {"max_iterations": max_iterations, "max_budget_per_run": budget, "stuck_detection": True,
             "autotitle": True, "tags": tags}
@@ -83,12 +87,16 @@ def build_conversation(profile: str | None, session: str, max_iterations: int, b
         body["secrets"] = {n: {"kind": "StaticSecret", "value": runtime["GITHUB_TOKEN"]} for n in names}
     body.update({
         "hook_config": {"pre_tool_use": [{"matcher": "terminal", "hooks": [
-            {"type": "command", "command": guard_command(), "timeout": 10}]}]},
+            {"type": "command", "command": guard_command(routed), "timeout": 10}]}]},
     })
     return body
 
 
-def build_goal(task: str, rounds: int) -> dict:
+def build_goal(task: str, rounds: int, routed: bool = False) -> dict:
+    if routed:
+        return {"objective": task + "\n\nTerminer après un commit local testé ou AUCUN_CHANGEMENT justifié. "
+                "Ne jamais pousser ni ouvrir de PR : le publieur indépendant vérifie le bundle.",
+                "max_iterations": rounds}
     return {"objective": task + "\n\nObjectif atteint seulement quand la réponse finale donne l'URL d'une PR "
                                 "Draft poussée avec ses preuves de tests, ou AUCUNE_PR avec la raison.",
             "max_iterations": rounds}
@@ -99,6 +107,24 @@ def summary(conversation: dict) -> tuple[str, float, str]:
     cost = sum(float(m.get("accumulated_cost") or 0) for m in metrics.values())
     models = ",".join(sorted({m.get("model_name", "?") for m in metrics.values()})) or "?"
     return conversation.get("execution_status", "unknown"), cost, models
+
+
+def routed_metrics(conversation: dict) -> dict:
+    """Only measured fields; never infer alias compliance from requested model."""
+    usage = (conversation.get("stats") or {}).get("usage_to_metrics") or {}
+    if not isinstance(usage, dict) or not usage or not all(isinstance(m, dict) for m in usage.values()):
+        return {"models": None, "cost": None, "tokens": None, "skills": None}
+    names = [m.get("model_name") for m in usage.values()]
+    allowed = {"litellm_proxy/gpt-4.1-code", "litellm_proxy/gpt-6-astra", "gpt-4.1-code", "gpt-6-astra", "openai/gpt-4.1", "gpt-4.1"}
+    models = sorted(set(names)) if all(isinstance(n, str) and n in allowed for n in names) else None
+
+    def measured(key):
+        import math
+        vals = [m.get(key) for m in usage.values()]
+        return sum(vals) if all(type(v) in (float, int) and math.isfinite(v) and v >= 0 for v in vals) else None
+
+    # OpenHands may not expose tokens or loaded skills in usage_to_metrics.
+    return {"models": models, "cost": measured("accumulated_cost"), "tokens": measured("total_tokens"), "skills": None}
 
 
 def kube_secret(name: str, key: str) -> str:
@@ -115,8 +141,14 @@ class Canvas:
         self.forward, self.runtime = None, None
         target = os.environ.get("OPENHANDS_TARGET", "worker:taloswkws")
         url = os.environ.get("OPENHANDS_URL")
+        routed = os.environ.get("OPENHANDS_ROUTING_V1") == "1"
+        if routed and not target.startswith("worker:"):
+            raise ValueError("ROUTED_WORKER_REQUIRED")
         if url:
             self.base, self.session = url.rstrip("/"), os.environ["OPENHANDS_SESSION_API_KEY"]
+            if routed:
+                self.runtime = {"LITELLM_API_KEY": os.environ["OPENHANDS_LITELLM_API_KEY"],
+                                "GITHUB_TOKEN": os.environ["OPENHANDS_READ_GITHUB_TOKEN"]}
         else:
             port = os.environ.get("OPENHANDS_LOCAL_PORT", "18802")
             self.base = f"http://127.0.0.1:{port}"
@@ -124,7 +156,10 @@ class Canvas:
                 node = target.split(":", 1)[1]
                 self.service = f"svc/agent-server-{node}"
                 self.session = json.loads(kube_secret("openhands-agent-servers", f"{node}.json"))["session_api_keys"][0]
-                self.runtime = {k: kube_secret("openhands-pass-runtime", k) for k in ("LITELLM_API_KEY", "GITHUB_TOKEN")}
+                self.runtime = {
+                    "LITELLM_API_KEY": kube_secret("openhands-pass-runtime", "LITELLM_API_KEY"),
+                    "GITHUB_TOKEN": kube_secret("openhands-pass-runtime", "GITHUB_READ_TOKEN" if routed else "GITHUB_TOKEN"),
+                }
             else:
                 self.service = "svc/openhands"
                 self.session = kube_secret("openhands-keys", "sessionApiKey")
@@ -180,19 +215,32 @@ def main(argv: list[str] | None = None) -> int:
     if re.search(r"claude|sonnet|opus|anthropic", MODEL, re.I):
         print(f"modèle Claude refusé : {MODEL} (décision du propriétaire du 23/12)", file=sys.stderr)
         return 2
-    task = open(args.task, encoding="utf-8").read().strip()
+    routed = os.environ.get("OPENHANDS_ROUTING_V1") == "1"
+    if routed:
+        # Independently refuse opaque/fallback aliases, before opening a connection.
+        expected = {"DOC": "litellm_proxy/gpt-4.1-code", "CODE": "litellm_proxy/gpt-6-astra"}
+        if expected.get(os.environ.get("OPENHANDS_ROUTE_TYPE")) != MODEL or not os.environ.get(
+                "OPENHANDS_TARGET", "worker:taloswkws").startswith("worker:"):
+            print("OPENHANDS_STATUS=route_refused")
+            return 2
+    with open(args.task, encoding="utf-8") as handle:
+        task = handle.read().strip()
     if not task:
         print("consigne vide", file=sys.stderr)
         return 2
     try:
         canvas = Canvas()
+        if routed and not canvas.runtime:
+            canvas.close()
+            print("OPENHANDS_STATUS=route_refused")
+            return 2
         profile = None if canvas.runtime else canvas.api("/api/agent-profiles")["active_agent_profile_id"]
         tags = dict(t.split("=", 1) for t in args.tag)
         cid = canvas.api("/api/conversations", build_conversation(
-            profile, canvas.session, args.max_iterations, args.budget, tags, canvas.runtime))["id"]
+            profile, canvas.session, args.max_iterations, args.budget, tags, canvas.runtime, routed=routed))["id"]
         print(f"OPENHANDS_CONVERSATION={cid}", flush=True)
-        canvas.api(f"/api/conversations/{cid}/goal", build_goal(task, args.goal_rounds))
-    except (OSError, KeyError, urllib.error.HTTPError, subprocess.CalledProcessError) as error:
+        canvas.api(f"/api/conversations/{cid}/goal", build_goal(task, args.goal_rounds, routed))
+    except (OSError, KeyError, ValueError, urllib.error.HTTPError, subprocess.CalledProcessError) as error:
         print(f"OPENHANDS_STATUS=unreachable ({type(error).__name__})")
         return 2
     try:
@@ -207,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             stable = stable + 1 if state.get("execution_status") in TERMINAL else 0
             if stable == 1 and state.get("execution_status") == "finished":
                 answer = (canvas.poll(f"/api/conversations/{cid}/agent_final_response") or {}).get("response") or ""
-                if DELIVERED.search(answer):
+                if not routed and DELIVERED.search(answer):
                     try:
                         canvas.api(f"/api/conversations/{cid}/goal/stop", {})
                     except (OSError, json.JSONDecodeError):
@@ -216,9 +264,20 @@ def main(argv: list[str] | None = None) -> int:
             if stable >= STABLE_POLLS:
                 break
         status, cost, models = summary(state)
-        print(f"OPENHANDS_STATUS={status}\nOPENHANDS_COST={cost:.4f} USD modèles={models}")
-        final = canvas.poll(f"/api/conversations/{cid}/agent_final_response") or {}
-        print(final.get("response", ""))
+        if routed and stable < STABLE_POLLS:
+            # No bundle is accepted on an unproven terminal goal.
+            try:
+                canvas.api(f"/api/conversations/{cid}/goal/stop", {})
+            except (OSError, ValueError):
+                pass
+            status = "deadline_not_proven"
+        if routed:
+            print(f"OPENHANDS_STATUS={status}")
+            print("OPENHANDS_METRICS=" + json.dumps(routed_metrics(state), separators=(",", ":")))
+        else:
+            print(f"OPENHANDS_STATUS={status}\nOPENHANDS_COST={cost:.4f} USD modèles={models}")
+            final = canvas.poll(f"/api/conversations/{cid}/agent_final_response") or {}
+            print(final.get("response", ""))
         return 0 if status == "finished" else 1
     finally:
         canvas.close()
