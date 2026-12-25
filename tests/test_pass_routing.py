@@ -68,6 +68,22 @@ class Routing(unittest.TestCase):
         (self.root / "docs/engineering-roadmap.md").write_text("| H05 | Recette LAN | OPEN |\n")
         self.assertEqual(self.candidates(), [])
 
+    def test_compose_and_fastapi_profiles_share_typed_selection_and_gates(self):
+        for repo, gate, publication in (
+            ("fastapi-sample", "just test-local-first", "bash scripts/agent-publish.sh"),
+            ("nabla-compose", "export AGENT_EXECUTION_MODE=offline && just offline", "mise run agent-pre-push"),
+        ):
+            with self.subTest(repo=repo):
+                self.assertEqual(engine.LOCAL_REPOS[repo].gate, gate)
+                self.assertEqual(engine.LOCAL_REPOS[repo].publish_gate, publication)
+                self.assertEqual([x["type"] for x in self.candidates(repo=repo)], ["DOC", "FORMAT", "CODE"])
+                self.assertEqual([x["type"] for x in self.candidates("delivery", repo)], ["CODE"])
+                self.assertEqual([x["type"] for x in self.candidates("maintenance", repo)], ["DOC", "FORMAT"])
+        compose = engine.PLUGINS["compose-roadmap-v1"]
+        self.assertEqual(compose.repo, "nabla-compose")
+        self.assertEqual(compose.sha256, "61ff40be4b152ef7e859ed2cd8aee57aab861b292e14ee5b19b62b2603a7312d")
+        self.assertEqual(compose.candidates, ("H17", "H05", "H13", "H10", "H16", "H04", "H19", "H18"))
+
     def test_reject_duplicate_task_ids_and_unsafe_scope(self):
         self.tasks.write_text("- [ ] 1.1 [CODE] x\n- [x] 1.1 [CODE] y\n"
                               "- [ ] 1.2 [DOC] [PATHS:docs/../AGENTS.md] x\n"

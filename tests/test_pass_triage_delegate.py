@@ -120,6 +120,26 @@ class Delegate(unittest.TestCase):
         self.assertEqual(maintenance["kind"], "CI_ROUGE")
         self.assertEqual(self.git(self.clone, "branch", "--show-current"), "master")
 
+    def test_fastapi_nested_dast_and_runtime_rows_with_ready_claim(self):
+        self.write_bin("git", '#!/bin/sh\n[ "$*" = "remote get-url origin" ] && { echo https://github.com/AlbanAndrieu/fastapi-sample.git; exit; }\nexec "$REAL_GIT" "$@"\n')
+        src = self.root / "src"
+        tasks = src / "openspec/changes/alerting/tasks.md"
+        tasks.write_text("- [ ] 1.1 H05/H17 runtime\n"
+                         "  - [ ] 1.2a [CODE] HP-07 code\n"
+                         "  - [ ] 1.2b [CODE] DAST code\n"
+                         "- [ ] 1.3 [OWNER] LAN\n")
+        self.git(src, "commit", "-qam", "fixture fastapi")
+        self.sha = self.git(src, "rev-parse", "HEAD")
+        self.gh([self.pr(8, "openhands/alerting-1-2a", isDraft=False,
+                         statusCheckRollup=[{"conclusion": "FAILURE"}])])
+        plan = json.loads(self.tool("--lane", "delivery", "--json"))
+        self.assertEqual((plan["repo"], plan["key"], plan["type"], plan["model"]),
+                         ("fastapi-sample", "alerting-1-2b", "CODE", "litellm_proxy/gpt-6-astra"))
+        self.assertEqual(plan["base_sha"], self.sha)
+        self.assertEqual(plan["gate"], "just test-local-first")
+        self.assertEqual(plan["publish_gate"], "bash scripts/agent-publish.sh")
+        self.assertEqual(json.loads(self.tool("--lane", "maintenance", "--json"))["type"], "IDLE")
+
     def test_red_pass_pr_carries_the_failure_excerpt(self):
         red = [{"name": "pre-commit", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/12/job/3"}]
         self.gh([self.pr(5, "openhands/x", statusCheckRollup=red)])
