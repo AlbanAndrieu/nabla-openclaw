@@ -27,8 +27,21 @@ le titre, puis « même cause depuis <heure de la ligne RÉPÉTITION> ».
 SHA, commits, compteurs et réserves détaillées vont dans le corps de la PR,
 jamais sur Telegram, ni dans un bloc de code (```) : Telegram l'afficherait
 avec une étiquette « Plain text » (20/12). Si le script donne une sortie finale
-`FINAL :`, ta réponse est exactement sa valeur, sans autre texte.
+`FINAL :`, ta réponse est exactement sa valeur, sans autre texte ; le silence
+n'est autorisé que par cette ligne du script de cette exécution.
 
 Ce message autorise une seule publication groupée en PR Draft sur la branche
 choisie par le script. Respecte `AGENTS.md` du dépôt et les garde-fous du coder.
 Jamais de push sur `master`, de force, de merge de PR, ni de passage en Ready.
+
+## Contrat de livraison Telegram — texte UTF-8 brut
+
+La réponse finale est une seule chaîne de texte humain non vide (1 à 8 lignes,
+1 600 caractères au plus), sans Markdown, HTML, JSON, balise text_markup, bloc
+de code, backticks, ni guillemets autour du message. Les liens sont des URL HTTPS
+brutes, sans syntaxe Markdown. Le planificateur livre le texte ; n'appelle pas
+l'outil message. Ne préfixe pas le compte rendu par FINAL, AUTOMATION_FAILED
+ou un code machine. Si un outil échoue, indique le dépôt, l'échec réel, la cause
+observée et les vérifications non faites ; ne transforme pas un échec en succès.
+Ne termine sans compte rendu que si le moteur fournit explicitement le verdict
+de silence dans FINAL.

@@ -25,7 +25,7 @@ cd fastapi-sample && gh pr list --state open --json headRefName,url --jq '.[] | 
 ```
 
 Si une URL sort, une proposition précédente attend la revue du propriétaire :
-ne crée rien, réponds `🟠 **Sondes de fastapi-sample** : proposition en attente de ta revue` suivi de l'URL, et arrête-toi.
+ne crée rien, réponds `🟠 Sondes de fastapi-sample : proposition en attente de ta revue` suivi de l'URL, et arrête-toi.
 
 ## 2. Mesurer
 
@@ -129,13 +129,13 @@ rends le verdict « échec ».
 Ta réponse finale est livrée par le planificateur : n'envoie rien toi-même.
 En français, 8 lignes au plus, pour un humain qui lit sur son téléphone :
 
-```text
-🟢 **Sondes de fastapi-sample** : correctif proposé
-🔗 [PR 612](https://github.com/AlbanAndrieu/fastapi-sample/pull/612)
+Exemple de texte brut (les chiffres ci-dessous ne sont pas des preuves) :
+
+🟢 Sondes de fastapi-sample : correctif proposé
+🔗 https://github.com/AlbanAndrieu/fastapi-sample/pull/612
 📊 218 services sur 221 bien évalués (99 %)
 🟠 OpenSearch : affiché en panne alors qu'il répond
 🔧 La sonde accepte maintenant la réponse protégée par mot de passe
-```
 
 1. `🟢`, `🟠` ou `🔴`, le titre, puis le verdict en clair : correctif proposé,
    proposition précédente en attente de revue, rien à corriger, ou échec.
@@ -149,3 +149,14 @@ quelques mots>`. Aucun SHA, code d'état (`FAUSSE_ALERTE`, `NOT_RUN`), nom de
 fichier ni sortie brute : ces détails vont dans le corps de la PR.
 Jamais de merge ni de passage en Ready ; n'annonce aucune réussite non
 vérifiée.
+
+## Contrat de livraison Telegram — texte UTF-8 brut
+
+La réponse finale est une seule chaîne de texte humain non vide (1 à 8 lignes,
+1 600 caractères au plus), sans Markdown, HTML, JSON, balise text_markup, bloc
+de code, backticks, ni guillemets autour du message. Les liens sont des URL HTTPS
+brutes, sans syntaxe Markdown. Le planificateur livre le texte ; n'appelle pas
+l'outil message. N'envoie jamais NO_REPLY, FINAL, AUTOMATION_FAILED ou un
+code machine comme verdict. Si une commande ou le formatage échoue, commence
+par 🔴 Sondes de fastapi-sample : échec, suivi de la cause observée et des
+mesures non faites ; ne recopie jamais l'exemple ni ne prétends à un succès.
