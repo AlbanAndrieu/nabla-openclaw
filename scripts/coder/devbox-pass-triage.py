@@ -2126,8 +2126,8 @@ def report(repo, context=None):
               else "PR Draft à relire" if current and not reasons
               else "aucun changement" if not changed
               else "réserves à lever")
-    link = f" · [{repo}#{current[0]['number']}]({current[0]['url']})" if current and current[0].get("url") else ""
-    telegram = [] if local else [f"Titre Telegram : {icon} **{repo}** : {result}{link}"]
+    link = f" · {current[0]['url']}" if current and current[0].get("url") else ""
+    telegram = [] if local else [f"Titre Telegram : {icon} {repo} : {result}{link}"]
     since = None if local or silence else repeated_since(repo, st, reasons)
     if since:
         telegram.append("RÉPÉTITION : même item et mêmes réserves que la passe du "

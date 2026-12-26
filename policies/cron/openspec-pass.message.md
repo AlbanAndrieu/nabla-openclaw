@@ -26,3 +26,9 @@ sans ce préfixe, les capacités spécifiées et leurs tests en une ligne chacun
 de la PR, jamais dans un bloc de code (```). Une seule publication groupée en PR Draft
 sur la branche choisie par le script. Respecte `AGENTS.md` du dépôt et les garde-fous
 du coder. Jamais de push sur `master`, de force, de merge de PR, ni de passage en Ready.
+
+La réponse finale est du texte UTF-8 brut non vide, 6 lignes et 1 600 caractères
+au plus, sans Markdown, HTML, JSON, balise text_markup, bloc de code, backticks
+ou guillemets autour du message. URL HTTPS brutes uniquement ; le planificateur
+livre le texte, aucun appel à l'outil message. Respecte le verdict de silence
+seulement si FINAL le fournit explicitement.

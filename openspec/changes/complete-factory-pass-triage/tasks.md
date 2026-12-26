@@ -46,3 +46,29 @@ Validations impossibles sans SSH TrueNAS (indisponible depuis le 23/12), à rejo
 Décision du 24/12 (1.6) : le publieur avance une Draft existante et refuse une tâche sans PR, comme l'admission ;
 ouvrir une nouvelle Draft viendra avec l'admission des branches `factory/`. Clé de scellement : secret du propriétaire,
 injectée par l'appelant, nécessaire seulement au raccordement.
+
+## 4. Recette format Telegram — régression du 26/12
+
+- [x] [CODE] Contrat texte brut commun aux rapports roadmap, quotidien et OpenSpec :
+  titre sans Markdown ni lien Markdown, aucune enveloppe JSON/HTML/text_markup,
+  URL HTTPS brute, une seule livraison par le scheduler. Silence exclusivement
+  sur le verdict explicite de pass-triage, jamais sur une erreur.
+- [ ] [RECETTE] Examiner les reçus expurgés des exécutions du 26/12 à 10:00
+  (nabla-compose-roadmap-pass) et du 25/12 à 22:50 (fastapi-sample-daily-improvement),
+  Europe/Paris. Distinguer gate de formatage (commande/code retour) et erreur
+  de sérialisation/livraison Telegram (statut d'exécution et statut de livraison).
+  Le seul libellé Cause: format ne prouve ni l'un ni l'autre.
+- [ ] [RECETTE] Après revue et réconciliation du scheduler unique, relire les
+  prompts installés au SHA fusionné, sans créer de cron concurrent ni désactiver
+  de garde-fou. Observer la prochaine occurrence de chaque job : un rapport
+  texte de 1 à 8 lignes, lien Draft brut si confirmé, aucune notification
+  Cause: format, succès uniquement avec gate prouvée. Simuler également un
+  format-check rouge : rapport lisible indiquant l'échec, aucune publication.
+  Contrôler NO_REPLY sur passe réellement silencieuse et aucune duplication.
+  Reçu runtime : NOT_RUN (Gateway inaccessible depuis l'environnement offline).
+- [x] [CODE] Prévenir un format-check rouge évitable : les deux jobs appliquent
+  d'abord les formatteurs natifs sur le diff autorisé via mise, inspectent
+  les réécritures, puis rejouent les portes sur le SHA commité. En cas d'échec
+  persistant, publication interdite, commande/code retour et première cause
+  remontés sans secret. Vérification statique des consignes ; outils et
+  convergence réelle du devbox NOT_RUN.

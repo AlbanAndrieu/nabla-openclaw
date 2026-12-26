@@ -25,7 +25,7 @@ cd fastapi-sample && gh pr list --state open --json headRefName,url --jq '.[] | 
 ```
 
 Si une URL sort, une proposition précédente attend la revue du propriétaire :
-ne crée rien, réponds `🟠 **Sondes de fastapi-sample** : proposition en attente de ta revue` suivi de l'URL, et arrête-toi.
+ne crée rien, réponds `🟠 Sondes de fastapi-sample : proposition en attente de ta revue` suivi de l'URL, et arrête-toi.
 
 ## 2. Mesurer
 
@@ -101,11 +101,18 @@ Le verdict « rien à corriger » n'est permis qu'avec une justesse de 100 % et 
 ## 5. Publier en Draft
 
 Branche `openclaw/daily-<AAAAMMJJ>-<sujet-court>` depuis `origin/master`.
-`cd fastapi-sample && uv sync --frozen`, le test le plus proche
+`cd fastapi-sample && mise exec -- uv sync --frozen`, puis
+`mise exec -- just format-changed` avant tout commit. Ce formatteur natif
+applique les hooks CI sur le diff et vérifie leur convergence ; inspecte
+`git diff --stat` et le diff, conserve uniquement les fichiers autorisés.
+Lance ensuite le test le plus proche
 (`bash scripts/run-pytest-compact.sh tests/unit/<fichier>.py`), puis
-`just lint && just format-check`, puis commite (message sans directive de
-saut de CI). Un test qui échoue après ton changement : abandonne la branche
-sans pousser et rends le verdict « échec ».
+`mise exec -- just lint && mise exec -- just format-check`, puis commite
+(message sans directive de saut de CI). Si la convergence, le test ou le
+lint échoue, lis la première erreur et corrige une fois dans le périmètre,
+relance les contrôles sur le diff final ; un échec persistant interdit le
+push et donne le verdict « échec » (commande, code retour et première cause
+expurgée). Ne contourne pas mise, les hooks ni le test rouge puis vert.
 
 Ne lance ni `git push` ni `gh pr create` toi-même. Écris le corps de PR dans
 un fichier **hors du clone**, à la racine (`pr-body.md`), en français, selon
@@ -129,13 +136,13 @@ rends le verdict « échec ».
 Ta réponse finale est livrée par le planificateur : n'envoie rien toi-même.
 En français, 8 lignes au plus, pour un humain qui lit sur son téléphone :
 
-```text
-🟢 **Sondes de fastapi-sample** : correctif proposé
-🔗 [PR 612](https://github.com/AlbanAndrieu/fastapi-sample/pull/612)
+Exemple de texte brut (les chiffres ci-dessous ne sont pas des preuves) :
+
+🟢 Sondes de fastapi-sample : correctif proposé
+🔗 https://github.com/AlbanAndrieu/fastapi-sample/pull/612
 📊 218 services sur 221 bien évalués (99 %)
 🟠 OpenSearch : affiché en panne alors qu'il répond
 🔧 La sonde accepte maintenant la réponse protégée par mot de passe
-```
 
 1. `🟢`, `🟠` ou `🔴`, le titre, puis le verdict en clair : correctif proposé,
    proposition précédente en attente de revue, rien à corriger, ou échec.
@@ -149,3 +156,14 @@ quelques mots>`. Aucun SHA, code d'état (`FAUSSE_ALERTE`, `NOT_RUN`), nom de
 fichier ni sortie brute : ces détails vont dans le corps de la PR.
 Jamais de merge ni de passage en Ready ; n'annonce aucune réussite non
 vérifiée.
+
+## Contrat de livraison Telegram — texte UTF-8 brut
+
+La réponse finale est une seule chaîne de texte humain non vide (1 à 8 lignes,
+1 600 caractères au plus), sans Markdown, HTML, JSON, balise text_markup, bloc
+de code, backticks, ni guillemets autour du message. Les liens sont des URL HTTPS
+brutes, sans syntaxe Markdown. Le planificateur livre le texte ; n'appelle pas
+l'outil message. N'envoie jamais NO_REPLY, FINAL, AUTOMATION_FAILED ou un
+code machine comme verdict. Si une commande ou le formatage échoue, commence
+par 🔴 Sondes de fastapi-sample : échec, suivi de la cause observée et des
+mesures non faites ; ne recopie jamais l'exemple ni ne prétends à un succès.
