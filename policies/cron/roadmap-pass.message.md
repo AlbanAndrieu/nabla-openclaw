@@ -12,6 +12,18 @@ N'annonce pas un appel, fais-le. Sur `EN_COURS`, relance exactement la même
 commande. Traite l'ITEM imposé, puis `pass-triage check` et `pass-triage report`
 selon la skill. Avant publication, clôture le code/documentation faisable
 du même item ; ne transforme pas un correctif réalisable en proposition.
+
+Avant de commiter des modifications de nabla-compose, exécute depuis le clone
+`AGENT_EXECUTION_MODE=offline mise run agent-fix` (convergence native des
+outils épinglés/CI), puis relis le diff et les fichiers générés ; ne conserve
+que le périmètre de l'ITEM autorisé. Pour fastapi-sample utilise
+`mise exec -- just format-changed`. La porte de publication reste
+`pass-triage check` sur le HEAD commité : si elle modifie encore le diff ou
+refuse le format, corrige, inspecte et commite les corrections autorisées,
+puis rejoue la porte au nouveau SHA. Une seconde tentative non convergente
+bloque la publication ; rapporte la commande, le code retour et la première
+cause réelle expurgée, pas seulement « format ». Aucun outil manquant ne
+justifie de sauter le contrôle.
 Recopie les faits et la sortie finale du script de ce tour, sans les recalculer,
 dans ce compte rendu Telegram en français, 8 lignes au plus, lisible sur un téléphone :
 

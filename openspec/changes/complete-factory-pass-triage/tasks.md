@@ -66,3 +66,9 @@ injectée par l'appelant, nécessaire seulement au raccordement.
   format-check rouge : rapport lisible indiquant l'échec, aucune publication.
   Contrôler NO_REPLY sur passe réellement silencieuse et aucune duplication.
   Reçu runtime : NOT_RUN (Gateway inaccessible depuis l'environnement offline).
+- [x] [CODE] Prévenir un format-check rouge évitable : les deux jobs appliquent
+  d'abord les formatteurs natifs sur le diff autorisé via mise, inspectent
+  les réécritures, puis rejouent les portes sur le SHA commité. En cas d'échec
+  persistant, publication interdite, commande/code retour et première cause
+  remontés sans secret. Vérification statique des consignes ; outils et
+  convergence réelle du devbox NOT_RUN.

@@ -101,11 +101,18 @@ Le verdict « rien à corriger » n'est permis qu'avec une justesse de 100 % et 
 ## 5. Publier en Draft
 
 Branche `openclaw/daily-<AAAAMMJJ>-<sujet-court>` depuis `origin/master`.
-`cd fastapi-sample && uv sync --frozen`, le test le plus proche
+`cd fastapi-sample && mise exec -- uv sync --frozen`, puis
+`mise exec -- just format-changed` avant tout commit. Ce formatteur natif
+applique les hooks CI sur le diff et vérifie leur convergence ; inspecte
+`git diff --stat` et le diff, conserve uniquement les fichiers autorisés.
+Lance ensuite le test le plus proche
 (`bash scripts/run-pytest-compact.sh tests/unit/<fichier>.py`), puis
-`just lint && just format-check`, puis commite (message sans directive de
-saut de CI). Un test qui échoue après ton changement : abandonne la branche
-sans pousser et rends le verdict « échec ».
+`mise exec -- just lint && mise exec -- just format-check`, puis commite
+(message sans directive de saut de CI). Si la convergence, le test ou le
+lint échoue, lis la première erreur et corrige une fois dans le périmètre,
+relance les contrôles sur le diff final ; un échec persistant interdit le
+push et donne le verdict « échec » (commande, code retour et première cause
+expurgée). Ne contourne pas mise, les hooks ni le test rouge puis vert.
 
 Ne lance ni `git push` ni `gh pr create` toi-même. Écris le corps de PR dans
 un fichier **hors du clone**, à la racine (`pr-body.md`), en français, selon

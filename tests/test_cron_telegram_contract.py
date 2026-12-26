@@ -19,6 +19,15 @@ class TelegramContract(unittest.TestCase):
                 self.assertNotIn("```text\n🟢", message)
                 self.assertNotIn("**Sondes de fastapi-sample**", message)
 
+    def test_format_fixes_precede_publication_gate(self):
+        roadmap = (ROOT / "policies/cron/roadmap-pass.message.md").read_text()
+        daily = (ROOT / "policies/cron/fastapi-sample-daily-improvement.message.md").read_text()
+        self.assertIn("AGENT_EXECUTION_MODE=offline mise run agent-fix", roadmap)
+        self.assertIn("mise exec -- just format-changed", roadmap)
+        self.assertLess(daily.index("mise exec -- just format-changed"), daily.index("mise exec -- just format-check"))
+        self.assertLess(daily.index("mise exec -- just format-check"), daily.index("pass-triage publish"))
+        self.assertIn("échec persistant interdit", daily)
+
     def test_triage_title_is_plain_and_contains_raw_url(self):
         # Exercise only the pure title instructions, not git, SSH or provider APIs.
         module = ast.parse((ROOT / "scripts/coder/devbox-pass-triage.py").read_text())
