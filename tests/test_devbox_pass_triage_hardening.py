@@ -423,11 +423,11 @@ class Flow(unittest.TestCase):
     def test_report_gives_the_telegram_title_with_repo_and_pr_link(self):
         # 20/12 : sur Telegram, « Correctifs testés localement, publication bloquée. », sans dépôt ni lien.
         self.run_triage('start')
-        self.assertIn('Titre Telegram : ⚠️ **fastapi-sample** : aucun changement\n', self.run_triage('report'))
+        self.assertIn('Titre Telegram : ⚠️ fastapi-sample : aucun changement\n', self.run_triage('report'))
         branch = json.loads((self.ws/'triage'/self.repo/'state.json').read_text())['branch']
         self.data(prs=[self.pr(branch, sha=self.git(self.clone, 'rev-parse', 'HEAD'))])
-        self.assertIn('Titre Telegram : ⚠️ **fastapi-sample** : aucun changement · '
-                      '[fastapi-sample#367](https://example.invalid/pr/367)', self.run_triage('report'))
+        self.assertIn('Titre Telegram : ⚠️ fastapi-sample : aucun changement · '
+                      'https://example.invalid/pr/367', self.run_triage('report'))
 
     def test_same_item_and_reserves_in_a_later_pass_is_a_one_line_repeat(self):
         # 20/12 : même item BB-03 et même blocage 403 republiés à 08:53 puis 11:48.
