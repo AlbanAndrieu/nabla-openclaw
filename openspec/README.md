@@ -54,6 +54,7 @@ Ordre et preuves : [roadmap canonique](../docs/roadmap.md). Les lots ci-dessous 
 | GOOGLE-01/02, FinOps Vercel, NET-01, CRYPTO-01 | [complete-gateway-collectors](changes/complete-gateway-collectors/tasks.md) |
 | H13, CRYPTO-01, audit sécurité quotidien | [complete-independent-security-audit](changes/complete-independent-security-audit/tasks.md) |
 | Traçage des passes, mesure SF-04 | [add-pass-tracing-subagents](changes/add-pass-tracing-subagents/tasks.md) |
+| CB-08/09 — CyberBench / SOAR simulé (P2/P3) | [add-cyberbench-response-review](changes/add-cyberbench-response-review/tasks.md) |
 | HP-11 / AISEC | [add-agent-injection-evaluation](changes/add-agent-injection-evaluation/tasks.md) |
 
 P1 6–9, SF-02, collecte quotidienne déjà reçue, et onboarding Google API/UI ne sont pas à rejouer ; le retrait historique Compose reste parqué. Aucun changement de priorité ni activation de la factory.
