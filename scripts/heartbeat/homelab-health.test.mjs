@@ -460,6 +460,17 @@ test("links: a « Budget dépassé » job points to LiteLLM, another failure doe
   assert.doesNotMatch(other, /LiteLLM/);
 });
 
+test("coder jobs: an empty budget is one readable line, whatever the number of jobs", () => {
+  const raw = "LLM request rejected: Budget has been exceeded! Key=openclaw-pass (sk-...xxxx) Current cost: 90.05, Max budget: 90.0 | 422";
+  const lines = failingCoderJobs([
+    { id: "a", name: "x", state: { consecutiveErrors: 2, lastError: raw } },
+    { id: "b", name: "y", state: { consecutiveErrors: 3, lastError: "autre texte", lastErrorReason: "billing" } },
+    { id: "c", name: "z", state: { consecutiveErrors: 2, lastError: "timeout" } }]);
+  assert.deepEqual(lines, [
+    ["coderjobs:c", "warn", "Job coder z en échec 2 fois de suite : timeout"],
+    ["coderjobs:budget", "warn", `Budget épuisé, jobs du coder en attente : x, y · [LiteLLM](${LITELLM_UI})`]]);
+});
+
 test("links: a coder job links to its policy file, like apply-cron-truenas.sh picks it", () => {
   const files = readdirSync(new URL("../../policies/cron/", import.meta.url))
     .filter((f) => f.endsWith(".message.md")).map((f) => f.replace(/\.message\.md$/, ""));

@@ -194,16 +194,25 @@ export function sandboxSyncRuns(entries, now) {
 // Enabled coder job whose last runs all failed. From 20 to 26/11 five jobs hit the
 // cron setup watchdog 5-6 nights in a row and only OpenClaw's own failure alerts
 // said so: the anomaly now stays open in the briefing until a run succeeds.
+// 25-28/12 : clé des passes vide pendant deux jours, neuf jobs répétaient chacun l'erreur brute de
+// LiteLLM (« LLM request rejected: … Key=… | 422 ») ; un budget vide tient désormais en une ligne.
+// « billing » : motif d'OpenClaw pour le code 402 que LiteLLM renvoie (nabla-compose, 28/12).
+const overBudget = ({ state }) => state.lastErrorReason === "billing" || /budget has been exceeded/i.test(state.lastError ?? "");
 export function failingCoderJobs(jobs) {
-  return jobs
-    .filter((job) => job.enabled !== false && job.state?.consecutiveErrors >= 2)
+  const failing = jobs.filter((job) => job.enabled !== false && job.state?.consecutiveErrors >= 2);
+  const waiting = failing.filter(overBudget);
+  const budget = waiting.length ? [["coderjobs:budget", "warn", `Budget épuisé, jobs du coder en attente : `
+    + `${waiting.map((job) => jobRef(job.name ?? job.id)).join(", ")} · [LiteLLM](${LITELLM_UI})`]] : [];
+  return failing
+    .filter((job) => !waiting.includes(job))
     .map((job) => {
       // Première phrase seulement : la suite des erreurs OpenClaw est un mode d'emploi (« Check your connection… »).
       const cause = String(job.state.lastError ?? "cause inconnue").split(/\n|(?<=\.)\s/)[0].trim().slice(0, 160);
       return [`coderjobs:${job.id}`, "warn", `Job coder ${jobRef(job.name ?? job.id)} en échec `
         + `${job.state.consecutiveErrors} fois de suite : ${cause}${/budget/i.test(cause) ? ` · [LiteLLM](${LITELLM_UI})` : ""}`
         + timeoutDiag(job, cause)];
-    });
+    })
+    .concat(budget);
 }
 
 // 23/12 : quatre timeouts de security-audit-daily (« last phase: model-call-started ») ont demandé

@@ -405,6 +405,9 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   une par heure), par exemple quand le budget de la clé est épuisé
   (`docs/cli/cron.md` d'OpenClaw 2026.10.7). Rien à configurer ;
   `failureAlert: false` sur un job la couperait.
+  « Cause: format » (25 au 28/12) désignait un budget vide : LiteLLM répondait 422, lu
+  comme une requête mal formée. nabla-compose passe ce refus en 402, affiché « Cause:
+  billing » ; le heartbeat le dit en français, en une ligne pour tous les jobs.
 - **Run « ok » sans outil** (23/11) : le collecteur du heartbeat lit
   l'historique (`node /app/openclaw.mjs cron runs --all --status ok --json`,
   lecture seule) et signale 🟠 le dernier run « ok » d'un job du coder qui a
