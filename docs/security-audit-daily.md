@@ -79,7 +79,7 @@ security-audit-daily` télécharge le binaire sur la workstation, vérifie son
 SHA-256 contre les pins du checkout `~/w/nabla-compose` (`NABLA_COMPOSE_DIR`),
 puis l'installe comme le runner dans `/home/coder/.local/opengrep/<version>/opengrep`
 (0755, remplacement atomique, sans montage ni egress nouveau). Le scan tourne
-avec un HOME temporaire, sans variable de proxy, `--metrics=off` et un délai de
+avec un HOME temporaire, sans variable de proxy et avec un délai de
 300 s ; avec `unshare -rn` si le conteneur l'autorise, sinon le réseau Docker
 `internal` sans proxy n'offre aucune route sortante (champ `network` du
 résumé). Le SARIF complet (`opengrep.sarif`) et `opengrep-leads.json` (au plus

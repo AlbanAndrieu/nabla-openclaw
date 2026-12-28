@@ -364,7 +364,7 @@ class DevboxSessions(unittest.TestCase):
 
     def test_image_ships_jq_and_gawk(self):
         # 28/11: mawk, Debian's default awk, formatted a bababou test's output differently.
-        for pkg in ("jq", "gawk"):
+        for pkg in ("jq", "gawk", "libatomic1"):
             with self.subTest(pkg=pkg):
                 self.assertRegex(Path(ROOT, mod.DOCKERFILE).read_text(), rf"install -y --no-install-recommends \\\n.* {pkg} ")
 

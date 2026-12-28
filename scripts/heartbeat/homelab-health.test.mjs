@@ -61,7 +61,18 @@ test("alerts name the exporter by its job, not its IP:port", async () => {
   const labels = { alertname: "NablaExporterTargetDown", instance: "172.17.0.24:9114", job: "opensearch", severity: "warning" };
   const get = async () => ({ data: { alerts: [{ state: "firing", labels }] } });
   assert.deepEqual(await checks.alerts(get), [["alerts:alertname=NablaExporterTargetDown,instance=172.17.0.24:9114,job=opensearch",
-    "warn", "Alerte NablaExporterTargetDown (opensearch)"]]);
+    "warn", "Mesures de opensearch absentes : leur collecteur ne répond plus"]]);
+});
+
+test("alerts: a sentence for a human, once per fact", async () => {
+  const alert = (alertname, extra, summary) => ({ state: "firing", labels: { alertname, severity: "warning", ...extra }, annotations: { summary } });
+  const alerts = await checks.alerts(async () => ({ data: { alerts: [
+    alert("RedisDown", { job: "redis" }, "Redis down"), alert("NablaServiceProbeFailing", { job: "gatus" }), alert("ResticBackupStale", {})] } }));
+  assert.deepEqual(alerts.map(([, , text]) => text), ["Alerte Redis down (redis)", "Un service surveillé ne répond plus",
+    "Sauvegarde de la Workstation : aucune réussite depuis plus de 26 h"]);
+  assert.equal(dropDuplicates(alerts).length, 3); // sans ligne plus précise, l'alerte reste
+  const precise = [["gatus:web_a", "warn", "a ne répond plus"], ["backup:Workstation:stale", "warn", "il y a 44 h"]];
+  assert.deepEqual(dropDuplicates([...alerts, ...precise]).map(([, , text]) => text), ["Alerte Redis down (redis)", "a ne répond plus", "il y a 44 h"]);
 });
 
 test("targets: planned exporters and alerted instances are not reported", async () => {
@@ -70,7 +81,7 @@ test("targets: planned exporters and alerted instances are not reported", async 
     target("jellyfin", { operational_state: "planned" }), target("haproxy"), target("opensearch"),
     { health: "up", labels: { job: "node", instance: "x" } }] } }
     : { data: { alerts: [{ labels: { instance: "172.17.0.24:10" } }] } });
-  assert.deepEqual(await checks.targets(get), [["targets:haproxy", "warn", "Cible Prometheus haproxy injoignable"]]);
+  assert.deepEqual(await checks.targets(get), [["targets:haproxy", "warn", "Mesures de haproxy absentes : Prometheus ne peut pas les lire"]]);
 });
 
 test("list lines: the last single item replaces its overflow line", () => {
@@ -146,9 +157,9 @@ test("docker: crashed, unhealthy and restarting containers only", () => {
     { Names: ["/loop"], State: "restarting", Status: "Restarting (1) 5 seconds ago" },
   ]);
   assert.deepEqual(found.map(([, , text]) => text), [
-    "Conteneur TrueNAS sync : arrêté (code 2)",
-    "Conteneur TrueNAS web : unhealthy",
-    "Conteneur TrueNAS loop : redémarre en boucle",
+    "Application TrueNAS sync : arrêté (code 2)",
+    "Application TrueNAS web : contrôle de santé en échec",
+    "Application TrueNAS loop : redémarre en boucle",
   ]);
 });
 

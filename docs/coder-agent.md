@@ -641,6 +641,16 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   cache) : le relais Astra ne rapporte plus de lecture de cache depuis le 22/12.
   Une PR de passe sortie de Draft met les passes du dépôt en attente (`PRECHECK : IDLE`)
   jusqu'à sa fusion : sinon chaque passe repartait de master et refaisait le même item.
+- **PR sortie de Draft pendant une passe (28/12)** : fastapi-sample#668 est passée en Ready
+  pendant la passe, et le correctif prouvé est resté sur une branche de sauvegarde. `report`
+  porte maintenant les commits sur une nouvelle branche `openclaw/roadmap-pass-*` et demande
+  une nouvelle Draft (`NOUVELLE_PR`). PR prête ou fusionnée : même SHA, la porte verte reste
+  valable. PR fermée sans fusion : seuls les commits de la passe sont rejoués sur master.
+  Limite : `agent-pr-guard.mjs` de nabla-site-alban refuse encore deux PR ouvertes sur les
+  mêmes fichiers ; la passe y reste bloquée et sauvegardée tant que l'ancienne est ouverte.
+- **Workstation éteinte (28/12)** : le LiteLLM de TrueNAS passe par celui de la Workstation.
+  `precheck` lit la sonde Gatus de l'hôte et répond `PRECHECK : IDLE (Workstation éteinte…)` :
+  plus d'alerte « Cause: server_error » en série. Gatus illisible : la passe part.
 - **Reprise par Claude (22/12)** : reprendre 13 passes non publiées a coûté 364 appels
   d'outils. La plupart servaient à retrouver l'item, le motif du blocage et l'état de la porte.
   Désormais, chaque sauvegarde poussée par `report` porte une fiche de reprise : trailers

@@ -86,10 +86,10 @@ export function dockerAnomalies(containers) {
     const code = /^Exited \((\d+)\)/.exec(Status)?.[1];
     const reason = State === "restarting" ? "redémarre en boucle"
       : State === "dead" ? "mort"
-      : Health?.Status === "unhealthy" || /\(unhealthy\)/.test(Status) ? "unhealthy"
+      : Health?.Status === "unhealthy" || /\(unhealthy\)/.test(Status) ? "contrôle de santé en échec"
       : State === "exited" && code !== "0" ? `arrêté (code ${code ?? "?"})`
       : null;
-    return reason ? [[`docker:${name}`, "warn", `Conteneur TrueNAS ${name} : ${reason}`]] : [];
+    return reason ? [[`docker:${name}`, "warn", `Application TrueNAS ${name.replace(/^ix-/, "")} : ${reason}`]] : [];
   });
 }
 
@@ -233,7 +233,13 @@ const openclawCli = (args) => promisify(execFile)(process.execPath, [OPENCLAW_CL
 });
 
 // 24/12 : trois lignes « Alerte LiteLLMKeyBudgetLow » identiques, sans dire quelle clé était en cause.
-const BUDGET_ALERTS = {
+// 28/12 : les autres noms de règle ne disaient rien non plus à un lecteur ; sans phrase ici, le résumé de la règle.
+const ALERT_TEXT = {
+  NablaExporterTargetDown: (l) => `Mesures de ${l.job} absentes : leur collecteur ne répond plus`,
+  NablaServiceProbeFailing: () => "Un service surveillé ne répond plus",
+  NablaManyProbesFailing: () => "Plusieurs services surveillés ne répondent plus",
+  NablaCoreServiceDown: () => "Un service essentiel ne répond plus",
+  ResticBackupStale: () => "Sauvegarde de la Workstation : aucune réussite depuis plus de 26 h",
   LiteLLMKeyBudgetLow: (l) => `Budget presque épuisé : clé ${l.api_key_alias}, moins de 20 % restant`,
   LiteLLMKeyBudgetExhausted: (l) => `Budget épuisé : clé ${l.api_key_alias}, ses requêtes sont refusées`,
   LiteLLMRouteBudgetLow: (l) => `Budget presque épuisé : modèle ${l.requested_model}, sur 7 jours glissants`,
@@ -247,6 +253,9 @@ const CODER_ALIASES = new Set(["openclaw-pass", "openclaw-coder"]);
 export function dropDuplicates(current) {
   const keys = new Set(current.map(([key]) => key));
   return current.filter(([key]) => {
+    // Le service en panne et l'âge de la sauvegarde ont déjà leur ligne, plus précise que l'alerte.
+    if (/^alerts:alertname=Nabla(ServiceProbeFailing|ManyProbesFailing)(,|$)/.test(key)) return !current.some(([k]) => k.startsWith("gatus:"));
+    if (/^alerts:alertname=ResticBackupStale(,|$)/.test(key)) return !current.some(([k]) => k.startsWith("backup:Workstation:"));
     if (key === "coderbudget:high") return !keys.has("coderbudget:exhausted");
     if (!/^alerts:alertname=LiteLLM(Key|Route)Budget(Low|Exhausted),/.test(key)) return true;
     if (key.includes("BudgetLow,") && keys.has(key.replace("BudgetLow,", "BudgetExhausted,"))) return false;
@@ -263,13 +272,13 @@ export const checks = {
     const { data } = await get(`${PROM}/api/v1/alerts`);
     return data.alerts
       .filter((a) => a.state === "firing" && a.labels.severity !== "info")
-      .map(({ labels }) => {
+      .map(({ labels, annotations }) => {
         const id = Object.entries(labels).filter(([k]) => k !== "severity").sort()
           .map(([k, v]) => `${k}=${v}`).join(",");
         // The job names the exporter or service; the instance is only an IP:port.
         const where = [labels.job ?? labels.instance, labels.mountpoint].filter(Boolean).join(" ");
         return [`alerts:${id}`, labels.severity === "critical" ? "crit" : "warn",
-          BUDGET_ALERTS[labels.alertname]?.(labels) ?? `Alerte ${labels.alertname}${where ? ` (${where})` : ""}`];
+          ALERT_TEXT[labels.alertname]?.(labels) ?? `Alerte ${annotations?.summary ?? labels.alertname}${where ? ` (${where})` : ""}`];
       });
   },
   async targets(get) {
@@ -279,7 +288,7 @@ export const checks = {
     return targets.activeTargets
       // Exporters of apps not deployed yet (nabla-compose `operational_state: planned`) are expected down.
       .filter((t) => t.health !== "up" && t.labels.operational_state !== "planned" && !alerted.has(t.labels.instance))
-      .map((t) => [`targets:${t.labels.job}`, "warn", `Cible Prometheus ${t.labels.job} injoignable`]);
+      .map((t) => [`targets:${t.labels.job}`, "warn", `Mesures de ${t.labels.job} absentes : Prometheus ne peut pas les lire`]);
   },
   async hosts(get) {
     const out = [];
@@ -316,7 +325,7 @@ export const checks = {
   async gatus(get) {
     const endpoints = await get(`http://${TRUENAS}:8085/api/v1/endpoints/statuses?page=1&pageSize=500`);
     return endpoints.filter((e) => e.results?.length && !e.results.at(-1).success)
-      .map((e) => [`gatus:${e.key}`, "warn", `Sonde Gatus ${e.group ? `${e.group}/` : ""}${e.name} en échec`]);
+      .map((e) => [`gatus:${e.key}`, "warn", `${e.name} ne répond plus`]);
   },
   async docker(get) {
     // The read-only proxy publishes no host port since 10/11: reached on the docker-proxy network.

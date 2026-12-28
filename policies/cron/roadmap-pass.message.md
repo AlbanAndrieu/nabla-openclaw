@@ -30,12 +30,16 @@ dans ce compte rendu Telegram en français, 8 lignes au plus, lisible sur un té
 1. la ligne `Titre Telegram :` du script, sans ce préfixe (icône, dépôt, résultat, lien de PR) ;
 2. `Pourquoi :` l'item et la raison de ce choix, en une phrase ;
 3. `Bloqué par :` la cause d'un blocage en quelques mots (par exemple « proxy 403 sur nodejs.org »), sinon rien ;
-4. `Vérifié :` état code et tests, et la vérification du code en une phrase
-   (hors ligne = sans recette matérielle ni déploiement) ;
+4. `Vérifié :` ce qui a été testé et le résultat, en une phrase de mots courants
+   (par exemple « 21 tests verts, rien de déployé ») ;
 5. `Reste :` au plus 3 suites non exécutées, chacune avec raison et responsable.
 
 Si le script donne une ligne `RÉPÉTITION :`, ta réponse tient en une ligne :
 le titre, puis « même cause depuis <heure de la ligne RÉPÉTITION> ».
+Écris pour quelqu'un qui n'a pas suivi la passe : aucun code interne
+(`CODED`, `TESTED`, `PASS`, `FAIL`, `NOT_RUN`, `L2`, `L3`, `HEAD`, nom de porte) ;
+dis plutôt « tests verts », « contrôle complet en échec », « pas encore déployé ».
+Une ligne `NOUVELLE_PR` du script se dit « suite de #<numéro>, publiée à part ».
 SHA, commits, compteurs et réserves détaillées vont dans le corps de la PR,
 jamais sur Telegram, ni dans un bloc de code (```) : Telegram l'afficherait
 avec une étiquette « Plain text » (20/12). Si le script donne une sortie finale

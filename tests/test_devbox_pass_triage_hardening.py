@@ -1,4 +1,6 @@
 """Hermetic regression tests; never contact GitHub, LAN or a real model."""
+import functools
+import http.server
 import importlib.util
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -23,6 +26,8 @@ p = Path(os.environ['FAKE']); d=json.loads((p/'gh.json').read_text()); a=sys.arg
 if a[:2]==['pr','list']:
     if d.get('pr_fail'): sys.exit(1)
     print(json.dumps(d['prs']))
+elif a[:2]==['pr','view'] and 'pr_view' in d:
+    print(json.dumps(d['pr_view']))
 elif a[:2]==['run','list']:
     if d.get('ci_fail'): sys.exit(1)
     print(json.dumps(d['runs']))
@@ -51,6 +56,9 @@ if name=='just' or name=='npm' and 'test:unit' in args:
 sys.exit(0)
 '''
 
+class QuietFiles(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args): pass
+
 class Flow(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -62,7 +70,7 @@ class Flow(unittest.TestCase):
         (d/'gitconfig').touch()
         self.env={**os.environ,'PATH':str(self.bin)+':'+os.environ['PATH'],'FAKE':str(self.fake),
                   'CLONE_REPO':str(self.bin/'clone-repo'),'PASS_TRIAGE_WAIT':'0.3',
-                  'PASS_TRIAGE_PROMETHEUS':'http://127.0.0.1:9','GIT_CONFIG_GLOBAL':str(d/'gitconfig'),
+                  'PASS_TRIAGE_PROMETHEUS':'http://127.0.0.1:9','PASS_TRIAGE_GATUS':'http://127.0.0.1:9','GIT_CONFIG_GLOBAL':str(d/'gitconfig'),
                   'PASS_TRIAGE_STATE':str(d/'state'),'PASS_TRIAGE_BUDGET':str(d/'budget.json'),
                   'PASS_TRIAGE_SANDBOXES':str(d/'sandboxes'),'PASS_TRIAGE_REMOTE':str(self.fake/'origin.git'),
                   'GIT_CONFIG_NOSYSTEM':'1','GIT_AUTHOR_NAME':'fixture','GIT_AUTHOR_EMAIL':'fixture@example.invalid',
@@ -161,6 +169,61 @@ class Flow(unittest.TestCase):
         self.commit(); self.assertIn('Porte : PASS',self.run_triage('check'))
         out=self.run_triage('report'); self.assertIn(f'git push -u origin {branch}',out)
         self.assertNotIn('arbre non propre ou branche non autorisée',out)
+
+    def leave_draft(self, state, delivered=False, draft=False):
+        """Passe qui reprend la Draft #367, commite, puis voit la PR changer d'état avant sa publication."""
+        old='docs/lot-20261227'
+        self.git(self.src,'switch','-q','-C',old,'master'); (self.src/'lot.js').write_text('const lot = 1;\n')
+        self.git(self.src,'add','lot.js'); self.git(self.src,'commit','-qm','feat: lot du propriétaire')
+        head=self.git(self.src,'rev-parse','HEAD'); self.git(self.src,'push','-q',str(self.fake/'origin.git'),old)
+        files=[{'path':'docs/engineering-roadmap.md'},{'path':'app.js'}]
+        self.data(prs=[self.pr(old,sha=head,files=files)])
+        self.assertIn('Draft #367 reprise',self.run_triage('start'))
+        self.commit(); self.assertIn('Porte : PASS',self.run_triage('check'))
+        sha=self.git(self.clone,'rev-parse','HEAD')
+        self.data(prs=[self.pr(old,sha=head,files=files,isDraft=draft)] if state=='OPEN' else [],
+                  pr_view={'state':state,'isDraft':draft,'commits':[{'oid':head}]+[{'oid':sha}]*delivered})
+        return old, sha, self.run_triage('report')
+
+    def test_ready_pr_is_followed_by_a_new_draft(self):
+        # 28/12 : fastapi-sample #668 passée en Ready pendant la passe, correctif prouvé jamais publié.
+        old, sha, out = self.leave_draft('OPEN')
+        branch=self.git(self.clone,'branch','--show-current')
+        self.assertTrue(branch.startswith('openclaw/roadmap-pass-')); self.assertNotEqual(branch,old)
+        self.assertEqual(self.git(self.clone,'rev-parse','HEAD'),sha)  # même SHA : la porte déjà verte reste valable
+        self.assertIn(f'git push -u origin {branch} ; puis gh pr create --draft --base master',out)
+        self.assertIn("NOUVELLE_PR : la PR #367 n'est plus en Draft",out)
+        self.assertNotIn('PR concurrente',out); self.assertNotIn('SAUVEGARDE',out)
+        self.assertIn(f'git push -u origin {branch} ;',self.run_triage('report'))  # rejouable, une seule branche
+        self.git(self.clone,'push','-q','origin',branch)
+        out=self.run_triage('report'); self.assertIn('PR_DRAFT_À_CRÉER',out); self.assertIn('NOUVELLE_PR',out)
+
+    def test_closed_pr_keeps_only_the_commits_of_the_pass(self):
+        _, sha, out = self.leave_draft('CLOSED')
+        self.assertIn('a été fermée sans fusion',out); self.assertIn('pass-triage check fastapi-sample, puis report',out)
+        self.assertNotIn('PUBLICATION_AUTORISÉE',out)
+        self.assertNotEqual(self.git(self.clone,'rev-parse','HEAD'),sha)
+        self.assertFalse((self.clone/'lot.js').exists())  # le travail refusé ne revient pas
+        self.assertIn('Porte : PASS',self.run_triage('check'))
+        self.assertIn('PUBLICATION_AUTORISÉE',self.run_triage('report'))
+
+    def test_merged_pr_is_followed_from_the_new_master(self):
+        self.leave_draft('MERGED')
+        self.advance_master('lot.js','const lot = 1;\n','feat: lot du propriétaire (#367)')  # fusion squash
+        self.assertIn('BASE_AVANCÉE',self.run_triage('report'))
+        self.assertIn('Porte : PASS',self.run_triage('check'))
+        out=self.run_triage('report'); self.assertIn('PUBLICATION_AUTORISÉE',out); self.assertIn('est déjà fusionnée',out)
+        self.assertEqual(self.git(self.clone,'diff','--name-only','origin/master','HEAD'),'app.js')
+
+    def stays(self, *args):
+        old, _, out = self.leave_draft(*args)
+        self.assertEqual(self.git(self.clone,'branch','--show-current'),old); self.assertNotIn('NOUVELLE_PR',out)
+
+    def test_draft_keeps_its_branch(self):
+        self.stays('OPEN',False,True)
+
+    def test_commits_already_delivered_open_no_second_pr(self):
+        self.stays('MERGED',True)
 
     def test_owner_ready_pr_does_not_block_a_new_branch(self):
         # 10-11/12 : la #565 Ready du propriétaire bloquait toutes les passes nabla-compose.
@@ -497,6 +560,20 @@ class Flow(unittest.TestCase):
         self.assertIn('FIRE (aucune passe à vide', self.precheck())
         self.budget(89, at=int(time.time()) - 4 * 3600)  # budget périmé : le doute lance la passe
         self.assertIn('FIRE (aucune passe à vide', self.precheck())
+
+    def test_workstation_off_idles_until_it_is_back(self):
+        # 28/12 : Workstation éteinte jusqu'à 20:02, cinq passes de suite en « server_error ».
+        page=self.fake/'api/v1/endpoints'; page.mkdir(parents=True)
+        server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(QuietFiles,directory=str(self.fake)))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        self.env['PASS_TRIAGE_GATUS']=f'http://127.0.0.1:{server.server_port}'
+        for results, expected in (([False,False],'IDLE (Workstation éteinte'),([False,True],'FIRE'),([],'FIRE')):
+            (page/'statuses').write_text(json.dumps([{'key':'ai_litellm','results':[{'success':False}]},
+                {'key':'infrastructure_workstation-node-exporter','results':[{'success':ok} for ok in results]}]))
+            self.assertIn('PRECHECK : '+expected,self.precheck())
+        (page/'statuses').write_text('panne')
+        self.assertIn('PRECHECK : FIRE',self.precheck())
 
     def test_exhausted_pass_route_idles_instead_of_a_local_fallback(self):
         # 22/12 : Astra à 121/120 USD sur 7 j, passes servies par bonsai-2:9b local, « aucun changement ».
