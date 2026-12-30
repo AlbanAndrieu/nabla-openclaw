@@ -5,7 +5,7 @@
 # before the contract becomes "active" (just devbox-pin).
 ARG PYTHON_IMAGE=python:3.13-slim-trixie
 FROM ${PYTHON_IMAGE}
-LABEL name="openclaw-devbox" version="0.2.0"
+LABEL name="openclaw-devbox" version="0.2.1"
 
 # Debian trixie packages: sshd, the SSH sandbox bridge contract
 # (/bin/sh, python3, GNU stat/readlink, tar) and the repositories' toolchain
@@ -27,8 +27,8 @@ RUN apt-get update \
 # Node 24 and npm 12 for nabla-site-alban/-bababou (engines: node >=24.22.1 <25,
 # npm >=12.2 <13; Debian ships node 20 without npm). Both pinned by SHA-256;
 # npm is installed from its verified tarball, without registry access or scripts.
-ARG NODE_VERSION=24.22.3
-ARG NODE_SHA256=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 ARG NPM_VERSION=12.2.2
 ARG NPM_SHA256=07fecbf753e2c3bc10ebeb3e9ed8738f6a0cc1292998b79e2e9f1dd2a5525e0c
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
