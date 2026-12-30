@@ -416,6 +416,17 @@ def git(clone, *args):
 
 
 def gh_json(clone, *args):
+    fields = args[-1].split(",")
+    if args[:2] == ("pr", "list") and "statusCheckRollup" in fields and "mergeStateStatus" in fields:
+        # GitHub coupe GraphQL à 10 s : avec 77 PR ouvertes (30/12), contrôles et fusionnabilité
+        # ensemble rendaient 502/504 et arrêtaient la passe. Deux requêtes, jointes sur le même SHA.
+        fields.remove("statusCheckRollup")
+        prs = gh_json(clone, *args[:-1], ",".join(fields))
+        checks = gh_json(clone, *args[:-1], "number,headRefOid,statusCheckRollup")
+        if prs is None or checks is None:
+            return None
+        rollup = {(c["number"], c.get("headRefOid")): c.get("statusCheckRollup") for c in checks}
+        return [{**p, "statusCheckRollup": rollup[key]} for p in prs if (key := (p["number"], p.get("headRefOid"))) in rollup]
     code, out = run(["gh", *args], clone, 20)
     try:
         return json.loads(out) if code == 0 else None
