@@ -198,7 +198,7 @@ class DevboxContract(unittest.TestCase):
         self.assertEqual(mod.violations(self.root), ["build_downloads_verified"])
 
     def test_unpinned_build_checksum_is_a_violation(self):
-        self.edit(mod.DOCKERFILE, "ARG NODE_SHA256=4f2b", "ARG NODE_SHA256=latest4f2b")
+        self.edit(mod.DOCKERFILE, "ARG NODE_SHA256=e18f", "ARG NODE_SHA256=lateste18f")
         self.assertEqual(mod.violations(self.root), ["build_downloads_verified"])
 
     def test_catalog_status_must_follow_the_contract(self):
