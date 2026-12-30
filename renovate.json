@@ -1,0 +1,79 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests"
+  ],
+  "enabledManagers": [
+    "docker-compose",
+    "dockerfile",
+    "github-actions",
+    "npm"
+  ],
+  "timezone": "Europe/Paris",
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "minimumReleaseAge": "7 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "automerge": false,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "ignoreTests": false,
+  "packageRules": [
+    {
+      "description": "Routine tooling patch and minor only",
+      "matchManagers": [
+        "npm",
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "automerge": true
+    },
+    {
+      "description": "Locally built image tags are not registry dependencies",
+      "matchPackageNames": [
+        "openclaw-sandbox",
+        "nabla/openclaw-devbox",
+        "nabla/openclaw-devbox-egress"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Gateway image and target contract in the same reviewed PR",
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchFileNames": [
+        "deploy/truenas/compose.yml"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/openclaw/openclaw"
+      ],
+      "automerge": false,
+      "postUpgradeTasks": {
+        "executionMode": "branch",
+        "commands": [
+          "uv run --no-project --python 3.12 python3 scripts/sync-gateway-image.py",
+          "uv run --no-project --python 3.12 python3 scripts/sync-gateway-image.py --check"
+        ],
+        "fileFilters": [
+          "deploy/truenas/target-contract.json"
+        ],
+        "installTools": {
+          "uv": {}
+        }
+      }
+    },
+    {
+      "description": "Review breaking updates manually",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "dependencyDashboardApproval": true
+    }
+  ]
+}

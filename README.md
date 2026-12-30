@@ -213,3 +213,14 @@ aucune mutation des agents, ni appel LLM pendant la préparation.
 seront retirés qu'après parité des contrôles et document de rollback.
 
 Voir [roadmap priorisée](docs/roadmap.md) et [plan de migration](docs/migration.md).
+
+### Mises à jour du Gateway par Renovate
+
+Le runner Renovate sur `master` maintient le tag et le digest de l'image
+officielle. Son `postUpgradeTasks` synchronise `target-contract.json` et
+vérifie la parité avant le commit. Les images construites localement et les
+versions des outils avec SHA-256 explicite ne sont pas modifiées à l'aveugle.
+Les mises à jour du Gateway restent à revue manuelle : une date de release
+n'est pas une garantie SemVer et aucun déploiement n'est déclenché ici.
+Après fusion, le superprojet `nabla-compose` doit avancer son gitlink
+`apps/openclaw` et régénérer les quatre projections du catalogue V2.

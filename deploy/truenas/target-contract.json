@@ -18,7 +18,7 @@
     "network_policy": "host_loopback_publish_litellm_network_egress_unrestricted",
     "gateway_bind": "container_lan_host_loopback_only",
     "image": "ghcr.io/openclaw/openclaw:2026.12.24",
-    "image_provenance": "ghcr_official_slsa_attested",
+    "image_provenance": "ghcr_official_digest_pinned_unverified",
     "compose": "deploy/truenas/compose.yml",
     "seed_config": "deploy/truenas/openclaw.json",
     "secrets_file": "/mnt/cpool/secrets/runtime/openclaw/gateway.env",
