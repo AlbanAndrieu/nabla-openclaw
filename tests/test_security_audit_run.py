@@ -202,14 +202,16 @@ class AuditRun(unittest.TestCase):
         for leads, expected in (({"status": "OPENGREP_FAILED", "reason": "scan_failed"}, "en panne"),
                                 ({"status": "OPENGREP_FAILED", "reason": "pin_mismatch"}, "refusé"),
                                 ({"status": "OPENGREP_NOT_PROVISIONED"}, "non installé"),
-                                ({"status": "OPENGREP_OK", "total": 4}, "4 indice(s)")):
+                                ({"status": "OPENGREP_OK", "total": 4}, "4 indices remontés")):
             (run / "opengrep-leads.json").unlink(missing_ok=True)
             audit.write_json(run / "opengrep-leads.json", leads)
             text = audit.telegram(self.root, summary)
             self.assertIn(expected, text)
             self.assertNotRegex(text, r"[0-9a-f]{40}|OPENGREP_|needs_validation")
+        self.assertIn("🔎 1 point suspect à confirmer", text)
+        self.assertNotIn("(s)", text)
         self.assertTrue(text.startswith("🟠 **Audit de sécurité · [nabla-compose]"))
-        self.assertIn("5 zone(s) de code relue(s) sur 6, 1 reportée(s)", text)
+        self.assertIn("5 zones de code relues sur 6, 1 reportée à une prochaine nuit", text)
         clean = audit.telegram(self.root, {**summary, "repo": "fastapi-sample", "needs_validation_findings": 0})
         self.assertTrue(clean.startswith("🟢"))
         self.assertIn("résultat illisible", clean)
@@ -347,8 +349,9 @@ class AuditRun(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 1)
             self.assertEqual(kw["cwd"], self.target)
             self.assertNotIn("HTTPS_PROXY", kw["env"])
-            for flag in ("--metrics=off", "--disable-version-check", "--no-rewrite-rule-ids", "--sarif"):
+            for flag in ("--no-rewrite-rule-ids", "--sarif"):
                 self.assertIn(flag, cmd)
+            self.assertNotIn("--metrics=off", cmd)  # refusée par OpenGrep 2.1.0 : code 2, aucun indice
             out = Path(cmd[cmd.index("--output") + 1])
             out.write_text(json.dumps({"runs": [{"results": results}]}))
             return subprocess.CompletedProcess(cmd, 1)

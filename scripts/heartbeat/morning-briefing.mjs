@@ -39,12 +39,12 @@ function compact(items) {
   // A down exporter fires once per target: one line per alert name.
   for (const [title, group] of alerts) {
     rest.push(group.length < 2 ? group[0] : { sev: group.some((g) => g.sev === "crit") ? "crit" : "warn",
-      text: `${title} : ${group.map((g) => /\((.*)\)$/.exec(g.text)?.[1] ?? "?").join(", ")}` });
+      text: [title, group.flatMap((g) => /\((.*)\)$/.exec(g.text)?.[1] ?? []).join(", ")].filter(Boolean).join(" : ") });
   }
   // Many failing probes are usually undeployed apps: one line instead of one each.
   if (probes.length > 3) {
-    const names = probes.map((p) => p.text.replace(/^Sonde Gatus | en échec$/g, ""));
-    rest.push({ sev: "warn", text: `${probes.length} sondes Gatus en échec : ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}` });
+    const names = probes.map((p) => p.text.replace(/ ne répond plus$/, ""));
+    rest.push({ sev: "warn", text: `${probes.length} services ne répondent plus : ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}` });
   } else rest.push(...probes);
   return rest;
 }

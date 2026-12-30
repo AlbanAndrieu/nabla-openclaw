@@ -9,13 +9,13 @@ test("external text loses gog markers and cannot fake the block end", () => {
 });
 
 test("infra: counts, Workstation first, failing Gatus probes on one line", () => {
-  const probes = ["a", "b", "c", "d"].map((n) => [`gatus:${n}`, "warn", `Sonde Gatus apps/${n} en échec`]);
+  const probes = ["a", "b", "c", "d"].map((n) => [`gatus:${n}`, "warn", `${n} ne répond plus`]);
   const lines = infraLines([["hosts:Workstation:metrics", "unknown", "Workstation : CPU, RAM et disque non collectés par Prometheus"],
     ["smart:x", "crit", "Disque sda : SMART en échec (Scrutiny)"], ...probes]);
   assert.deepEqual(lines, ["🔴 1 critique · 🟠 1 à surveiller · ⚪ 1 non vérifiée",
     "Workstation :", "⚪ Workstation : CPU, RAM et disque non collectés par Prometheus",
     "TrueNAS et services :", "🔴 Disque sda : SMART en échec (Scrutiny)",
-    "🟠 4 sondes Gatus en échec : apps/a, apps/b, apps/c, apps/d",
+    "🟠 4 services ne répondent plus : a, b, c, d",
     "🔗 [Grafana](https://grafana.albandrieu.com) · [Scrutiny](https://scrutiny.albandrieu.com) · [Gatus](https://gatus.albandrieu.com)"]);
   assert.deepEqual(infraLines([]), ["✅ RAS"]);
 });
@@ -24,11 +24,14 @@ test("infra: one line per alert name, hosts without anomaly omitted", () => {
   const down = (job) => [`alerts:alertname=NablaExporterTargetDown,instance=172.17.0.24:1,job=${job}`, "warn",
     `Alerte NablaExporterTargetDown (${job})`];
   assert.deepEqual(infraLines([down("opensearch"), down("haproxy"),
+    // Même phrase sans précision entre parenthèses : une ligne, sans « ?, ? » (28/12).
+    ...["x", "y"].map((n) => [`alerts:alertname=NablaCoreServiceDown,name=${n}`, "warn", "Un service essentiel ne répond plus"]),
     ["alerts:alertname=NodeDown,instance=172.17.0.57:9100", "crit", "Alerte NodeDown (workstation_node)"]]), [
-    "🔴 1 critique · 🟠 1 à surveiller",
+    "🔴 1 critique · 🟠 2 à surveiller",
     "Workstation :", "🔴 Alerte NodeDown (workstation_node)",
-    "TrueNAS et services :", "🟠 Alerte NablaExporterTargetDown : opensearch, haproxy",
+    "TrueNAS et services :", "🟠 Alerte NablaExporterTargetDown : opensearch, haproxy", "🟠 Un service essentiel ne répond plus",
     "🔗 [NablaExporterTargetDown](https://prometheus.albandrieu.com/alerts?search=NablaExporterTargetDown)"
+      + " · [NablaCoreServiceDown](https://prometheus.albandrieu.com/alerts?search=NablaCoreServiceDown)"
       + " · [NodeDown](https://prometheus.albandrieu.com/alerts?search=NodeDown)"]);
 });
 

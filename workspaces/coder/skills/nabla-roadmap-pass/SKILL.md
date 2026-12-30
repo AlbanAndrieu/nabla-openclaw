@@ -207,7 +207,10 @@ Exécute uniquement la publication autorisée par le script, conformément aux
 hooks du dépôt. Après le push, relance `report` : `PR_DRAFT_À_CRÉER` impose d'ouvrir la
 Draft avec la commande donnée avant le compte rendu ; une branche poussée sans PR
 n'est pas une publication. Un blocage de publication conserve les commits locaux ; ne
-crée pas une autre PR. Le moteur reprend la Draft compatible et la
+crée pas une autre PR de toi-même. Seule exception, décidée par le moteur : la PR reprise
+n'est plus une Draft ouverte (passée en Ready, fusionnée ou fermée). `report` porte alors
+les commits sur une nouvelle branche et donne `NOUVELLE_PR` ; suis ses commandes et
+recopie sa phrase « Fait suite à #… » dans le corps. Le moteur reprend la Draft compatible et la
 synchronise avec master par un merge que `report` fait publier en
 fast-forward. PR Draft existante d'abord, un seul lot, jamais de
 push sur `master`, force, merge de PR, Ready ou bypass de gate.

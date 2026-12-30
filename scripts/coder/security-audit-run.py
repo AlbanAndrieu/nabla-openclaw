@@ -217,10 +217,10 @@ def scan(run, binary, rules_data, target, scopes):
         (tmp / "rules.yml").write_bytes(rules_data)
         sarif_tmp = tmp / "opengrep.sarif"
         cmd = [str(binary), "scan", "--config", str(tmp / "rules.yml"), "--sarif",
-               "--output", str(sarif_tmp), "--metrics=off", "--disable-version-check",
-               "--no-rewrite-rule-ids", *scopes]
+               "--output", str(sarif_tmp), "--no-rewrite-rule-ids", *scopes]
         if network == "netns":
             cmd = ["unshare", "-rn", *cmd]
+        # OpenGrep 2.1.0 a retiré `--metrics` : l'option arrêtait chaque scan avant l'analyse (22/12 au 28/12).
         # HOME temporaire, aucune variable de proxy : sans proxy, le réseau Docker
         # internal de la devbox n'a pas de route vers l'extérieur.
         proc = subprocess.run(cmd, cwd=target, stdin=subprocess.DEVNULL,
@@ -475,6 +475,10 @@ OPENGREP_TEXT = {"OPENGREP_NOT_PROVISIONED": "⚪ Scanner OpenGrep non installé
                  "scan_failed": "🟠 Scanner OpenGrep en panne : revue faite sans ses indices"}
 
 
+def count(n, one, many):
+    return f"{n} {many if n > 1 else one}"
+
+
 def telegram(root, summary):
     """Compte rendu pour un humain : ni SHA, ni code d'état, ni contenu de constat."""
     repo, units = summary["repo"], summary["coverage_units"]
@@ -482,7 +486,7 @@ def telegram(root, summary):
     try:
         leads = json.loads(read_file(root / repo / f"run-{summary['date']}" / "opengrep-leads.json"))
         if leads["status"] == "OPENGREP_OK":
-            scan = f"✅ Scanner OpenGrep : {leads['total']} indice(s) remonté(s)"
+            scan = f"✅ Scanner OpenGrep : {count(leads['total'], 'indice remonté', 'indices remontés')}"
         else:
             scan = OPENGREP_TEXT[leads.get("reason") or leads["status"]]
     except (ValueError, OSError, KeyError, TypeError):
@@ -490,10 +494,11 @@ def telegram(root, summary):
     day = dt.date.fromisoformat(summary["date"]).strftime("%d/%m")
     return "\n".join([
         f"{'🟠' if doubts else '🟢'} **Audit de sécurité · [{repo}](https://github.com/AlbanAndrieu/{repo})** · {day}",
-        f"🔎 {doubts} point(s) suspect(s) à confirmer" if doubts else "🔎 Aucun point suspect relevé (revue partielle, pas une garantie)",
-        f"📂 {units - deferred} zone(s) de code relue(s) sur {units}" + (f", {deferred} reportée(s)" if deferred else ""),
+        f"🔎 {count(doubts, 'point suspect', 'points suspects')} à confirmer" if doubts else "🔎 Aucun point suspect relevé (revue partielle, pas une garantie)",
+        f"📂 {count(units - deferred, 'zone de code relue', 'zones de code relues')} sur {units}"
+        + (f", {count(deferred, 'reportée', 'reportées')} à une prochaine nuit" if deferred else ""),
         scan,
-        *(["👉 À relire dans DefectDojo, où ils arrivent comme « non vérifiés »"] if doubts else []),
+        *(["👉 À toi : les relire dans DefectDojo, au statut « non vérifié »"] if doubts else []),
     ])
 
 

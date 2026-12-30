@@ -84,6 +84,7 @@ GATE_TIMEOUT = 900
 TEST_TIMEOUT = 110
 CLONE_REPO = os.environ.get("CLONE_REPO", "/home/coder/bin/clone-repo")
 PROMETHEUS = os.environ.get("PASS_TRIAGE_PROMETHEUS", "http://172.17.0.24:9090")
+GATUS = os.environ.get("PASS_TRIAGE_GATUS", "http://172.17.0.24:8085")
 RED_CI = {"failure", "startup_failure", "timed_out", "action_required", "cancelled", "stale"}
 RED_CHECK = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
 SKIPPED_CI = {"skipped", "neutral"}
@@ -639,6 +640,54 @@ def taken_tasks(clone, base, prs):
     return sorted(taken)
 
 
+def free_branch(clone, today, prefix):
+    """(nom, erreur) : branche du jour, horodatée si elle existe déjà (jamais celle d'une PR fermée ou fusionnée)."""
+    branch = f"{prefix}{today}"
+    code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+    if code:
+        return None, "PR_GUARD_GITHUB_UNAVAILABLE : ls-remote"
+    if remote.strip() or ref(clone, branch):
+        branch += f"-{time.strftime('%H%M%S')}"
+        code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        if code or remote.strip() or ref(clone, branch):
+            return None, "BRANCHE_INDISPONIBLE : ne pas écraser une branche"
+    return branch, None
+
+
+def leave_finished_pr(clone, st):
+    """Porte les commits de la passe sur une nouvelle branche si la PR reprise n'est plus une Draft ouverte.
+
+    28/12 (fastapi-sample #668) : le propriétaire l'a passée en Ready pendant la passe ; le correctif
+    prouvé est resté sur une branche de sauvegarde. Rend True si `st` a changé. PR illisible, commits
+    déjà livrés ou conflit : False, la publication reste bloquée et sauvegardée comme avant.
+    """
+    number, start, sha = st.get("pr_number"), st["start_head"], ref(clone, "HEAD")
+    # shortcut: les passes OpenSpec gardent le blocage (préfixe et périmètre propres), à étendre si le cas se présente.
+    if number is None or st.get("mode") == "openspec" or not sha or sha == start or not clean(clone) \
+            or git(clone, "branch", "--show-current")[1].strip() != st["branch"]:
+        return False
+    pr = gh_json(clone, "pr", "view", str(number), "--json", "state,isDraft,commits")
+    if not isinstance(pr, dict) or not isinstance(pr.get("commits"), list) or len(pr["commits"]) >= 100 \
+            or (pr.get("state"), pr.get("isDraft")) == ("OPEN", True) \
+            or pr.get("state") not in ("OPEN", "MERGED", "CLOSED") \
+            or sha in {c.get("oid") for c in pr["commits"]}:
+        return False
+    branch, error = free_branch(clone, st["today"], "openclaw/roadmap-pass-")
+    if error or git(clone, "switch", "-q", "-c", branch)[0]:
+        return False
+    if pr["state"] == "CLOSED":
+        # PR refusée par le propriétaire : ne reprendre que les commits de la passe.
+        if run(["git", "rebase", "-q", "--onto", st["base"], start, branch], clone, 120)[0]:
+            git(clone, "rebase", "--abort")
+            git(clone, "switch", "-q", st["branch"])
+            git(clone, "branch", "-q", "-D", branch)
+            return False
+        st["start_head"] = st["base"]
+    st["left_pr"] = {"number": number, "branch": st["branch"], "state": pr["state"]}
+    st.update(branch=branch, pr=None, pr_number=None, remote_head=None)
+    return True
+
+
 def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
     """Choose an existing compatible Draft before creating a branch. Fail closed."""
     if not clean(clone):
@@ -663,16 +712,9 @@ def prepare_branch(clone, today, sources=(), prefix="openclaw/roadmap-pass-"):
     # les autres restent ouvertes et intactes.
     pr = max(own or shared, key=lambda p: p["number"], default=None)
     if not pr:
-        branch = f"{prefix}{today}"
-        code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
-        if code:
-            return {"error": "PR_GUARD_GITHUB_UNAVAILABLE : ls-remote"}
-        if remote.strip() or ref(clone, branch):
-            # Do not reuse a branch that belonged to a closed/merged PR.
-            branch += f"-{time.strftime('%H%M%S')}"
-            code, remote = git(clone, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
-            if code or remote.strip() or ref(clone, branch):
-                return {"error": "BRANCHE_INDISPONIBLE : ne pas écraser une branche"}
+        branch, error = free_branch(clone, today, prefix)
+        if error:
+            return {"error": error}
         if git(clone, "switch", "-q", "-c", branch, "origin/master")[0]:
             return {"error": "BRANCHE_INDISPONIBLE"}
         return {"branch": branch, "pr": None, "pr_number": None, "start_head": base,
@@ -1851,6 +1893,21 @@ def budget_short(now=None):
             f"à {NIGHT_RESERVE_USD:.0f} USD pour les jobs de nuit")
 
 
+def workstation_off():
+    """Vrai si Gatus voit la Workstation éteinte ; Gatus illisible ou sonde absente : faux (le doute lance la passe).
+
+    28/12 : Workstation éteinte de 00:16 à 20:02. Le LiteLLM de TrueNAS passe par le sien : chaque passe
+    échouait en « server_error », jusqu'à cinq fois de suite par dépôt.
+    shortcut: présence de l'hôte seulement, à remplacer par une sonde de son LiteLLM s'il tombe seul.
+    """
+    try:
+        with urllib.request.urlopen(f"{GATUS}/api/v1/endpoints/statuses?page=1&pageSize=2", timeout=5) as r:
+            seen = [e["results"] for e in json.load(r) if e.get("key") == "infrastructure_workstation-node-exporter"]
+        return bool(seen and seen[0]) and not any(x.get("success") for x in seen[0])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def waiting_pass_pr(repo):
     """Numéro d'une PR de passe roadmap ouverte hors Draft, sinon None (GitHub illisible compris).
 
@@ -1870,6 +1927,8 @@ def precheck(repo, now=None, lane="auto"):
     IDLE seulement si la dernière passe n'a rien produit, il y a moins de IDLE_HOURS, et que
     master et les PR ouvertes n'ont pas bougé depuis. Tout doute lance la passe.
     """
+    if workstation_off():
+        return "PRECHECK : IDLE (Workstation éteinte : modèles injoignables, la passe reprendra à son retour)"
     short = budget_short(now)
     if short:
         return f"PRECHECK : IDLE (BUDGET : {short})"
@@ -1960,6 +2019,9 @@ def report(repo, context=None):
     started = (load(start_path) or {}).get("result", {}).get("text", "")
     if st.get("repo") != repo or not st.get("item") or "ITEM :" not in started:
         return "AUTOMATION_FAILED : triage incomplet ; NOT_RUN ; NO_REPLY : interdit"
+    if not local and leave_finished_pr(clone, st):
+        save(tdir / "state.json", st)
+    left = st.get("left_pr") or {}
     branch, sha = st["branch"], ref(clone, "HEAD")
     base = ref(clone, f"origin/{base_branch}")
     cache = proof_path(tdir, sha, st)
@@ -2041,7 +2103,8 @@ def report(repo, context=None):
         if not isinstance(files, list) or len(files) >= 100:
             reasons.append("PR concurrentes : fichiers non vérifiés")
         else:
-            overlap = sorted({f.get("path") for p in files if p.get("headRefName") != branch
+            # La PR que la passe vient de quitter touche forcément les mêmes fichiers : sa suite ne la double pas.
+            overlap = sorted({f.get("path") for p in files if p.get("headRefName") not in (branch, left.get("branch"))
                               for f in p.get("files") or []} & set(changed))
             if overlap:
                 reasons.append("PR concurrente sur les mêmes fichiers : " + ", ".join(overlap[:5]))
@@ -2160,6 +2223,13 @@ def report(repo, context=None):
         out.append(plugin_line(proof) if plugin_valid(st, proof, sha, base) or
                    (plugin_bound(st, proof, sha, base) and (proof.get("plugin") or {}).get("status") in ("FAIL", "BLOCKED", "NOT_RUN"))
                    else "Extension : NOT_RUN (preuve absente, invalide ou obsolète)")
+    if left:
+        fate, order = {"OPEN": ("n'est plus en Draft", "contient ses commits, à fusionner après elle ou à sa place"),
+                       "MERGED": ("est déjà fusionnée", "correctif arrivé après sa fusion"),
+                       "CLOSED": ("a été fermée sans fusion", "seuls les commits de la passe sont repris")}[left["state"]]
+        out.append(f"NOUVELLE_PR : la PR #{left['number']} {fate} ; les commits de la passe sont sur la branche {branch} ; "
+                   f"écrire dans le corps de la nouvelle Draft « Fait suite à #{left['number']} : {order} »"
+                   + (f" ; relancer /home/coder/bin/pass-triage check {repo}, puis report" if proof.get("sha") != sha else ""))
     if local and not pushes:
         out.append("PUBLICATION : " + ("preuves locales à revoir" if local_ahead and not reasons else "non autorisée par le moteur") + " ; politique/hooks et autorisation distincte ; aucun push automatique")
     elif publish_ok:

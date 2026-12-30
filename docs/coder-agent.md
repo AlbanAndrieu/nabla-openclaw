@@ -405,6 +405,9 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   une par heure), par exemple quand le budget de la clé est épuisé
   (`docs/cli/cron.md` d'OpenClaw 2026.10.7). Rien à configurer ;
   `failureAlert: false` sur un job la couperait.
+  « Cause: format » (25 au 28/12) désignait un budget vide : LiteLLM répondait 422, lu
+  comme une requête mal formée. nabla-compose passe ce refus en 402, affiché « Cause:
+  billing » ; le heartbeat le dit en français, en une ligne pour tous les jobs.
 - **Run « ok » sans outil** (23/11) : le collecteur du heartbeat lit
   l'historique (`node /app/openclaw.mjs cron runs --all --status ok --json`,
   lecture seule) et signale 🟠 le dernier run « ok » d'un job du coder qui a
@@ -638,6 +641,16 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   cache) : le relais Astra ne rapporte plus de lecture de cache depuis le 22/12.
   Une PR de passe sortie de Draft met les passes du dépôt en attente (`PRECHECK : IDLE`)
   jusqu'à sa fusion : sinon chaque passe repartait de master et refaisait le même item.
+- **PR sortie de Draft pendant une passe (28/12)** : fastapi-sample#668 est passée en Ready
+  pendant la passe, et le correctif prouvé est resté sur une branche de sauvegarde. `report`
+  porte maintenant les commits sur une nouvelle branche `openclaw/roadmap-pass-*` et demande
+  une nouvelle Draft (`NOUVELLE_PR`). PR prête ou fusionnée : même SHA, la porte verte reste
+  valable. PR fermée sans fusion : seuls les commits de la passe sont rejoués sur master.
+  Limite : `agent-pr-guard.mjs` de nabla-site-alban refuse encore deux PR ouvertes sur les
+  mêmes fichiers ; la passe y reste bloquée et sauvegardée tant que l'ancienne est ouverte.
+- **Workstation éteinte (28/12)** : le LiteLLM de TrueNAS passe par celui de la Workstation.
+  `precheck` lit la sonde Gatus de l'hôte et répond `PRECHECK : IDLE (Workstation éteinte…)` :
+  plus d'alerte « Cause: server_error » en série. Gatus illisible : la passe part.
 - **Reprise par Claude (22/12)** : reprendre 13 passes non publiées a coûté 364 appels
   d'outils. La plupart servaient à retrouver l'item, le motif du blocage et l'état de la porte.
   Désormais, chaque sauvegarde poussée par `report` porte une fiche de reprise : trailers

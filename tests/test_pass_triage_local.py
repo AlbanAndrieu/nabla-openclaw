@@ -32,7 +32,7 @@ class LocalFlow(unittest.TestCase):
                     "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "test@example.invalid",
                     "PASS_TRIAGE_WAIT": "0.2", "FAKE_GH": str(self.data), "FAKE_URL": str(self.url),
                     "REAL_GIT": shutil.which("git"), "PATH": str(self.bin) + ":" + os.environ["PATH"],
-                    "PASS_TRIAGE_PROMETHEUS": "http://127.0.0.1:9"}
+                    "PASS_TRIAGE_PROMETHEUS": "http://127.0.0.1:9", "PASS_TRIAGE_GATUS": "http://127.0.0.1:9"}
         self.write_bin("git", '#!/bin/sh\nif [ "$*" = "remote get-url origin" ]; then cat "$FAKE_URL"; else exec "$REAL_GIT" "$@"; fi\n')
         self.write_bin("gh", """#!/usr/bin/env python3
 import json, os, sys
