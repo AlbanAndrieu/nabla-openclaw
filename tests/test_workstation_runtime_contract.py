@@ -24,13 +24,13 @@ def load(name, relative):
 
 alignment = load("oc_alignment", "scripts/workstation/check-openclaw-runtime-alignment.py")
 host_context = load("oc_host", "scripts/workstation/openclaw-host-context.py")
-CONTRACT = runtime.Contract("24.22.1", "2026.10.7")
+CONTRACT = runtime.Contract("24.24.0", "2026.12.24")
 
 
 def contract(directory, **override):
     repo = Path(directory)
-    data = {"schema": runtime.SCHEMA, "node_version": "24.22.1",
-            "openclaw_version": "2026.10.7", "systemd_unit": runtime.UNIT,
+    data = {"schema": runtime.SCHEMA, "node_version": "24.24.0",
+            "openclaw_version": "2026.12.24", "systemd_unit": runtime.UNIT,
             "port": runtime.PORT}
     data.update(override)
     (repo / "deploy/workstation").mkdir(parents=True, exist_ok=True)
@@ -38,8 +38,8 @@ def contract(directory, **override):
     return repo
 
 
-def install(home, version="24.22.1", mode=0o644, release="2026.10.7"):
-    target = runtime.Install.for_version(version, home)
+def install(home, version="24.24.0", mode=0o644, release="2026.12.24"):
+    target = runtime.Install.for_version(version, home, release)
     target.entry.parent.mkdir(parents=True)
     target.node.parent.mkdir(parents=True)
     target.node.write_text("node")
@@ -52,10 +52,18 @@ def install(home, version="24.22.1", mode=0o644, release="2026.10.7"):
 
 
 class Contract(unittest.TestCase):
+    def test_store_hardlinks_allowed_for_package_files_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = install(Path(d))
+            for path in (target.entry, target.manifest, target.node):
+                os.link(path, path.with_name(path.name + ".store"))
+            self.assertEqual(target.safety(), {"node": "hardlinked", "openclaw_mjs": "ok",
+                                               "package_json": "ok"})
+
     def test_repository_contract_is_valid(self):
         self.assertEqual(runtime.load_contract(ROOT), CONTRACT)
         node, _ = runtime.pinned_cli_paths(ROOT, Path("/nonexistent"))
-        self.assertEqual(node, Path("/nonexistent/.local/share/mise/installs/node/24.22.1/bin/node"))
+        self.assertEqual(node, Path("/nonexistent/.local/share/mise/installs/node/24.24.0/bin/node"))
 
     def test_invalid_contract_has_stable_reason_and_fails_closed(self):
         for override, reason in (({"schema": "x"}, "unexpected_contract_schema"),
@@ -155,12 +163,12 @@ class AlignmentGate(unittest.TestCase):
             home = Path(d)
             target = install(home)
             unit = f"{{ path={target.node} ; argv[]={target.node} {target.entry} gateway --port 18789 ; }}"
-            answers = {"systemctl": (0, unit), "--version": (0, "v24.22.1\n")}
+            answers = {"systemctl": (0, unit), "--version": (0, "v24.24.0\n")}
 
             def runner(argv):
                 if argv[0] == "systemctl":
                     return answers["systemctl"]
-                return (0, "OpenClaw 2026.10.7\n") if len(argv) == 3 else answers["--version"]
+                return (0, "OpenClaw 2026.12.24\n") if len(argv) == 3 else answers["--version"]
 
             report = alignment.classify(CONTRACT, home, runner=runner)
             self.assertEqual(set(report["checks"].values()), {"match"})

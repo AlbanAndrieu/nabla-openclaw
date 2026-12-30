@@ -1,7 +1,7 @@
 {
   "schema": "openclaw-workstation-runtime/v1",
-  "node_version": "24.22.1",
-  "openclaw_version": "2026.10.7",
+  "node_version": "24.24.0",
+  "openclaw_version": "2026.12.24",
   "systemd_unit": "openclaw-gateway.service",
   "port": 18789,
   "deployment": "explicit_opt_in_only",

@@ -34,20 +34,26 @@ class ContractError(ValueError):
 
 @dataclass(frozen=True)
 class Install:
-    """Pinned mise-managed Node and OpenClaw files for one Node version."""
+    """Pinned mise-managed Node and OpenClaw CLI (mise ``npm:openclaw`` backend)."""
     node: Path
     entry: Path
     manifest: Path
 
     @classmethod
-    def for_version(cls, version: str, home: Path | None = None) -> "Install":
-        root = (home if home is not None else Path.home()) / ".local/share/mise/installs/node" / version
-        entry = root / "lib/node_modules/openclaw/openclaw.mjs"
-        return cls(root / "bin/node", entry, entry.parent / "package.json")
+    def for_version(cls, version: str, home: Path | None = None,
+                    release: str | None = None) -> "Install":
+        installs = (home if home is not None else Path.home()) / ".local/share/mise/installs"
+        # The CLI lives outside Node since 30/12/2026: an npm -g install vanished on each Node bump.
+        entry = installs / "npm-openclaw" / (release or version) / "node_modules/openclaw/openclaw.mjs"
+        return cls(installs / "node" / version / "bin/node", entry, entry.parent / "package.json")
 
     def safety(self) -> dict[str, str]:
-        return {"node": file_safety(self.node), "openclaw_mjs": file_safety(self.entry),
-                "package_json": file_safety(self.manifest)}
+        # mise's npm backend hardlinks package files from its owner-only store; every other check stays.
+        def store(path: Path) -> str:
+            state = file_safety(path)
+            return "ok" if state == "hardlinked" else state
+        return {"node": file_safety(self.node), "openclaw_mjs": store(self.entry),
+                "package_json": store(self.manifest)}
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,7 @@ class Contract:
     openclaw_version: str
 
     def install(self, home: Path | None = None) -> Install:
-        return Install.for_version(self.node_version, home)
+        return Install.for_version(self.node_version, home, self.openclaw_version)
 
 
 def load_contract(repo: Path = ROOT) -> Contract:

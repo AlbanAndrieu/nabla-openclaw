@@ -118,7 +118,7 @@ def classify(contract: Contract, home: Path, runner=invoke) -> dict:
     checks['openclaw_package'] = 'match' if valid else 'mismatch'
     # The effective service may repeat the same Node path in path= and argv[].
     nodes = re.findall(r'/[^\s;{}"\']+/bin/node', unit)
-    entries = re.findall(r'/[^\s;{}"\']+/lib/node_modules/openclaw/openclaw\.mjs', unit)
+    entries = re.findall(r'/[^\s;{}"\']+/node_modules/openclaw/openclaw\.mjs', unit)
     checks['systemd_exec'] = ('match' if nodes and set(nodes) == {str(install.node)}
                               and entries == [str(install.entry)]
                               and matches_gateway_port(unit) else 'mismatch_or_unavailable')
