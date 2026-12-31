@@ -5,7 +5,7 @@ Tourne sur la Workstation (gh authentifié, ControlMaster TrueNAS ouvert), jamai
 1. liste les PR `openclaw/*` (devbox) et `openhands/*` des dépôts de l'agent, avec leur exécutant,
    pour comparer les deux avant la bascule SF-04 ;
 2. lit dans les SpendLogs LiteLLM de TrueNAS (clé de l'exécutant : `KEYS`) le modèle réellement servi et
-   le coût des 30 minutes qui précèdent la création de chaque PR (une passe dure 24 min au plus) ;
+   le coût des 30 minutes qui précèdent la création de chaque PR (une passe dure 40 min au plus) ;
 3. calcule deux scores sur 10 (grilles ci-dessous) et le coût par point d'efficacité ;
 4. `--history F` : ajoute un relevé daté par PR (JSONL), pour suivre l'évolution ;
 5. `--trend F` : écrit la tendance 7 j / 7 j précédents par modèle et par job (JSON) ;

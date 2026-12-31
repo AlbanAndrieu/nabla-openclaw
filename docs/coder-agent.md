@@ -309,7 +309,7 @@ proxy, puis `test-local-first` en `PASS`, sans commit ni push.
   `openclaw cron disable <id>` dans le Gateway, avant tout rollback de l'agent.
 - **Passes de roadmap** : un job `<repo>-roadmap-pass` par dépôt de l'agent,
   **toutes les heures de 08:00 à 23:00** depuis le 27/11 (demande du
-  propriétaire ; Europe/Paris, session isolée, 24 min max), soit 16 passes par
+  propriétaire ; Europe/Paris, session isolée, 24 min max, 40 min depuis le 31/12), soit 16 passes par
   jour et par dépôt. Les cinq dépôts sont décalés de 12 min : au plus deux
   sandboxes à la fois sur la devbox (2 CPU, 3 Go). Aucun setup de 01:00 à
   08:00, dans la saturation IO de TrueNAS (voir l'échec du setup plus bas).

@@ -81,6 +81,8 @@ est fournie mais **non installée, non activée** par cette PR :
 
 ```bash
 mkdir -p ~/.config/systemd/user
+# Le service ne voit pas nvm : lier la CLI Vercel (69 ou plus) dans son PATH.
+ln -sfn "$(command -v vercel)" ~/.local/bin/vercel
 install -m 0644 deploy/workstation/systemd/nabla-openclaw-vercel-finops.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user start nabla-openclaw-vercel-finops.service

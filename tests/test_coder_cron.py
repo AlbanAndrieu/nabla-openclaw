@@ -203,7 +203,7 @@ class RoadmapPassCron(unittest.TestCase):
         for repo in REPOS:
             with self.subTest(repo=repo):
                 # 21/12 : deux passes (10 h, 15 h) les jours attribués au dépôt.
-                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 10,15 \* \* [0-6,]+" timeout=1440 model=litellm-coder/gpt-6-astra ;;')
+                self.assertRegex(script, rf'\n  {repo}-{ROADMAP}\) schedule="\d+ 10,15 \* \* [0-6,]+" timeout=2400 model=litellm-coder/gpt-6-astra ;;')
                 self.assertIn(f"{repo}-{ROADMAP}", script.split("  all)", 1)[1].split("exit 0", 1)[0])
                 self.assertNotIn(f"\n| `{repo}` | `", skill)
         self.assertIn('sed "s/<repo>/${name%-roadmap-pass}/g" policies/cron/roadmap-pass.message.md', script)
@@ -226,6 +226,8 @@ class RoadmapPassCron(unittest.TestCase):
         jobs = schedules()
         self.assertEqual(len(jobs), len(REPOS) + 4)  # + audit, arbitre, amélioration quotidienne, OpenSpec
         runs = [(name, start, start + t) for name, (starts, t) in jobs.items() for start in starts]
+        script = (ROOT / "scripts/coder/apply-cron-truenas.sh").read_text(encoding="utf-8")
+        week = {f"{repo}-{ROADMAP}": {int(d) for d in field.split(",")} for repo, field in WEEKDAYS.findall(script)}
         # A run started late in the evening still holds its sandbox after midnight.
         day = 24 * 60
         spans = runs + [(name, s - day, e - day) for name, s, e in runs]
@@ -235,7 +237,11 @@ class RoadmapPassCron(unittest.TestCase):
                 # 07:30 (Mon-Sat), so the 60 s cron setup watchdog timed out every job.
                 self.assertFalse(60 <= start < 8 * 60)
                 # 2-CPU, 3 GB devbox: never more than two sandboxes at once.
-                self.assertLessEqual(len([other for other, s, e in spans if s <= start < e]), 2)
+                # Jour par jour : seuls les dépôts attribués au même jour peuvent se chevaucher.
+                for weekday in range(7):
+                    if weekday in week.get(name, range(7)):
+                        self.assertLessEqual(len([other for other, s, e in spans if s <= start < e
+                                                  and weekday in week.get(other, range(7))]), 2)
         roadmap = [(s, e) for name, s, e in spans if name == f"fastapi-sample-{ROADMAP}"]
         for _, start, end in (run for run in spans if run[0] == NAME):
             self.assertFalse(any(s < end and start < e for s, e in roadmap))

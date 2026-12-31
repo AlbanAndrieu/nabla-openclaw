@@ -18,6 +18,8 @@ model="" # job override of the coder model (coder default: litellm-coder/gpt-6-a
 # night window (01:00-07:30, Mon-Sat) and the 60 s cron setup watchdog of OpenClaw
 # then times out. Roadmap passes run every hour from 08:00 to 23:00, 12 min apart,
 # 24 min max: at most two sandboxes at once on the 2-CPU devbox.
+# 40 min depuis le 31/12 : site-alban poussait ses commits puis expirait avant son compte rendu ;
+# deux dépôts par jour, donc toujours deux sandboxes au plus. Rester sous SALVAGE_MIN_AGE (45 min).
 # Jamais de modèle Claude pour les passes (propriétaire, 23/12) : ni ici, ni dans la porte
 # workstation (pass-gate.sh, confiée à OpenHands). Les mentions de claude-sonnet-5-5 ci-dessous sont historiques.
 case $name in
@@ -59,11 +61,11 @@ case $name in
   # ven alban+fastapi, sam compose+yubikey, dim fastapi+bababou (28 passes par semaine).
   # gpt-6-astra (propriétaire, 22/12) : gpt-5.3-codex et codex-plus n'ont rien servi en 7 jours (sans crédit) ;
   # chaque requête échouait puis passait sur Astra, avec la fenêtre de 272k de codex au lieu de 128k.
-  nabla-compose-roadmap-pass) schedule="0 10,15 * * 1,4,6" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  fastapi-sample-roadmap-pass) schedule="12 10,15 * * 0,2,5" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-site-alban-roadmap-pass) schedule="24 10,15 * * 1,3,5" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-site-bababou-roadmap-pass) schedule="36 10,15 * * 0,3" timeout=1440 model=litellm-coder/gpt-6-astra ;;
-  nabla-yubikey-roadmap-pass) schedule="48 10,15 * * 2,4,6" timeout=1440 model=litellm-coder/gpt-6-astra ;;
+  nabla-compose-roadmap-pass) schedule="0 10,15 * * 1,4,6" timeout=2400 model=litellm-coder/gpt-6-astra ;;
+  fastapi-sample-roadmap-pass) schedule="12 10,15 * * 0,2,5" timeout=2400 model=litellm-coder/gpt-6-astra ;;
+  nabla-site-alban-roadmap-pass) schedule="24 10,15 * * 1,3,5" timeout=2400 model=litellm-coder/gpt-6-astra ;;
+  nabla-site-bababou-roadmap-pass) schedule="36 10,15 * * 0,3" timeout=2400 model=litellm-coder/gpt-6-astra ;;
+  nabla-yubikey-roadmap-pass) schedule="48 10,15 * * 2,4,6" timeout=2400 model=litellm-coder/gpt-6-astra ;;
   # Passe OpenSpec (propriétaire, 20/12), pilote sur fastapi-sample : gpt-4.1 choisi
   # explicitement, tâche documentaire vérifiée (chaque scénario cite un test existant).
   # 22:00, après l'audit de 21:30 (chaîne de nuit, 21/12).

@@ -9,5 +9,5 @@ Environment=PATH=%h/.local/share/mise/shims:%h/.local/bin:/usr/local/bin:/usr/bi
 ExecStart=/usr/bin/bash %h/w/nabla-openclaw/scripts/heartbeat/collect-publish-vercel-finops.sh
 UMask=0077
 NoNewPrivileges=true
-PrivateTmp=true
+# Pas de PrivateTmp : en mode utilisateur, il masque le propriétaire de /etc/ssh et ssh refuse sa configuration.
 TimeoutStartSec=90s
