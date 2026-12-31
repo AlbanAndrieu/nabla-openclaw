@@ -36,21 +36,23 @@ sans ces sorties est une exécution ratée) :
 
 ```bash
 cd fastapi-sample && git rev-parse --short HEAD
-for i in 1 2 3; do out=$(curl -s http://172.17.0.24:8091/api/ui/services | python3 -c 'import json,sys,collections;d=json.load(sys.stdin);s=d.get("services",[]);[print(x["state"],x["name"]) for x in s if x.get("state")!="ok"];print(d.get("boardState"),dict(collections.Counter(x.get("state") for x in s)))'); printf '%s\n' "$out" | tail -1 | grep -q '^pending ' || break; sleep 20; done; printf '%s\n' "$out"
+for i in 1 2 3; do out=$(curl -s http://172.17.0.24:8091/api/ui/services | python3 -c 'import json,sys,collections;d=json.load(sys.stdin);s=d.get("services",[]);[print(x["state"],x["name"]) for x in s if x.get("state")!="ok"];print(d.get("boardState"),dict(collections.Counter(x.get("state") for x in s)))'); printf '%s\n' "$out" | tail -1 | grep -qE '^(pending|stale) ' || break; sleep 20; done; printf '%s\n' "$out"
 curl -s 'http://172.17.0.24:9090/api/v1/query?query=up' | python3 -c 'import json,sys;r=json.load(sys.stdin)["data"]["result"];[print("DOWN",x["metric"].get("job"),x["metric"].get("instance")) for x in r if x["value"][1]=="0"];print(len(r),"cibles")'
 curl -s http://172.17.0.24:9090/api/v1/alerts | python3 -c 'import json,sys;a=[x for x in json.load(sys.stdin)["data"]["alerts"] if x["state"]=="firing"];[print(x["labels"].get("severity"),x["labels"]["alertname"],x["labels"].get("job","")) for x in a];print(len(a),"alertes")'
 curl -s https://fastapi-sample.fastapicloud.dev/api/ui/services | python3 -c 'import json,sys,collections;d=json.load(sys.stdin);print(d.get("boardState"),dict(collections.Counter(x.get("state") for x in d.get("services",[]))))'
-python3 -c 'import json;d=json.load(open("status/homelab-health.json"));print(d["generated_at"],d["counts"])'
+python3 -c 'import json;import glob;d=json.load(open((glob.glob("status/homelab-health.json")+glob.glob("../status/homelab-health.json"))[0]));print(d["generated_at"],d["counts"])'
 ```
 
-La dernière commande se lance à la racine de l'espace de travail (pas dans
-le clone) ; fichier absent ou vieux de plus de 2 h : `STALE`. Cloud ne voit
+La dernière commande trouve le fichier depuis la racine de l'espace de travail
+ou depuis le clone ; fichier absent ou vieux de plus de 2 h : `STALE`. Cloud ne voit
 pas le LAN : ses `unknown` sont normaux, l'instance TrueNAS fait foi.
 
+Sonde TrueNAS en `stale` : personne ne l'avait lue depuis une minute ; cette
+lecture lance le rafraîchissement, la suivante est à jour.
 Sonde TrueNAS en `pending` (dernière ligne) : l'instance vient de redémarrer,
 souvent pour sa mise à jour horaire, et calcule son premier tableau en
 quelques secondes ; la boucle réessaie deux fois à 20 s d'intervalle.
-Toujours `pending` : note `NOT_RUN (tableau pending)`, ne corrige aucune
+Toujours `pending` ou `stale` : note `NOT_RUN (tableau pending)` ou `NOT_RUN (tableau stale)`, ne corrige aucune
 sonde et commence le compte rendu par `🟠` (04/12 : une seule lecture pendant
 un redéploiement a vu 221 services `unknown` et bloqué la passe).
 
