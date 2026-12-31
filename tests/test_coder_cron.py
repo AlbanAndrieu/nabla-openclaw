@@ -86,7 +86,7 @@ class CoderCron(unittest.TestCase):
                        "8 lignes au plus", "ni sortie brute", "Aucun SHA, code d'état",
                        "http://172.17.0.24:9090/api/v1/query?query=up",
                        # 04/12: one read during a redeploy returned an empty board (221 unknown).
-                       "grep -q '^pending ' || break; sleep 20", "`NOT_RUN (tableau pending)`",
+                       "grep -qE '^(pending|stale) ' || break; sleep 20", "`NOT_RUN (tableau pending)`",
                        # 05/12 00:45: gpt-5.3-codex looked for a missing `skills_read` tool and stopped.
                        "`skills/fastapi-sample-dev/SKILL.md` avec ton outil `read`",
                        # gpt-4.1 is the only model: the prompt forces a tool call (23/11 invented PASS).
