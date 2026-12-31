@@ -943,6 +943,19 @@ def services(root):
     return {"health": health, "budget": budget, "alerts": alerts}
 
 
+def spec_node(clone, line):
+    """`✖ nom (durée)` du rapporteur spec de Node, sans fichier : le retrouver par le nom exact du test.
+
+    31/12 (site-alban) : sans lui, un test réparé restait NON_VÉRIFIÉ et la publication refusée.
+    """
+    match = re.fullmatch(r"✖ (.+) \([\d.]+m?s\)", line)
+    if not match:
+        return None
+    code, out = git(clone, "grep", "-lF", "-e", match[1], "--", "unit-tests/*.test.mjs", "unit-tests/*.test.ts")
+    files = out.split()
+    return f"{files[0]}::{match[1]}" if not code and len(files) == 1 else None
+
+
 def test_status(clone, node, local=False):
     if not node:
         return "NON_VÉRIFIÉ"
@@ -1074,7 +1087,7 @@ def gate(repo, root, clone, tdir, sha, phase, local=False):
         for t in [t for c in st.get("ci") or [] for t in c["tests"]]:
             phase(f"test rouge de master {t['node'] or t['line']}")
             key = t["node"] or t["line"]
-            result["tests"][key] = test_status(clone, t["node"], local)
+            result["tests"][key] = test_status(clone, t["node"] or spec_node(clone, t["line"]), local)
             text.append(f"TEST_ROUGE `{key}` : {result['tests'][key]} sur la branche")
     if local and st.get("plugin"):
         result["plugin"] = plugin_checks(repo, clone, sha, result["base"], st["plugin"], phase)

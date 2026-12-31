@@ -758,4 +758,25 @@ class Flow(unittest.TestCase):
         self.git(self.clone, 'commit', '-qam', 'fixture: skipped')
         self.assertIn('NON_VÉRIFIÉ sur la branche', self.run_triage('check'))
 
+    @unittest.skipUnless(shutil.which('node'), 'requires the locally installed Node executable')
+    def test_spec_reporter_failure_is_replayed_by_test_name(self):
+        self.site()
+        node = shutil.which('node')
+        (self.bin/'node').write_text(f'#!/bin/sh\nexec "{node}" "$@"\n')
+        path = self.src/'unit-tests/x.test.mjs'
+        code = "import {test} from 'node:test'; import assert from 'node:assert/strict'; test('red contract', () => assert.equal(%d, 3));\n"
+        path.write_text(code % 2)
+        self.git(self.src, 'commit', '-qam', 'fixture: real Node red')
+        self.git(self.src, 'push', str(self.fake/'origin.git'), 'master')
+        self.sha = self.git(self.src, 'rev-parse', 'HEAD')
+        self.data(runs=[self.ci('failure')], logs={'1': '✖ red contract (4.15289ms)'})
+        self.assertIn('ROUGE sur la branche', self.run_triage('start'))
+        path = self.clone/'unit-tests/x.test.mjs'
+        path.write_text(code % 3)
+        self.git(self.clone, 'commit', '-qam', 'fixture: real Node green')
+        self.assertIn(': VERT sur la branche', self.run_triage('check'))
+        path.write_text("import {test} from 'node:test'; test('autre', () => {});\n")
+        self.git(self.clone, 'commit', '-qam', 'fixture: test supprimé')
+        self.assertIn('NON_VÉRIFIÉ sur la branche', self.run_triage('check'))
+
 if __name__=='__main__': unittest.main()
